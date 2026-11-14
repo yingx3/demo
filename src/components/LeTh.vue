@@ -1097,9 +1097,6 @@
               <el-form-item label="模拟总时长 (s)" class="form1_flood">
                 <el-input v-model="formKuijue.duration" placeholder="3600" />
               </el-form-item>
-              <div class="kuijue-static-hint" style="grid-column: 1 / -1">
-                当前版本提交参数后直接渲染内置 20 帧示例数据，不执行数值计算。
-              </div>
               <div class="avainit-actions">
                 <el-button class="avainit-cancel" @click="dialogVisibleKuijue = false">取消</el-button>
                 <el-button
@@ -3393,7 +3390,6 @@ let $emit = defineEmits([
   'proLayers',
   'kuijueLayers',
   'breachPointPickStart',
-  'breachPointClear',
   'terrainDrawStart',
   'terrainDrawCancel',
   'terrainFeaturesChange',
@@ -5538,7 +5534,6 @@ const resetKuijueInputs = () => {
   kuijueDemFile.value = null
   kuijueDemName.value = ''
   kuijueDemUploadRef.value?.clearFiles?.()
-  $emit('breachPointClear')
 }
 const handleKuijueDem = uploadFile => {
   const f = uploadFile?.raw || uploadFile

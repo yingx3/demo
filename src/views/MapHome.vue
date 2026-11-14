@@ -40,7 +40,6 @@
       @proLayers="proLayers"
       @kuijueLayers="kuijueLayers"
       @breachPointPickStart="startKuijueBreachPointPick"
-      @breachPointClear="clearKuijueBreachMarker"
       @terrainDrawStart="startTerrainDraw"
       @terrainDrawCancel="cancelTerrainDraw"
       @terrainFeaturesChange="renderTerrainFeatureFootprints"
@@ -3450,18 +3449,6 @@ let terrainDrawEntities = []
 let terrainFeatureEntities = []
 // ===== 溃决洪水模型：地图单击选取溃口位置 =====
 const kuijueBreachPicking = ref(false)
-let kuijueBreachMarker = null
-const KUIJUE_BREACH_ENTITY_ID = 'kuijue_breach_marker'
-
-const clearKuijueBreachMarker = () => {
-  if (!viewer.value?.entities) return
-  const entity = viewer.value.entities.getById(KUIJUE_BREACH_ENTITY_ID) || kuijueBreachMarker
-  if (entity) {
-    try { viewer.value.entities.remove(entity) } catch (e) {}
-  }
-  kuijueBreachMarker = null
-}
-
 const stopKuijueBreachPick = () => {
   kuijueBreachPicking.value = false
   window.removeEventListener('keydown', onKuijueBreachPickKeydown)
@@ -3507,32 +3494,6 @@ const handleKuijueBreachPick = event => {
   }
   const lon = Cesium.Math.toDegrees(carto.longitude)
   const lat = Cesium.Math.toDegrees(carto.latitude)
-  const height = Number(carto.height) || 0
-  clearKuijueBreachMarker()
-  kuijueBreachMarker = v.entities.add({
-    id: KUIJUE_BREACH_ENTITY_ID,
-    name: '溃口位置',
-    position: Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, height),
-    point: {
-      pixelSize: 13,
-      color: Cesium.Color.fromCssColorString('#ff4d4f'),
-      outlineColor: Cesium.Color.WHITE,
-      outlineWidth: 2,
-      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-      disableDepthTestDistance: Number.POSITIVE_INFINITY,
-    },
-    label: {
-      text: '溃口位置',
-      font: '13px Microsoft YaHei',
-      fillColor: Cesium.Color.WHITE,
-      outlineColor: Cesium.Color.fromCssColorString('#4a0b0b'),
-      outlineWidth: 2,
-      style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-      pixelOffset: new Cesium.Cartesian2(0, -24),
-      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-      disableDepthTestDistance: Number.POSITIVE_INFINITY,
-    },
-  })
   stopKuijueBreachPick()
   leThRef.value?.onKuijueBreachPicked?.(lon, lat)
   ElMessage({ message: '溃口位置已选取', type: 'success', duration: 2200 })
@@ -8983,7 +8944,6 @@ const cleanentity = () => {
   removeAllSimulationDataSources()
   // 6. 清空所有实体
   viewer.value.entities.removeAll()
-  kuijueBreachMarker = null
   stopKuijueBreachPick()
   setPositionEntity = null
   // 7. 移除所有 GeoServer WMS 影像图层（保留 Cesium 内置图层）
@@ -9389,7 +9349,6 @@ function drawSeismicChart() {
 onBeforeUnmount(() => {
   removePopulationLegend()
   stopKuijueBreachPick()
-  kuijueBreachMarker = null
   if (hydroFeatureClickHandler) {
     hydroFeatureClickHandler.destroy()
     hydroFeatureClickHandler = null
