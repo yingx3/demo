@@ -103,7 +103,15 @@ const modelService = {
       .then(r => r.data)
   },
   // 冰岩崩启动模型：手绘源区 + 冰层厚度 + 物源比例
-  postAvainitRegion(form) {
+  // Kuijue flood model: upload form metadata + DEM, backend returns static depth frame series.
+  runKuijue(formData) {
+    return axios
+      .post('/testapi/admin/user/kuijue_start', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 120000,
+      })
+      .then(r => r.data)
+  },  postAvainitRegion(form) {
     return axios
       .post('/testapi/admin/user/avainit_region', form, { timeout: 300000 })
       .then(r => r.data)

@@ -1033,6 +1033,87 @@
             </el-form>
           </el-dialog>
         </div>
+                <div class="box box-used p_bottom">
+          <img src="../assets/img/云反射率.png" alt="" />
+          <el-button :plain="true" @click="dialogVisibleKuijue = true">
+            <span>溃决洪水计算模型</span>
+          </el-button>
+          <el-dialog
+            v-model="dialogVisibleKuijue"
+            width="640"
+            :close-on-click-modal="false"
+            class="dialog_avainit"
+            @open="resetKuijueInputs"
+          >
+            <template #header>
+              <div class="avainit-header">
+                <div class="avainit-header-text">
+                  <span class="avainit-title">溃决洪水计算模型</span>
+                  <span class="avainit-subtitle">溃决洪水参数配置</span>
+                </div>
+              </div>
+            </template>
+            <el-form :model="formKuijue" label-position="top" class="form_flood form_avainit">
+              <el-form-item label="地形高程数据 DEM" class="form1_flood" style="grid-column: 1 / -1">
+                <el-input v-model="kuijueDemName" placeholder="上传 .tif / .tiff" readonly>
+                  <template #append>
+                    <el-upload
+                      ref="kuijueDemUploadRef"
+                      :auto-upload="false"
+                      :show-file-list="false"
+                      accept=".tif,.tiff"
+                      @change="handleKuijueDem"
+                    >
+                      <el-button class="quanyu-upload-trigger" @click.stop="triggerKuijueDem">
+                        <i class="iconfont icon-daoru"></i>
+                      </el-button>
+                    </el-upload>
+                  </template>
+                </el-input>
+              </el-form-item>
+              <el-form-item label="溃口位置" class="form1_flood" style="grid-column: 1 / -1">
+                <div class="kuijue-breach-picker">
+                  <el-button type="primary" plain @click="startKuijueBreachPick">
+                    在地图上选取溃口位置
+                  </el-button>
+                  <span v-if="formKuijue.breach_lon && formKuijue.breach_lat" class="kuijue-breach-coord">
+                    经度 {{ formKuijue.breach_lon }}，纬度 {{ formKuijue.breach_lat }}
+                  </span>
+                  <span v-else class="kuijue-breach-empty">尚未选取</span>
+                </div>
+              </el-form-item>
+              <el-form-item label="溃决洪水总水量 (m³)" class="form1_flood">
+                <el-input v-model="formKuijue.total_volume" placeholder="请输入总水量" />
+              </el-form-item>
+              <el-form-item label="初始水深 (m)" class="form1_flood">
+                <el-input v-model="formKuijue.initial_depth" placeholder="0" />
+              </el-form-item>
+              <el-form-item label="曼宁糙率系数" class="form1_flood">
+                <el-input v-model="formKuijue.manning" placeholder="0.035" />
+              </el-form-item>
+              <el-form-item label="计算网格分辨率 (m)" class="form1_flood">
+                <el-input v-model="formKuijue.grid_resolution" placeholder="10" />
+              </el-form-item>
+              <el-form-item label="模拟总时长 (s)" class="form1_flood">
+                <el-input v-model="formKuijue.duration" placeholder="3600" />
+              </el-form-item>
+              <div class="kuijue-static-hint" style="grid-column: 1 / -1">
+                当前版本提交参数后直接渲染内置 20 帧示例数据，不执行数值计算。
+              </div>
+              <div class="avainit-actions">
+                <el-button class="avainit-cancel" @click="dialogVisibleKuijue = false">取消</el-button>
+                <el-button
+                  type="primary"
+                  class="avainit-submit"
+                  :loading="kuijueLoading"
+                  @click="submitKuijue"
+                >
+                  运行
+                </el-button>
+              </div>
+            </el-form>
+          </el-dialog>
+        </div>
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialog_avainit = true">
@@ -3310,6 +3391,9 @@ let $emit = defineEmits([
   'bedding_wedget',
   'alphaLayers',
   'proLayers',
+  'kuijueLayers',
+  'breachPointPickStart',
+  'breachPointClear',
   'terrainDrawStart',
   'terrainDrawCancel',
   'terrainFeaturesChange',
@@ -4457,7 +4541,7 @@ const submitTerrainRegulation = async kind => {
   }
 }
 
-defineExpose({ onTerrainPolygonDrawn, onTerrainDrawCancelled, onAvainitPolygonDrawn, onAvainitDrawCancelled })
+defineExpose({ onTerrainPolygonDrawn, onTerrainDrawCancelled, onAvainitPolygonDrawn, onAvainitDrawCancelled, onKuijueBreachPicked, onKuijueBreachPickCancelled })
 
 // 参数传回后端 -> 后端调用数值内核 -> 输出 ASC 帧 -> 前端渲染
 // 传参化改造：冰岩崩动力学模型与灾害链断链调控各自使用本面板的输入状态，互不共享
@@ -5421,6 +5505,118 @@ const resetAvainitInputs = () => {
   radio_avainit.value = 1
 }
 
+// 溃决洪水计算模型（静态示例帧渲染）
+const dialogVisibleKuijue = ref(false)
+const kuijueLoading = ref(false)
+const kuijueDemFile = ref(null)
+const kuijueDemName = ref('')
+const kuijueDemUploadRef = ref(null)
+let kuijueKeepAllOnOpen = false
+const formKuijue = reactive({
+  breach_lon: '',
+  breach_lat: '',
+  total_volume: '',
+  initial_depth: '0',
+  manning: '0.035',
+  grid_resolution: '10',
+  duration: '3600',
+})
+const resetKuijueInputs = () => {
+  if (kuijueKeepAllOnOpen) {
+    kuijueKeepAllOnOpen = false
+    return
+  }
+  Object.assign(formKuijue, {
+    breach_lon: '',
+    breach_lat: '',
+    total_volume: '',
+    initial_depth: '0',
+    manning: '0.035',
+    grid_resolution: '10',
+    duration: '3600',
+  })
+  kuijueDemFile.value = null
+  kuijueDemName.value = ''
+  kuijueDemUploadRef.value?.clearFiles?.()
+  $emit('breachPointClear')
+}
+const handleKuijueDem = uploadFile => {
+  const f = uploadFile?.raw || uploadFile
+  const name = String(f?.name || '')
+  if (f && !/\.tiff?$/i.test(name)) {
+    ElMessage({ message: 'DEM 仅支持 .tif / .tiff 文件', type: 'warning' })
+    kuijueDemFile.value = null
+    kuijueDemName.value = ''
+    queueMicrotask(() => kuijueDemUploadRef.value?.clearFiles?.())
+    return
+  }
+  kuijueDemFile.value = f || null
+  kuijueDemName.value = name
+  queueMicrotask(() => kuijueDemUploadRef.value?.clearFiles?.())
+}
+const triggerKuijueDem = () => {
+  const el = kuijueDemUploadRef.value?.$el?.querySelector?.('input[type=file]')
+  if (!el) return
+  el.value = ''
+  el.click()
+}
+const startKuijueBreachPick = () => {
+  kuijueKeepAllOnOpen = true
+  dialogVisibleKuijue.value = false
+  $emit('breachPointPickStart')
+}
+const onKuijueBreachPicked = (lon, lat) => {
+  kuijueKeepAllOnOpen = true
+  formKuijue.breach_lon = Number(lon).toFixed(6)
+  formKuijue.breach_lat = Number(lat).toFixed(6)
+  dialogVisibleKuijue.value = true
+}
+const onKuijueBreachPickCancelled = () => {
+  kuijueKeepAllOnOpen = true
+  dialogVisibleKuijue.value = true
+}
+const submitKuijue = async () => {
+  if (kuijueLoading.value) return
+  if (!kuijueDemFile.value) {
+    ElMessage({ message: '请上传地形高程数据 DEM', type: 'warning' })
+    return
+  }
+  if (!formKuijue.breach_lon || !formKuijue.breach_lat) {
+    ElMessage({ message: '请在地图上选取溃口位置', type: 'warning' })
+    return
+  }
+  const totalVolume = Number(formKuijue.total_volume)
+  const initialDepth = Number(formKuijue.initial_depth)
+  const manning = Number(formKuijue.manning)
+  const gridResolution = Number(formKuijue.grid_resolution)
+  const duration = Number(formKuijue.duration)
+  if (!(totalVolume > 0)) {
+    ElMessage({ message: '溃决洪水总水量必须大于 0', type: 'warning' })
+    return
+  }
+  if (!(initialDepth >= 0) || !(manning > 0) || !(gridResolution > 0) || !(duration > 0)) {
+    ElMessage({ message: '请检查初始水深、曼宁糙率、网格分辨率和模拟总时长', type: 'warning' })
+    return
+  }
+  kuijueLoading.value = true
+  try {
+    const fd = new FormData()
+    Object.entries(formKuijue).forEach(([key, value]) => fd.append(key, String(value)))
+    fd.append('dem', kuijueDemFile.value, kuijueDemFile.value.name || 'dem.tif')
+    const result = await modelService.runKuijue(fd)
+    if (!result || result.status !== 'ok') {
+      throw new Error(result?.message || '溃决洪水模型启动失败')
+    }
+    dialogVisibleKuijue.value = false
+    $emit('kuijueLayers', { label: '溃决洪水计算模型', result })
+    ElMessage({ message: '溃决洪水示例帧开始渲染', type: 'success', duration: 2500 })
+  } catch (error) {
+    const detail = error?.response?.data || error?.message || error
+    ElMessage({ message: '溃决洪水模型启动失败: ' + String(detail), type: 'error', duration: 6000 })
+  } finally {
+    kuijueLoading.value = false
+  }
+}
 // 泥石流启动物源计算模型（SDP）
 const resetSdpInputs = () => {
   if (sdpLoading.value) return
@@ -6389,6 +6585,29 @@ const resetSeismicInputs = () => {
   color: rgba(150, 181, 210, 0.52);
 }
 
+.kuijue-static-hint {
+  color: #8fb4cc;
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 2px 0 8px;
+}
+.kuijue-breach-picker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.kuijue-breach-coord {
+  color: #9fe7ff;
+  font-size: 12px;
+}
+
+.kuijue-breach-empty {
+  color: #8aa9c3;
+  font-size: 12px;
+}
 .avainit-actions {
   grid-column: 1 / -1;
   display: flex;

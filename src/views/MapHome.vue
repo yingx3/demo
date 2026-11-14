@@ -38,6 +38,9 @@
       @yjLayers="yjLayers"
       @alphaLayers="alphaLayers"
       @proLayers="proLayers"
+      @kuijueLayers="kuijueLayers"
+      @breachPointPickStart="startKuijueBreachPointPick"
+      @breachPointClear="clearKuijueBreachMarker"
       @terrainDrawStart="startTerrainDraw"
       @terrainDrawCancel="cancelTerrainDraw"
       @terrainFeaturesChange="renderTerrainFeatureFootprints"
@@ -61,6 +64,16 @@
       @checkedLayers="checkedLayers"
       :checked-ids="selectedIds"
     ></zy-ml>
+    <div
+      v-if="kuijueBreachPicking"
+      class="kuijue-breach-pick-overlay"
+      @click="handleKuijueBreachPick"
+      @contextmenu.prevent="cancelKuijueBreachPick"
+    >
+      <div class="kuijue-breach-pick-tip">
+        在地图上单击选择溃口位置，右键或 Esc 取消
+      </div>
+    </div>
     <!-- 人口密度图层图例：放在左侧模型面板之外，跟随地图覆盖层缩放 -->
     <div v-if="populationLegendVisible" class="population-density-legend">
       <div class="population-density-title">林芝市人口密度等级</div>
@@ -3424,6 +3437,7 @@ const alphaLayers = payload =>
   betaLayers(payload, payload?.label || '冰川泥石流动力学模型')
 // 冰岩崩动力学模型（python_port）复用 beta 的 ASC 帧渲染链路
 const proLayers = payload => betaLayers(payload, '冰岩崩动力学模型')
+const kuijueLayers = payload => betaLayers(payload, '溃决洪水计算模型')
 
 // ===== 断链 / 沿程调控：地图手绘封闭范围 =====
 // LeTh 面板点「在地图上绘制」后进入绘制模式：左键逐点、右键结束、Esc 取消；
@@ -3434,6 +3448,95 @@ let terrainDrawLonLat = []
 let terrainDrawPurpose = 'terrain'
 let terrainDrawEntities = []
 let terrainFeatureEntities = []
+// ===== 溃决洪水模型：地图单击选取溃口位置 =====
+const kuijueBreachPicking = ref(false)
+let kuijueBreachMarker = null
+const KUIJUE_BREACH_ENTITY_ID = 'kuijue_breach_marker'
+
+const clearKuijueBreachMarker = () => {
+  if (!viewer.value?.entities) return
+  const entity = viewer.value.entities.getById(KUIJUE_BREACH_ENTITY_ID) || kuijueBreachMarker
+  if (entity) {
+    try { viewer.value.entities.remove(entity) } catch (e) {}
+  }
+  kuijueBreachMarker = null
+}
+
+const stopKuijueBreachPick = () => {
+  kuijueBreachPicking.value = false
+  window.removeEventListener('keydown', onKuijueBreachPickKeydown)
+}
+
+const cancelKuijueBreachPick = () => {
+  stopKuijueBreachPick()
+  leThRef.value?.onKuijueBreachPickCancelled?.()
+}
+
+const onKuijueBreachPickKeydown = event => {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelKuijueBreachPick()
+  }
+}
+
+const startKuijueBreachPointPick = () => {
+  if (!viewer.value?.scene) return
+  kuijueBreachPicking.value = true
+  window.addEventListener('keydown', onKuijueBreachPickKeydown)
+  ElMessage({ message: '请在地图上单击选择溃口位置', type: 'info', duration: 4000 })
+}
+
+const handleKuijueBreachPick = event => {
+  event.preventDefault()
+  event.stopPropagation()
+  const v = viewer.value
+  if (!v?.scene?.canvas) return
+  const rect = v.scene.canvas.getBoundingClientRect()
+  const position = new Cesium.Cartesian2(event.clientX - rect.left, event.clientY - rect.top)
+  const ray = v.camera.getPickRay(position)
+  let cartesian = ray ? v.scene.globe.pick(ray, v.scene) : null
+  if (!cartesian) cartesian = v.camera.pickEllipsoid(position, Cesium.Ellipsoid.WGS84)
+  if (!cartesian) {
+    ElMessage({ message: '未获取到有效地图位置，请重新点击', type: 'warning' })
+    return
+  }
+  const carto = Cesium.Cartographic.fromCartesian(cartesian)
+  if (!carto) {
+    ElMessage({ message: '溃口位置解析失败，请重新点击', type: 'warning' })
+    return
+  }
+  const lon = Cesium.Math.toDegrees(carto.longitude)
+  const lat = Cesium.Math.toDegrees(carto.latitude)
+  const height = Number(carto.height) || 0
+  clearKuijueBreachMarker()
+  kuijueBreachMarker = v.entities.add({
+    id: KUIJUE_BREACH_ENTITY_ID,
+    name: '溃口位置',
+    position: Cesium.Cartesian3.fromRadians(carto.longitude, carto.latitude, height),
+    point: {
+      pixelSize: 13,
+      color: Cesium.Color.fromCssColorString('#ff4d4f'),
+      outlineColor: Cesium.Color.WHITE,
+      outlineWidth: 2,
+      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
+    },
+    label: {
+      text: '溃口位置',
+      font: '13px Microsoft YaHei',
+      fillColor: Cesium.Color.WHITE,
+      outlineColor: Cesium.Color.fromCssColorString('#4a0b0b'),
+      outlineWidth: 2,
+      style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+      pixelOffset: new Cesium.Cartesian2(0, -24),
+      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
+    },
+  })
+  stopKuijueBreachPick()
+  leThRef.value?.onKuijueBreachPicked?.(lon, lat)
+  ElMessage({ message: '溃口位置已选取', type: 'success', duration: 2200 })
+}
 
 const removeTerrainDrawEntities = () => {
   const v = viewer.value
@@ -8880,6 +8983,8 @@ const cleanentity = () => {
   removeAllSimulationDataSources()
   // 6. 清空所有实体
   viewer.value.entities.removeAll()
+  kuijueBreachMarker = null
+  stopKuijueBreachPick()
   setPositionEntity = null
   // 7. 移除所有 GeoServer WMS 影像图层（保留 Cesium 内置图层）
   const imLayers = viewer.value.scene.imageryLayers
@@ -9283,6 +9388,8 @@ function drawSeismicChart() {
 // [已移除] 原「地震仪原数据 / 比率 / 结果」切换函数：现在只展示原数据
 onBeforeUnmount(() => {
   removePopulationLegend()
+  stopKuijueBreachPick()
+  kuijueBreachMarker = null
   if (hydroFeatureClickHandler) {
     hydroFeatureClickHandler.destroy()
     hydroFeatureClickHandler = null
@@ -9440,6 +9547,30 @@ onBeforeUnmount(() => {
   gap: 30px;
 }
 
+.kuijue-breach-pick-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  background: rgba(2, 14, 28, 0.06);
+  cursor: crosshair;
+  pointer-events: auto;
+}
+
+.kuijue-breach-pick-tip {
+  position: absolute;
+  top: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 18px;
+  color: #eaf6ff;
+  font-size: 14px;
+  font-weight: 600;
+  background: linear-gradient(180deg, rgba(7, 28, 56, 0.96), rgba(4, 16, 34, 0.96));
+  border: 1px solid rgba(56, 225, 255, 0.75);
+  border-radius: 7px;
+  box-shadow: 0 0 18px rgba(56, 225, 255, 0.32);
+  pointer-events: none;
+}
 .map-home-overlay {
   position: absolute;
   left: 0;
