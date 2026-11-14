@@ -4541,7 +4541,7 @@ const submitTerrainRegulation = async kind => {
   }
 }
 
-defineExpose({ onTerrainPolygonDrawn, onTerrainDrawCancelled, onAvainitPolygonDrawn, onAvainitDrawCancelled, onKuijueBreachPicked, onKuijueBreachPickCancelled })
+
 
 // 参数传回后端 -> 后端调用数值内核 -> 输出 ASC 帧 -> 前端渲染
 // 传参化改造：冰岩崩动力学模型与灾害链断链调控各自使用本面板的输入状态，互不共享
@@ -5575,6 +5575,14 @@ const onKuijueBreachPickCancelled = () => {
   kuijueKeepAllOnOpen = true
   dialogVisibleKuijue.value = true
 }
+defineExpose({
+  onTerrainPolygonDrawn,
+  onTerrainDrawCancelled,
+  onAvainitPolygonDrawn,
+  onAvainitDrawCancelled,
+  onKuijueBreachPicked,
+  onKuijueBreachPickCancelled,
+})
 const submitKuijue = async () => {
   if (kuijueLoading.value) return
   if (!kuijueDemFile.value) {
