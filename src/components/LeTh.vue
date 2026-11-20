@@ -1177,6 +1177,7 @@
                       <tr><td>裂隙高度</td><td>m</td><td>后缘裂隙充水高度</td></tr>
                       <tr><td>滑面长度 L0</td><td>m</td><td>滑面段长度</td></tr>
                       <tr><td>岩桥长度 L2</td><td>m</td><td>滑面后部岩桥长度，总长度 L=L0+L2</td></tr>
+                      <tr><td>平面法向深度 L3</td><td>m</td><td>新版参考软件新增参数，用于记录平面法向计算深度</td></tr>
                       <tr><td>岩体粘聚力</td><td>MPa</td><td>程序内部按 0.2 倍自动派生滑面内聚力</td></tr>
                       <tr><td>岩体内摩擦角</td><td>°</td><td>程序内部按 0.5×tan(φ) 自动派生滑面摩擦参数</td></tr>
                       <tr><td>岩体重度</td><td>kN/m³</td><td>冰—岩体自重计算参数</td></tr>
@@ -1190,7 +1191,8 @@
                       <tr><td>融冰时长</td><td>h</td><td>融冰过程持续时间</td></tr>
                       <tr><td>边坡角度 / 反倾角</td><td>°</td><td>控制反倾坡面几何和倾倒方向</td></tr>
                       <tr><td>边坡高度 / 层面间隔</td><td>m</td><td>用于沿坡面划分倾倒计算条带</td></tr>
-                      <tr><td>岩桥长度</td><td>m</td><td>区分岩桥段和裂隙段的抗拉强度</td></tr>
+                      <tr><td>岩桥长度 L1</td><td>m</td><td>区分岩桥段和裂隙段的抗拉强度</td></tr>
+                      <tr><td>平面法向深度 L2</td><td>m</td><td>新版参考软件新增参数，用于记录平面法向计算深度</td></tr>
                       <tr><td>裂隙抗拉强度</td><td>MPa</td><td>裂隙段条带抗拉强度</td></tr>
                       <tr><td>岩石抗拉强度</td><td>MPa</td><td>岩桥段条带抗拉强度</td></tr>
                       <tr><td>岩体重度 / 渗透系数</td><td>kN/m³ / m/s</td><td>自重和渗流参数</td></tr>
@@ -1304,6 +1306,9 @@
               <el-form-item label="岩桥长度 (L2 m)" class="form1_flood">
                 <el-input v-model="form_avainit.rock_bridge_length" placeholder="5" />
               </el-form-item>
+              <el-form-item label="平面法向深度 (L3 m)" class="form1_flood">
+                <el-input v-model="form_avainit.plane_normal_depth" placeholder="1" />
+              </el-form-item>
               <el-form-item label="岩体内摩擦角 (φ °)" class="form1_flood">
                 <el-input v-model="form_avainit.friction_angle" placeholder="20" />
               </el-form-item>
@@ -1347,6 +1352,9 @@
               </el-form-item>
               <el-form-item label="岩桥长度 (L1 m)" class="form1_flood">
                 <el-input v-model="form_bedding_inverted.rock_bridge_length" placeholder="5" />
+              </el-form-item>
+              <el-form-item label="平面法向深度 (L2 m)" class="form1_flood">
+                <el-input v-model="form_bedding_inverted.plane_normal_depth" placeholder="1" />
               </el-form-item>
               <el-form-item label="裂隙抗拉强度 (MPa)" class="form1_flood">
                 <el-input v-model="form_bedding_inverted.fracture_tensile_strength" placeholder="20" />
@@ -3156,6 +3164,7 @@ const form_avainit = reactive({
   melt_duration: '240',
   slide_length: '20',
   rock_bridge_length: '5',
+  plane_normal_depth: '1',
 })
 const form_bedding_inverted = reactive({
   melt_duration: '240',
@@ -3165,6 +3174,7 @@ const form_bedding_inverted = reactive({
   slope_height: '10',
   bedding_space: '20',
   rock_bridge_length: '5',
+  plane_normal_depth: '1',
   fracture_tensile_strength: '20',
   rock_tensile_strength: '15',
   rock_density: '20',
@@ -5468,6 +5478,7 @@ const resetAvainitInputs = () => {
     melt_duration: '240',
     slide_length: '20',
     rock_bridge_length: '5',
+    plane_normal_depth: '1',
   })
   Object.assign(form_bedding_inverted, {
     melt_duration: '240',
@@ -5477,6 +5488,7 @@ const resetAvainitInputs = () => {
     slope_height: '10',
     bedding_space: '20',
     rock_bridge_length: '5',
+    plane_normal_depth: '1',
     fracture_tensile_strength: '20',
     rock_tensile_strength: '15',
     rock_density: '20',
