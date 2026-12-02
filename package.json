@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build && node fix-cesium.js",
     "preview": "vite preview",
-    "test:avainit": "node --test src/utils/avainitChain.test.js"
+    "test:avainit": "node --test src/utils/avainitChain.test.js",
+    "test:sdp-alpha": "node --test src/utils/sdpAlphaChain.test.js"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",

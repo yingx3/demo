@@ -492,12 +492,12 @@
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialogAlpha = true"
-            ><span>冰川泥石流动力学模型</span></el-button
+            ><span>泥石流启动物源—动力学全过程模拟</span></el-button
           >
           <el-dialog
             v-model="dialogAlpha"
-            title="冰川泥石流动力学模型"
-            width="520"
+            title="泥石流启动物源—动力学全过程模拟"
+            width="660"
             :close-on-click-modal="false"
             class="dialog_quanyu dialog_fullRisk"
             @open="resetAlphaInputs"
@@ -505,8 +505,8 @@
             <template #header>
               <div class="model-dialog-header">
                 <div class="model-dialog-heading">
-                  <span class="model-dialog-title">冰川泥石流动力学模型</span>
-                  <span class="model-dialog-subtitle">深度平均二维动力学参数配置</span>
+                  <span class="model-dialog-title">泥石流启动物源—动力学全过程模拟</span>
+                  <span class="model-dialog-subtitle">物源启动 + 深度平均二维动力学参数配置</span>
                 </div>
                 <el-tooltip content="查看参数说明" placement="top">
                   <el-icon class="help-icon" @click="openHelpDialog_alpha = true">
@@ -524,56 +524,77 @@
             >
               <template #title>
                 <div class="model-help-head">
-                  <span class="model-help-title">冰川泥石流动力学模型</span>
+                  <span class="model-help-title">泥石流启动物源—动力学全过程模拟</span>
                   <span class="model-help-subtitle">参数说明</span>
                 </div>
               </template>
               <div class="help-body">
                 <h2>一、功能目的</h2>
-                <p>采用单相深度平均二维数值方法，根据地形高程和物源厚度模拟冰川泥石流运动与堆积过程，输出逐时刻泥石流层厚度。</p>
+                <p>先计算泥石流启动物源空间分布，再将结果自动重投影为 h.asc，并以其作为物源继续运行深度平均二维动力学模型，完成启动物源—运动—堆积全过程模拟。</p>
                 <h2>二、界面输入参数</h2>
                 <table>
                   <tbody>
-                    <tr><td>参数</td><td>格式</td><td>默认值</td><td>说明</td></tr>
-                    <tr><td>地形高程 z.asc</td><td>.asc</td><td>必填</td><td>流动计算底床，上传后重命名为 z.asc</td></tr>
-                    <tr><td>物源厚度 h.asc</td><td>.asc</td><td>必填</td><td>初始泥石流物源分布，上传后重命名为 h.asc</td></tr>
-                    <tr><td>时间步长</td><td>秒</td><td>10</td><td>输出和计算时间间隔，必须大于 0</td></tr>
-                    <tr><td>时间范围</td><td>秒</td><td>200</td><td>模拟总时长，不能小于时间步长</td></tr>
-                    <tr><td>输入来源</td><td>本地文件上传 / 使用启动物源结果</td><td>本地文件上传</td><td>选择「使用启动物源结果」时只需上传 z.asc，h.asc 由 SDP 启动物源结果自动生成</td></tr>
-                    <tr><td>物源厚度比例</td><td>%</td><td>100</td><td>初始物源厚度按该比例削薄，100 = 不削薄；使用 SDP 结果时默认 100，可按需调小</td></tr>
+                    <tr><td>参数</td><td>格式 / 取值</td><td>默认值</td><td>说明</td></tr>
+                    <tr><td>降雨栅格路径</td><td>.tif / .tiff，可多选</td><td>后端默认序列</td><td>当前用于记录；实际计算按部署端默认路径读取</td></tr>
+                    <tr><td>温度栅格路径</td><td>.tif / .tiff，可多选</td><td>后端默认序列</td><td>当前用于记录；实际计算按部署端默认路径读取</td></tr>
+                    <tr><td>体积含冰量</td><td>0–1</td><td>0.2</td><td>进入 SDP 物源启动计算</td></tr>
+                    <tr><td>地形高程 z.asc</td><td>.asc</td><td>必填</td><td>动力学计算底床；SDP 结果会自动重投影生成 h.asc</td></tr>
+                    <tr><td>时间步长 / 时间范围</td><td>秒</td><td>10 / 200</td><td>动力学输出节拍与模拟总时长</td></tr>
+                    <tr><td>物源厚度比例</td><td>%</td><td>100</td><td>SDP 物源厚度保留比例，100 = 不削薄</td></tr>
                   </tbody>
                 </table>
-                <p>其余动力学参数由后端方案 A 统一配置；两份 ASC 必须使用相同网格、范围和像元尺寸。</p>
+                <p>点击一次运行后，系统先执行 SDP 物源启动计算，再用其结果自动生成 h.asc，随后继续执行冰川泥石流动力学计算。</p>
               </div>
             </el-dialog>
-            <p class="quanyu-section-label">输入来源</p>
-            <el-radio-group v-model="alphaSourceType" size="small">
-              <el-radio value="local">本地文件上传</el-radio>
-              <el-radio value="sdp">使用启动物源结果</el-radio>
-            </el-radio-group>
-            <p class="quanyu-section-label">输入数据</p>
+            <p class="quanyu-section-label">物源启动参数</p>
             <el-form label-position="top" class="quanyu-form">
-              <el-form-item
-                v-if="alphaSourceType === 'sdp'"
-                label="启动物源结果"
-                label-position="top"
-                class="quanyu-file-field"
-              >
-                <el-input
-                  :model-value="alphaSdpLabel"
-                  placeholder="从启动物源历史结果中选择"
-                  readonly
-                >
+              <el-form-item label="降雨栅格路径" class="quanyu-file-field">
+                <el-input v-model="fileNameRain" placeholder="选择降雨 tif 文件（可多选）" readonly>
                   <template #append>
-                    <el-button
-                      class="quanyu-upload-trigger"
-                      @click="openSdpHistory('alpha')"
+                    <el-upload
+                      ref="uploadRainRef"
+                      :auto-upload="false"
+                      :show-file-list="false"
+                      :multiple="true"
+                      accept=".tif,.tiff"
+                      @change="handleFileRain"
                     >
-                      <i class="iconfont icon-daoru"></i>
-                    </el-button>
+                      <el-button class="quanyu-upload-trigger" @click.stop="triggerUploadRain">
+                        <i class="iconfont icon-daoru"></i>
+                      </el-button>
+                    </el-upload>
                   </template>
                 </el-input>
               </el-form-item>
+              <el-form-item label="温度栅格路径" class="quanyu-file-field">
+                <el-input v-model="fileNameTemp" placeholder="选择温度 tif 文件（可多选）" readonly>
+                  <template #append>
+                    <el-upload
+                      ref="uploadTempRef"
+                      :auto-upload="false"
+                      :show-file-list="false"
+                      :multiple="true"
+                      accept=".tif,.tiff"
+                      @change="handleFileTemp"
+                    >
+                      <el-button class="quanyu-upload-trigger" @click.stop="triggerUploadTemp">
+                        <i class="iconfont icon-daoru"></i>
+                      </el-button>
+                    </el-upload>
+                  </template>
+                </el-input>
+              </el-form-item>
+              <el-form-item label="体积含冰量" class="quanyu-file-field">
+                <el-input v-model="formSDP.ice_content" type="number" step="0.01" placeholder="0.2" />
+              </el-form-item>
+            </el-form>
+            <div class="avainit-chain-divider">
+              <div>
+                <span class="avainit-field-caption">动力学参数</span>
+                <span class="avainit-location-hint">SDP 完成后自动生成 h.asc 并继续计算</span>
+              </div>
+            </div>
+            <el-form label-position="top" class="quanyu-form">
               <el-form-item
                 v-for="item in alphaVisibleFileItems"
                 :key="item.key"
@@ -605,21 +626,23 @@
               <el-form-item label="物源厚度比例 (%)" class="quanyu-file-field">
                 <el-input v-model="alphaThicknessRatio" placeholder="100" />
               </el-form-item>
-              <el-form-item
-                v-if="alphaSourceType === 'sdp'"
-                class="quanyu-note"
-              >
-                <span>
-                  100 = 完整使用启动物源厚度；数值越小初始物源越薄、下泄与堆积规模越小。
-                </span>
-              </el-form-item>
               <el-form-item label="模拟名称" class="quanyu-file-field">
-                <el-input v-model="alphaSimName" placeholder="例如：色东普-基准工况" maxlength="60" />
+                <el-input v-model="alphaSimName" placeholder="例如：色东普-启动物源至动力学全过程" maxlength="60" />
               </el-form-item>
-
+              <el-form-item class="quanyu-note">
+                <span>100 = 完整使用 SDP 物源厚度；数值越小初始物源越薄，下泄与堆积规模越小。</span>
+              </el-form-item>
               <el-form-item class="quanyu-actions">
-                <el-button class="quanyu-submit" type="primary" @click="submitAlpha">运行</el-button>
-                <el-button class="quanyu-cancel" @click="openAlphaHistory">历史模拟</el-button>
+                <el-button
+                  class="quanyu-submit"
+                  type="primary"
+                  :loading="sdpAlphaChainRunning"
+                  @click="submitSdpAlphaChain"
+                >
+                  开始全过程模拟
+                </el-button>
+                <el-button class="quanyu-cancel" @click="openAlphaHistory">动力学历史</el-button>
+                <el-button class="quanyu-cancel" @click="openSdpHistory('preview')">物源历史</el-button>
                 <el-button class="quanyu-cancel" @click="dialogAlpha = false">取消</el-button>
               </el-form-item>
             </el-form>
@@ -632,7 +655,7 @@
             >
               <template #title>
                 <div class="model-help-head">
-                  <span class="model-help-title">冰川泥石流动力学模型 · 历史模拟记录</span>
+                  <span class="model-help-title">泥石流启动物源—动力学全过程模拟 · 历史记录</span>
                   <span class="model-help-subtitle">选择任意一次基准工况结果直接回放</span>
                 </div>
               </template>
@@ -1231,175 +1254,7 @@
             </div>
           </el-dialog>
         </div>
-        <div class="box box-used p_bottom">
-          <img src="../assets/img/云反射率.png" alt="" />
-          <el-button :plain="true" @click="dialogVisibleSDP = true"
-            ><span>泥石流启动物源计算模型</span></el-button
-          >
-          <el-dialog
-            v-model="dialogVisibleSDP"
-            title="泥石流启动物源计算模型"
-            width="520"
-            :close-on-click-modal="false"
-            class="dialog_quanyu dialog_fullRisk"
-            @open="resetSdpInputs"
-          >
-            <template #header>
-              <div class="model-dialog-header sdp-header">
-                <div class="model-dialog-heading">
-                  <span class="model-dialog-title">泥石流启动物源计算模型</span>
-                  <span class="model-dialog-subtitle">启动物源参数配置</span>
-                </div>
-                <el-tooltip content="查看参数说明" placement="top">
-                  <el-icon class="help-icon" @click="openHelpDialog_sdp = true">
-                    <QuestionFilled />
-                  </el-icon>
-                </el-tooltip>
               </div>
-            </template>
-            <el-dialog
-              v-model="openHelpDialog_sdp"
-              class="model-help-dialog"
-              width="1200px"
-              :close-on-click-modal="false"
-              top="70px"
-            >
-              <template #title>
-                <div class="model-help-head">
-                  <span class="model-help-title">泥石流启动物源计算模型</span>
-                  <span class="model-help-subtitle">参数说明</span>
-                </div>
-              </template>
-              <div id="sdp-model-info" class="help-body">
-                <h2>一、功能目的</h2>
-                <p>结合降雨、气温栅格序列与冰川区体积含冰量，计算流域尺度泥石流启动的物源量级与空间分布，识别物源启动区与启动深度分布，为后续启动—输移—堆积的链式动力学模拟提供物源输入。</p>
-                <h2>二、界面输入参数</h2>
-                <table>
-                  <tbody>
-                    <tr><td>参数</td><td>格式 / 取值</td><td>默认值</td><td>说明</td></tr>
-                    <tr><td>降雨栅格路径</td><td>.tif / .tiff，可多选</td><td>不选</td><td>多时相降雨量数据，用于入渗与产流计算；多选时按同一时间序列顺序排列</td></tr>
-                    <tr><td>温度栅格路径</td><td>.tif / .tiff，可多选</td><td>不选</td><td>与降雨数据时间序列对应的气温数据，用于融冰量计算</td></tr>
-                    <tr><td>体积含冰量</td><td>0–1（无量纲）</td><td>0.2</td><td>冰川区冰体体积占比；含冰量越高，同等升温条件下的产流与启动物源量越大</td></tr>
-                  </tbody>
-                </table>
-                <p>说明：当前版本前端选择的降雨／温度栅格路径仅作记录，计算由后端按默认数据目录读取降雨与温度序列；<strong>实际生效并随请求提交的参数是体积含冰量</strong>。</p>
-                <h2>三、运行流程</h2>
-                <ol>
-                  <li>填写体积含冰量（如需指定降雨／温度序列目录，请在部署端配置后端默认路径）；</li>
-                  <li>点击「运行」，后端逐步计算各时段的物源启动量，输出分时段成果栅格序列；</li>
-                  <li>取最后时间节点的物源启动深度结果，转换为 EPSG:4326 地理要素数据后返回前端渲染并自动定位。</li>
-                </ol>
-                <h2>四、结果与提示</h2>
-                <ul>
-                  <li>结果为最后一帧的物源启动深度分布，渲染场不提供切换；</li>
-                  <li>结果以 GeoJSON 加载，可在资源目录中开关图层、调节透明度；</li>
-                  <li>计算耗时与降雨／温度序列长度有关，运行期间请勿关闭页面；</li>
-                  <li>若报错多为后端运行环境或结果目录缺失，可从提示消息中查看后端返回的详细原因。</li>
-                </ul>
-              </div>
-            </el-dialog>
-            <p class="quanyu-section-label">模型参数</p>
-            <el-form :model="formSDP" label-position="top" class="quanyu-form">
-              <el-form-item
-                label="降雨栅格路径"
-                label-position="top"
-                class="quanyu-file-field"
-              >
-                <el-input
-                  v-model="fileNameRain"
-                  placeholder="选择降雨 tif 文件（可多选）"
-                  readonly
-                >
-                  <template #append>
-                    <el-upload
-                      ref="uploadRainRef"
-                      :auto-upload="false"
-                      :show-file-list="false"
-                      :multiple="true"
-                      accept=".tif,.tiff"
-                      @change="handleFileRain"
-                    >
-                      <el-button class="quanyu-upload-trigger" @click.stop="triggerUploadRain">
-                        <i class="iconfont icon-daoru"></i>
-                      </el-button>
-                    </el-upload>
-                  </template>
-                </el-input>
-              </el-form-item>
-              <el-form-item
-                label="温度栅格路径"
-                label-position="top"
-                class="quanyu-file-field"
-              >
-                <el-input
-                  v-model="fileNameTemp"
-                  placeholder="选择温度 tif 文件（可多选）"
-                  readonly
-                >
-                  <template #append>
-                    <el-upload
-                      ref="uploadTempRef"
-                      :auto-upload="false"
-                      :show-file-list="false"
-                      :multiple="true"
-                      accept=".tif,.tiff"
-                      @change="handleFileTemp"
-                    >
-                      <el-button class="quanyu-upload-trigger" @click.stop="triggerUploadTemp">
-                        <i class="iconfont icon-daoru"></i>
-                      </el-button>
-                    </el-upload>
-                  </template>
-                </el-input>
-              </el-form-item>
-              <!-- 输出目录 暂时注释
-              <el-form-item label="输出目录" label-position="top" class="quanyu-file-field">
-                <el-input v-model="fileNameOutput" placeholder="选择输出文件（可多选）" readonly>
-                  <template #append>
-                    <el-upload ref="uploadOutputRef" :auto-upload="false" :show-file-list="false" :multiple="true" @change="handleFileOutput">
-                      <el-button class="quanyu-upload-trigger" @click.stop="triggerUploadOutput">
-                        <i class="iconfont icon-daoru"></i>
-                      </el-button>
-                    </el-upload>
-                  </template>
-                </el-input>
-              </el-form-item>
-              -->
-              <el-form-item label="体积含冰量" label-position="top">
-                <el-input
-                  v-model="formSDP.ice_content"
-                  type="number"
-                  step="0.01"
-                  placeholder="0.2"
-                />
-              </el-form-item>
-              <el-form-item label="模拟名称" class="quanyu-file-field">
-                <el-input
-                  v-model="sdpSimName"
-                  placeholder="例如：色东普-启动物源-基准"
-                  maxlength="60"
-                />
-              </el-form-item>
-              <el-form-item class="quanyu-actions">
-                <el-button
-                  class="quanyu-submit"
-                  type="primary"
-                  @click="submitSDP"
-                  :loading="sdpLoading"
-                >
-                  {{ sdpLoading ? '计算中...' : '运行' }}
-                </el-button>
-                <el-button class="quanyu-cancel" @click="openSdpHistory('preview')"
-                  >历史结果</el-button
-                >
-                <el-button class="quanyu-cancel" @click="dialogVisibleSDP = false"
-                  >取消</el-button
-                >
-              </el-form-item>
-            </el-form>
-          </el-dialog>
-        </div>
-      </div>
       <!-- 风险评估模块 -->
       <div class="theme">
         <div class="title">风险评估</div>
@@ -2657,6 +2512,11 @@ import {
   buildAvainitRequest,
   validateAvainitChainInputs,
 } from '../utils/avainitChain'
+import {
+  buildSdpAlphaRunPayload,
+  buildSdpAlphaSdpParams,
+  validateSdpAlphaChainInputs,
+} from '../utils/sdpAlphaChain'
 
 // 「数值计算模型集」里的静态数据卡片：勾选状态与可用时段由 MapHome（资源目录同一套管线）下传
 const props = defineProps({
@@ -2774,7 +2634,7 @@ const alphaThicknessRatio = ref('100')
 const alphaSdpRunId = ref('')
 const alphaSdpName = ref('')
 const alphaVisibleFileItems = computed(() =>
-  alphaSourceType.value === 'sdp' ? alphaFileItems.filter(item => item.key === 'z') : alphaFileItems,
+  alphaFileItems.filter(item => item.key === 'z'),
 )
 const alphaSdpLabel = computed(() =>
   alphaSdpRunId.value ? (alphaSdpName.value || '未命名') + ' · ' + alphaSdpRunId.value : '',
@@ -2789,6 +2649,13 @@ const triggerAlphaUpload = key => {
   if (el) el.click()
 }
 const resetAlphaInputs = () => {
+  if (sdpAlphaChainRunning.value) return
+  sdpAlphaChainRunning.value = false
+  fileNameRain.value = ''
+  fileNameTemp.value = ''
+  fileRainPath.value = ''
+  fileTempPath.value = ''
+  formSDP.ice_content = '0.2'
   alphaTimeStep.value = '10'
   alphaDuration.value = '200'
   alphaSimName.value = ''
@@ -2840,11 +2707,12 @@ const loadAlphaHistory = item => {
   alphaHistoryVisible.value = false
   dialogAlpha.value = false
   $emit('alphaLayers', {
-    label: '冰川泥石流动力学模型',
+    label: '泥石流启动物源—动力学全过程模拟',
     result: { status: 'ok', ...item.result },
   })
 }
 const sdpLoading = ref(false)
+const sdpAlphaChainRunning = ref(false)
 const uploadRainRef = ref(null)
 const uploadTempRef = ref(null)
 const uploadOutputRef = ref(null)
@@ -3491,6 +3359,86 @@ async function submitAlpha() {
   }
 }
 
+// 一次点击：SDP 物源启动 -> 自动生成 h.asc -> 冰川泥石流动力学
+const submitSdpAlphaChain = async () => {
+  if (sdpAlphaChainRunning.value || floodRunning.value) {
+    ElMessage({ message: '已有泥石流全过程模拟任务在运行，请稍候', type: 'info' })
+    return false
+  }
+  const validation = validateSdpAlphaChainInputs({ zFile: alphaFiles.z })
+  if (validation) {
+    ElMessage({ message: validation, type: 'warning', duration: 5000 })
+    return false
+  }
+  const timing = resolveTimeParams(
+    alphaTimeStep.value,
+    alphaDuration.value,
+    '泥石流启动物源—动力学全过程模拟',
+  )
+  if (!timing) return false
+  const thicknessRatio = Number(alphaThicknessRatio.value) || 100
+  if (!(thicknessRatio > 0) || thicknessRatio > 100) {
+    ElMessage({ message: '物源厚度比例需在 (0, 100] 之间', type: 'warning' })
+    return false
+  }
+
+  const name = alphaSimName.value.trim()
+  sdpAlphaChainRunning.value = true
+  let sdpResult = null
+  dialogAlpha.value = false
+  ElMessage({ message: '第一阶段：泥石流启动物源计算中...', type: 'info', duration: 0 })
+  try {
+    sdpResult = await modelService.postSDPStart(
+      buildSdpAlphaSdpParams({ iceContent: formSDP.ice_content, name }),
+    )
+    if (!sdpResult?.runId) {
+      throw new Error('SDP 未返回有效结果 ID')
+    }
+    alphaSdpRunId.value = sdpResult.runId
+    alphaSdpName.value = name || sdpResult.name || ''
+
+    ElMessage.closeAll()
+    ElMessage({ message: '第二阶段：正在生成动力学物源 h.asc...', type: 'info', duration: 0 })
+    const jobId = await prepareAlphaJobFromSdp()
+    if (!jobId) {
+      $emit('openLayers', { sdpResult })
+      return false
+    }
+
+    ElMessage.closeAll()
+    ElMessage({ message: '第三阶段：冰川泥石流动力学计算中...', type: 'info', duration: 0 })
+    const accepted = await modelService.runAvaflowAlpha(
+      buildSdpAlphaRunPayload({
+        jobId,
+        timeStep: timing.timeStep,
+        duration: timing.duration,
+        name,
+        thicknessRatio,
+      }),
+    )
+    ElMessage.closeAll()
+    if (!accepted || accepted.status !== 'accepted' || !accepted.jobId) {
+      $emit('openLayers', { sdpResult })
+      ElMessage({ message: accepted?.message || '动力学模拟启动失败', type: 'error' })
+      return false
+    }
+    return await waitAvaflowAlphaResult(jobId, '泥石流启动物源—动力学全过程模拟')
+  } catch (error) {
+    ElMessage.closeAll()
+    if (sdpResult) $emit('openLayers', { sdpResult })
+    const detail = error?.response?.data || error?.message || error
+    ElMessage({
+      message: '泥石流全过程模拟失败: ' +
+        (typeof detail === 'string' ? detail : JSON.stringify(detail)),
+      type: 'error',
+      duration: 8000,
+    })
+    console.error('submitSdpAlphaChain error:', error)
+    return false
+  } finally {
+    sdpAlphaChainRunning.value = false
+  }
+}
 // 本地文件上传：z.asc + h.asc 一起上传，返回 jobId
 async function uploadAlphaLocalInputs() {
   const formData = new FormData()
