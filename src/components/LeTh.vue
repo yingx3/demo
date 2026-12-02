@@ -492,11 +492,11 @@
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialogAlpha = true"
-            ><span>泥石流启动物源—动力学全过程模拟</span></el-button
+            ><span>冰川泥石流灾害链全过程模拟</span></el-button
           >
           <el-dialog
             v-model="dialogAlpha"
-            title="泥石流启动物源—动力学全过程模拟"
+            title="冰川泥石流灾害链全过程模拟"
             width="660"
             :close-on-click-modal="false"
             class="dialog_quanyu dialog_fullRisk"
@@ -505,7 +505,7 @@
             <template #header>
               <div class="model-dialog-header">
                 <div class="model-dialog-heading">
-                  <span class="model-dialog-title">泥石流启动物源—动力学全过程模拟</span>
+                  <span class="model-dialog-title">冰川泥石流灾害链全过程模拟</span>
                   <span class="model-dialog-subtitle">物源启动 + 深度平均二维动力学参数配置</span>
                 </div>
                 <el-tooltip content="查看参数说明" placement="top">
@@ -524,7 +524,7 @@
             >
               <template #title>
                 <div class="model-help-head">
-                  <span class="model-help-title">泥石流启动物源—动力学全过程模拟</span>
+                  <span class="model-help-title">冰川泥石流灾害链全过程模拟</span>
                   <span class="model-help-subtitle">参数说明</span>
                 </div>
               </template>
@@ -655,7 +655,7 @@
             >
               <template #title>
                 <div class="model-help-head">
-                  <span class="model-help-title">泥石流启动物源—动力学全过程模拟 · 历史记录</span>
+                  <span class="model-help-title">冰川泥石流灾害链全过程模拟 · 历史记录</span>
                   <span class="model-help-subtitle">选择任意一次基准工况结果直接回放</span>
                 </div>
               </template>
@@ -2707,7 +2707,7 @@ const loadAlphaHistory = item => {
   alphaHistoryVisible.value = false
   dialogAlpha.value = false
   $emit('alphaLayers', {
-    label: '泥石流启动物源—动力学全过程模拟',
+    label: '冰川泥石流灾害链全过程模拟',
     result: { status: 'ok', ...item.result },
   })
 }
@@ -3362,7 +3362,7 @@ async function submitAlpha() {
 // 一次点击：SDP 物源启动 -> 自动生成 h.asc -> 冰川泥石流动力学
 const submitSdpAlphaChain = async () => {
   if (sdpAlphaChainRunning.value || floodRunning.value) {
-    ElMessage({ message: '已有泥石流全过程模拟任务在运行，请稍候', type: 'info' })
+    ElMessage({ message: '已有冰川泥石流灾害链全过程模拟任务在运行，请稍候', type: 'info' })
     return false
   }
   const validation = validateSdpAlphaChainInputs({ zFile: alphaFiles.z })
@@ -3373,7 +3373,7 @@ const submitSdpAlphaChain = async () => {
   const timing = resolveTimeParams(
     alphaTimeStep.value,
     alphaDuration.value,
-    '泥石流启动物源—动力学全过程模拟',
+    '冰川泥石流灾害链全过程模拟',
   )
   if (!timing) return false
   const thicknessRatio = Number(alphaThicknessRatio.value) || 100
@@ -3422,13 +3422,13 @@ const submitSdpAlphaChain = async () => {
       ElMessage({ message: accepted?.message || '动力学模拟启动失败', type: 'error' })
       return false
     }
-    return await waitAvaflowAlphaResult(jobId, '泥石流启动物源—动力学全过程模拟')
+    return await waitAvaflowAlphaResult(jobId, '冰川泥石流灾害链全过程模拟')
   } catch (error) {
     ElMessage.closeAll()
     if (sdpResult) $emit('openLayers', { sdpResult })
     const detail = error?.response?.data || error?.message || error
     ElMessage({
-      message: '泥石流全过程模拟失败: ' +
+      message: '冰川泥石流灾害链全过程模拟失败: ' +
         (typeof detail === 'string' ? detail : JSON.stringify(detail)),
       type: 'error',
       duration: 8000,
