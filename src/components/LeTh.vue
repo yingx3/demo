@@ -674,305 +674,6 @@
             </el-dialog>
           </el-dialog>
         </div>
-        <div class="box box-used p_bottom">
-          <img src="../assets/img/云反射率.png" alt="" />
-
-          <el-button :plain="true" @click="dialogVisible2 = true"
-            ><span>冰岩崩动力学模型</span></el-button
-          >
-          <el-dialog
-            v-model="dialogVisible2"
-            title="冰岩崩动力学模型"
-            width="560"
-            :close-on-click-modal="false"
-            class="dialog_quanyu dialog_fullRisk"
-            @open="resetFloodProInputs"
-          >
-            <template #header>
-              <div class="model-dialog-header">
-                <div class="model-dialog-heading">
-                  <span class="model-dialog-title">冰岩崩动力学模型</span>
-                  <span class="model-dialog-subtitle">冰岩崩动力学参数配置</span>
-                </div>
-                <el-tooltip content="查看参数说明" placement="top">
-                  <el-icon
-                    class="help-icon"
-                    @click="openHelpDialog_flood = true"
-                  >
-                    <QuestionFilled />
-                  </el-icon>
-                </el-tooltip>
-                <el-dialog
-                  v-model="openHelpDialog_flood"
-                  class="model-help-dialog"
-                  width="1200px"
-                  :close-on-click-modal="false"
-                  top="70px"
-                  >
-                  <template #title>
-                    <div class="model-help-head">
-                      <span class="model-help-title">冰岩崩动力学模型</span>
-                      <span class="model-help-subtitle">参数说明</span>
-                    </div>
-                  </template>
-                  <div
-                    id="debris-flow-dynamics-model-info"
-                    class="help-body"
-                    >
-                    <h2>一、功能目的</h2>
-                    <p>采用泥石流—洪水耦合的浅水流数值方法，在灾后地形上模拟冰岩崩—泥石流的启动、输移与堆积过程，输出逐时刻的泥石流层厚度、水层厚度与流速，为堰塞湖溃决—洪水—泥石流灾害链的形成机制分析与风险评估提供量化支撑。</p>
-                    <h2>二、界面输入参数（数据）</h2>
-                    <table>
-                      <tbody>
-                        <tr><td>参数</td><td>格式 / 取值</td><td>默认值</td><td>说明</td></tr>
-                        <tr><td>数据坐标系</td><td>EPSG 代码</td><td>EPSG:32646</td><td>txt / asc 输入不带坐标系时按此解释；带坐标系的 tif 以文件自身为准</td></tr>
-                        <tr><td>源区中心</td><td>十进制度（WGS84），经度 + 纬度</td><td>95.0020 / 30.2354</td><td>仅用于 txt / asc 无 xllcorner、yllcorner 头部时，把结果定位到地图上的实际位置（示例即易贡案例区）</td></tr>
-                        <tr><td>灾前地形 zb</td><td>.tif / .tiff / .txt / .asc</td><td>不选（用内置示例数据）</td><td>泥石流发生前的地形，作为计算初始底床</td></tr>
-                        <tr><td>灾后地形 zl</td><td>.tif / .tiff / .txt / .asc</td><td>不选（用内置示例数据）</td><td>泥石流发生后的地形，<strong>泥石流层厚度 = zB − zL</strong></td></tr>
-                        <tr><td>初始水深 hw</td><td>.tif / .tiff / .txt / .asc</td><td>不选（用内置示例数据）</td><td>初始水体（堰塞湖／河道）水深分布</td></tr>
-                      </tbody>
-                    </table>
-                    <p>说明：三份数据<strong>要么都上传、要么都不上传</strong>，只上传其中一部分会被拦截；不选文件时后端使用内置示例数据。</p>
-                    <h2>三、界面输入参数（模型参数）</h2>
-                    <table>
-                      <tbody>
-                        <tr><td>参数</td><td>单位</td><td>默认值</td><td>说明</td></tr>
-                        <tr><td>基底摩擦角</td><td>rad</td><td>0.05</td><td>有效基底摩擦角（弧度，参与 tan 计算），数值越大阻力越强、运动越易停止；水饱和的冰川型泥石流有效摩阻偏低，取 0.05（约 2.9°）时易贡 BH02 物源在 200 s 内基本入湖，是本案例运动速度的主控参数</td></tr>
-                        <tr><td>曼宁摩擦系数</td><td>—</td><td>0.0125</td><td>曼宁糙率，控制流速大小与下泄过程</td></tr>
-                        <tr><td>网格长度</td><td>m</td><td>20</td><td>计算网格 x 方向尺寸，影响计算精度、稳定性与耗时</td></tr>
-                        <tr><td>网格宽度</td><td>m</td><td>20</td><td>计算网格 y 方向尺寸</td></tr>
-                        <tr><td>滑坡密度</td><td>kg/m³</td><td>2700</td><td>固相（滑坡／泥石流）密度</td></tr>
-                        <tr><td>河水密度</td><td>kg/m³</td><td>1000</td><td>液相（水）密度，与滑坡密度共同决定固液密度比</td></tr>
-                        <tr><td>输出间距</td><td>s</td><td>10</td><td>结果输出时间间隔（出图节拍），越小结果越密、数据量越大</td></tr>
-                        <tr><td>计算时间</td><td>s</td><td>200</td><td>模拟总时长，需覆盖完整的启动—输移—堆积过程</td></tr>
-                        <tr><td>物源厚度比例</td><td>%</td><td>30</td><td>初始物源层厚度（zB − zL）的保留比例：100 表示不削薄，数值越小初始物源越薄、启动后下泄规模与堆积范围越小；物源层过厚时可调小该值</td></tr>
-                      </tbody>
-                    </table>
-                    <h2>四、运行流程与结果</h2>
-                    <ol>
-                      <li>按需填写数据坐标系与源区中心，并上传 zb / zl / hw（不上传则使用内置示例数据）；</li>
-                      <li>填写模型参数后点击「运行」，后端按输出间距抽取逐时刻结果；</li>
-                      <li>返回逐帧栅格与 bbox，前端<strong>固定渲染泥石流层厚度（zB − zL）</strong>并自动定位相机、支持时间轴播放。</li>
-                    </ol>
-                    <ul>
-                      <li>若上传的 zb 与 zl 完全相同，泥石流层厚度为 0，此时只能看到水层，建议提供真实的灾前／灾后地形；</li>
-                      <li>最大厚度较小时结果会接近「原地铺展」，运行前提示会给出本次物源最大厚度参考值；</li>
-                      <li>输出场还包含水层厚度与流速，前端默认只渲染泥石流层厚度。</li>
-                      <li>点击弹窗下方的<strong>「历史模拟」</strong>可查看并回放此前的运行结果（含基准、物源削薄与地形调控工况）。</li>
-                    </ul>
-                  </div>
-                </el-dialog>
-                <el-dialog
-                  v-model="proHistoryVisible"
-                  class="model-help-dialog"
-                  width="1020px"
-                  :close-on-click-modal="false"
-                  top="80px"
-                >
-                  <template #title>
-                    <div class="model-help-head">
-                      <span class="model-help-title">历史模拟记录</span>
-                      <span class="model-help-subtitle"
-                        >选择任意一次运行结果，直接在三维场景中回放</span
-                      >
-                    </div>
-                  </template>
-                  <div class="help-body">
-                    <p v-if="proHistoryLoading" style="margin: 6px 0">
-                      历史记录读取中...
-                    </p>
-                    <p v-else-if="!proHistoryItems.length" style="margin: 6px 0">
-                      暂无可回放的历史模拟记录。
-                    </p>
-                    <table v-else class="pro-history-table">
-                      <thead>
-                        <tr>
-                          <th>运行时间</th>
-                          <th>名称</th>
-                          <th>任务号</th>
-                          <th>帧数</th>
-                          <th>最大厚度 (m)</th>
-                          <th>时长 (s)</th>
-                          <th>间隔 (s)</th>
-                          <th>工况</th>
-                          <th>操作</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr v-for="item in proHistoryItems" :key="item.jobId">
-                          <td>{{ item.createdAtText }}</td>
-                          <td>{{ item.name || '—' }}</td>
-                          <td class="history-jobid">{{ item.jobId }}</td>
-                          <td>{{ item.frameCount }}</td>
-                          <td>{{ Number(item.globalMax || 0).toFixed(1) }}</td>
-                          <td>{{ item.tmax }}</td>
-                          <td>{{ item.interval }}</td>
-                          <td>{{ proHistoryCondition(item) }}</td>
-                          <td>
-                            <el-button
-                              v-if="proHistoryPlayable(item)"
-                              link
-                              type="primary"
-                              @click="loadProHistory(item)"
-                              >加载</el-button
-                            >
-                            <span v-else style="opacity: 0.55">缺少坐标</span>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </el-dialog>
-              </div>
-            </template>
-            <p class="quanyu-section-label">输入来源</p>
-            <el-radio-group v-model="proInputSource" size="small">
-              <el-radio value="files">上传 zB / zL / hW</el-radio>
-              <el-radio value="avainit">使用启动物源结果</el-radio>
-            </el-radio-group>
-
-            <p class="quanyu-section-label">输入数据</p>
-            <el-form label-position="top" class="quanyu-form">
-              <el-form-item label="数据坐标系" label-position="top">
-                <el-input v-model="proSourceCrs" placeholder="EPSG:32646" />
-              </el-form-item>
-              <el-form-item
-                label="源区中心（经度 / 纬度）"
-                label-position="top"
-              >
-                <div class="quanyu-row-2">
-                  <el-input v-model="proAnchorLon" placeholder="经度 95.0020" />
-                  <el-input v-model="proAnchorLat" placeholder="纬度 30.2354" />
-                </div>
-              </el-form-item>
-              <template v-if="proInputSource === 'avainit'">
-                <el-form-item label="启动物源历史" label-position="top" class="quanyu-file-field">
-                  <el-input :model-value="proAvainitLabel" placeholder="从冰岩崩启动模型结果中选择" readonly>
-                    <template #append>
-                      <el-button class="quanyu-upload-trigger" @click="openAvainitSourcePicker">
-                        <i class="iconfont icon-daoru"></i>
-                      </el-button>
-                    </template>
-                  </el-input>
-                </el-form-item>
-                <el-form-item label="地形 DEM（可选，留空则复用动力学模型地形）" label-position="top" class="quanyu-file-field">
-                  <el-input v-model="proAvainitDemName" placeholder="上传 .tif / .asc / .txt" readonly>
-                    <template #append>
-                      <el-upload
-                        ref="proAvainitDemUploadRef"
-                        :auto-upload="false"
-                        :show-file-list="false"
-                        accept=".asc,.txt"
-                        @change="handleProAvainitDem"
-                      >
-                        <el-button class="quanyu-upload-trigger" @click.stop="triggerProAvainitDem">
-                          <i class="iconfont icon-daoru"></i>
-                        </el-button>
-                      </el-upload>
-                    </template>
-                  </el-input>
-                </el-form-item>
-                <el-form-item class="quanyu-note">
-                  <span>{{ proAvainitHint }}</span>
-                </el-form-item>
-              </template>
-              <el-form-item
-                v-if="proInputSource === 'files'"
-                v-for="item in proFileItems"
-                :key="item.key"
-                :label="item.label"
-                label-position="top"
-                class="quanyu-file-field"
-              >
-                <el-input
-                  v-model="proFileNames[item.key]"
-                  :placeholder="item.placeholder"
-                  readonly
-                >
-                  <template #append>
-                    <el-upload
-                      :ref="el => { if (el) proUploadRefs[item.key] = el }"
-                      :auto-upload="false"
-                      :show-file-list="false"
-                      accept=".asc,.txt"
-                      @change="(f, fs) => handleProFile(item.key, f, fs)"
-                    >
-                      <el-button
-                        class="quanyu-upload-trigger"
-                        @click.stop="triggerProUpload(item.key)"
-                      >
-                        <i class="iconfont icon-daoru"></i>
-                      </el-button>
-                    </el-upload>
-                  </template>
-                </el-input>
-              </el-form-item>
-            </el-form>
-
-            <p class="quanyu-section-label">模型参数</p>
-            <el-form :model="form2" label-position="top" class="quanyu-form">
-              <el-form-item label="模拟名称" class="quanyu-file-field">
-                <el-input v-model="proSimName" placeholder="例如：易贡-基准工况" maxlength="60" />
-              </el-form-item>
-              <div class="quanyu-param-grid">
-                <el-form-item label="基底摩擦角 (rad)">
-                  <el-input v-model="form2.bed" placeholder="0.05" />
-                </el-form-item>
-                <el-form-item label="曼宁摩擦系数">
-                  <el-input v-model="form2.nn" placeholder="0.0125" />
-                </el-form-item>
-                <el-form-item label="网格长度 (m)">
-                  <el-input v-model="form2.dx" placeholder="20" />
-                </el-form-item>
-                <el-form-item label="网格宽度 (m)">
-                  <el-input v-model="form2.dy" placeholder="20" />
-                </el-form-item>
-                <el-form-item label="滑坡密度 (kg/m³)">
-                  <el-input v-model="form2.rous" placeholder="2700" />
-                </el-form-item>
-                <el-form-item label="河水密度 (kg/m³)">
-                  <el-input v-model="form2.rouf" placeholder="1000" />
-                </el-form-item>
-                <el-form-item label="输出间距 (s)">
-                  <el-input v-model="form2.interval" placeholder="10" />
-                </el-form-item>
-                <el-form-item label="计算时间 (s)">
-                  <el-input v-model="form2.Tmax" placeholder="200" />
-                </el-form-item>
-                <el-form-item label="物源厚度比例 (%)">
-                  <el-input v-model="form2.depthScale" placeholder="30" />
-                </el-form-item>
-              </div>
-
-              <el-form-item class="quanyu-note">
-                <span>
-                  支持 .tif / .tiff / .txt / .asc（ESRI ASCII）；txt/asc
-                  <b>自带 xllcorner/yllcorner 头部</b
-                  >时按「数据坐标系」解释；无头部时必填「源区中心」经纬度（易贡示例
-                  95.0020, 30.2354，坐标系 EPSG:32646）。zb / zl / hw
-                  都不选时使用内置示例数据。渲染场固定为泥石流层厚度（zB-zL）。
-                  「物源厚度比例」按比例削薄初始物源（zB−zL）：100 = 不削薄，默认 30
-                  表示只保留 30% 厚度，数值越小启动越弱、下泄与堆积规模越小。
-                </span>
-              </el-form-item>
-
-              <el-form-item class="quanyu-actions">
-                <el-button
-                  type="primary"
-                  class="quanyu-submit"
-                  @click="onSubmit2"
-                  >运行</el-button
-                >
-                <el-button class="quanyu-cancel" @click="openProHistory"
-                  >历史模拟</el-button
-                >
-                <el-button class="quanyu-cancel" @click="dialogVisible2 = false"
-                  >取消</el-button
-                >
-              </el-form-item>
-            </el-form>
-          </el-dialog>
-        </div>
         <!-- 冰岩崩动力学模型（测试）：暂时隐藏，保留代码备查 -->
         <div v-if="false" class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
@@ -1114,12 +815,12 @@
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialog_avainit = true">
-            <span>冰岩崩起动模型</span>
+            <span>冰岩崩灾害链全过程模拟</span>
           </el-button>
           <el-dialog
             v-model="dialog_avainit"
-            title="冰岩崩起动模型"
-            width="640"
+            title="冰岩崩灾害链全过程模拟"
+            width="760"
             :close-on-click-modal="false"
             class="dialog_avainit"
             @open="resetAvainitInputs"
@@ -1127,8 +828,8 @@
             <template #header>
               <div class="avainit-header">
                 <div class="avainit-header-text">
-                  <span class="avainit-title">冰岩崩起动模型</span>
-                  <span class="avainit-subtitle">冰–岩崩启动参数配置</span>
+                  <span class="avainit-title">冰岩崩灾害链全过程模拟</span>
+                  <span class="avainit-subtitle">起动判稳 + 动力学过程参数配置</span>
                 </div>
                 <el-tooltip content="查看参数说明" placement="top">
                   <el-icon
@@ -1149,13 +850,13 @@
               >
                 <template #title>
                   <div class="model-help-head">
-                    <span class="model-help-title">冰岩崩起动模型</span>
+                    <span class="model-help-title">冰岩崩灾害链全过程模拟</span>
                     <span class="model-help-subtitle">参数说明</span>
                   </div>
                 </template>
                 <div id="avainit-model-info" class="help-body">
                   <h2>一、功能目的</h2>
-                  <p>针对冰川区冰—岩组合边坡，按顺层滑移、反倾倾倒、楔形滑移三类破坏模式计算冰岩崩启动条件、源区稳定系数和崩落规模。</p>
+                  <p>面向冰川区冰—岩组合边坡，先按顺层滑移、反倾倾倒、楔形滑移三类模式计算源区稳定系数；判定失稳后，自动生成动力学输入并连续模拟冰岩崩—泥石流的运动、输移与堆积过程。</p>
                   <h2>二、通用参数</h2>
                   <table>
                     <tbody>
@@ -1210,14 +911,81 @@
                       <tr><td>岩体重度 / 渗透系数</td><td>kN/m³ / m/s</td><td>自重和渗流参数</td></tr>
                     </tbody>
                   </table>
-                  <h2>四、运行与结果</h2>
+                  <h2>四、动力学参数</h2>
+                  <table>
+                    <tbody>
+                      <tr><td>参数</td><td>单位</td><td>说明</td></tr>
+                      <tr><td>基底摩擦角</td><td>rad</td><td>控制运动阻力，数值越大越容易停止</td></tr>
+                      <tr><td>曼宁摩擦系数</td><td>—</td><td>控制流速与下泄过程</td></tr>
+                      <tr><td>网格长度 / 网格宽度</td><td>m</td><td>动力学计算网格尺寸</td></tr>
+                      <tr><td>滑坡密度 / 河水密度</td><td>kg/m³</td><td>固相和液相的密度参数</td></tr>
+                      <tr><td>输出间距 / 计算时间</td><td>s</td><td>逐时刻出图节拍和总模拟时长</td></tr>
+                      <tr><td>物源厚度比例</td><td>%</td><td>动力学输入的物源层厚度保留比例，100 表示不削薄</td></tr>
+                    </tbody>
+                  </table>
+                  <h2>五、运行与结果</h2>
                   <ul>
-                    <li>手绘源区后选择破坏模式并填写参数，点击“运行”计算最小稳定系数。</li>
-                    <li>最小稳定系数小于 1 时判定为失稳，并生成源区厚度 ASC 与启动动画。</li>
+                    <li>手绘源区并上传 DEM，选择破坏模式，依次填写起动参数和动力学参数。</li>
+                    <li>点击“开始全过程模拟”：稳定时停止并展示稳定系数；失稳时自动生成源区厚度 ASC，继续运行冰岩崩动力学模型并播放流动过程。</li>
                     <li>注：内聚力/抗拉强度输入单位为 MPa，程序内部按参考软件换算为 Pa。</li>
                   </ul>
                 </div>              </el-dialog>
-            <div class="avainit-mode-row">
+                          <el-dialog
+                v-model="proHistoryVisible"
+                class="model-help-dialog"
+                width="1020px"
+                :close-on-click-modal="false"
+                top="80px"
+              >
+                <template #title>
+                  <div class="model-help-head">
+                    <span class="model-help-title">冰岩崩灾害链全过程模拟 · 历史记录</span>
+                    <span class="model-help-subtitle">加载任意一次完整过程结果并在三维场景中回放</span>
+                  </div>
+                </template>
+                <div class="help-body">
+                  <p v-if="proHistoryLoading" style="margin: 6px 0">历史记录读取中...</p>
+                  <p v-else-if="!proHistoryItems.length" style="margin: 6px 0">暂无可回放的历史模拟记录。</p>
+                  <table v-else class="pro-history-table">
+                    <thead>
+                      <tr>
+                        <th>运行时间</th>
+                        <th>名称</th>
+                        <th>任务号</th>
+                        <th>帧数</th>
+                        <th>最大厚度 (m)</th>
+                        <th>时长 (s)</th>
+                        <th>间隔 (s)</th>
+                        <th>工况</th>
+                        <th>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="item in proHistoryItems" :key="item.jobId">
+                        <td>{{ item.createdAtText }}</td>
+                        <td>{{ item.name || '—' }}</td>
+                        <td class="history-jobid">{{ item.jobId }}</td>
+                        <td>{{ item.frameCount }}</td>
+                        <td>{{ Number(item.globalMax || 0).toFixed(1) }}</td>
+                        <td>{{ item.tmax }}</td>
+                        <td>{{ item.interval }}</td>
+                        <td>{{ proHistoryCondition(item) }}</td>
+                        <td>
+                          <el-button
+                            v-if="proHistoryPlayable(item)"
+                            link
+                            type="primary"
+                            @click="loadProHistory(item)"
+                            >加载</el-button
+                          >
+                          <span v-else style="opacity: 0.55">缺少坐标</span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </el-dialog>
+<div class="avainit-mode-row">
               <span class="avainit-field-caption">破坏模式</span>
               <el-radio-group v-model="radio_avainit" size="large">
                 <el-radio :value="1">顺层</el-radio>
@@ -1259,7 +1027,7 @@
               <div class="avainit-dem-row">
                 <el-input
                   v-model="avainitDemName"
-                  placeholder="可选：上传地形 DEM（.tif/.asc/.txt）"
+                  placeholder="必填：上传地形 DEM（.tif/.tiff/.asc/.txt）"
                   readonly
                 >
                   <template #append>
@@ -1267,7 +1035,7 @@
                       ref="avainitDemUploadRef"
                       :auto-upload="false"
                       :show-file-list="false"
-                      accept=".asc,.txt"
+                      accept=".tif,.tiff,.asc,.txt"
                       @change="handleAvainitDem"
                     >
                       <el-button class="quanyu-upload-trigger" @click.stop="triggerAvainitDem">
@@ -1321,10 +1089,6 @@
               <el-form-item label="岩体重度 (γ kN/m^3)" class="form1_flood">
                 <el-input v-model="form_avainit.rock_density" placeholder="20" />
               </el-form-item>
-              <div class="avainit-actions">
-                <el-button class="avainit-cancel" @click="dialog_avainit = false">取消</el-button>
-                <el-button type="primary" class="avainit-submit" @click="sumbit_avainit">运行</el-button>
-              </div>
             </el-form>
             <el-form
               :model="form_bedding_inverted"
@@ -1368,10 +1132,6 @@
               <el-form-item label="岩体重度 (γ kN/m^3)" class="form1_flood">
                 <el-input v-model="form_bedding_inverted.rock_density" placeholder="20" />
               </el-form-item>
-              <div class="avainit-actions">
-                <el-button class="avainit-cancel" @click="dialog_avainit = false">取消</el-button>
-                <el-button type="primary" class="avainit-submit" @click="sumbit_inverse">运行</el-button>
-              </div>
             </el-form>
             <el-form
               :model="form_bedding_wedget"
@@ -1412,11 +1172,63 @@
               <el-form-item label="岩体重度 (γ kN/m^3)" class="form1_flood">
                 <el-input v-model="form_bedding_wedget.rock_density" placeholder="20" />
               </el-form-item>
-              <div class="avainit-actions">
-                <el-button class="avainit-cancel" @click="dialog_avainit = false">取消</el-button>
-                <el-button type="primary" class="avainit-submit" @click="sumbit_wedget">运行</el-button>
-              </div>
             </el-form>
+            <div class="avainit-chain-divider">
+              <div>
+                <span class="avainit-field-caption">冰岩崩动力学参数</span>
+                <span class="avainit-location-hint">起动判定为失稳后，自动生成动力学输入并继续计算</span>
+              </div>
+            </div>
+            <el-form :model="form2" label-position="top" class="form_flood form_avainit">
+              <el-form-item label="模拟名称" class="form1_flood" style="grid-column: 1 / -1">
+                <el-input v-model="proSimName" placeholder="例如：易贡-冰岩崩灾害链全过程" maxlength="60" />
+              </el-form-item>
+              <el-form-item label="基底摩擦角 (rad)" class="form1_flood">
+                <el-input v-model="form2.bed" placeholder="0.05" />
+              </el-form-item>
+              <el-form-item label="曼宁摩擦系数" class="form1_flood">
+                <el-input v-model="form2.nn" placeholder="0.0125" />
+              </el-form-item>
+              <el-form-item label="网格长度 (m)" class="form1_flood">
+                <el-input v-model="form2.dx" placeholder="20" />
+              </el-form-item>
+              <el-form-item label="网格宽度 (m)" class="form1_flood">
+                <el-input v-model="form2.dy" placeholder="20" />
+              </el-form-item>
+              <el-form-item label="滑坡密度 (kg/m³)" class="form1_flood">
+                <el-input v-model="form2.rous" placeholder="2700" />
+              </el-form-item>
+              <el-form-item label="河水密度 (kg/m³)" class="form1_flood">
+                <el-input v-model="form2.rouf" placeholder="1000" />
+              </el-form-item>
+              <el-form-item label="输出间距 (s)" class="form1_flood">
+                <el-input v-model="form2.interval" placeholder="10" />
+              </el-form-item>
+              <el-form-item label="计算时间 (s)" class="form1_flood">
+                <el-input v-model="form2.Tmax" placeholder="200" />
+              </el-form-item>
+              <el-form-item label="物源厚度比例 (%)" class="form1_flood">
+                <el-input v-model="form2.depthScale" placeholder="100" />
+              </el-form-item>
+              <el-form-item class="quanyu-note" style="grid-column: 1 / -1">
+                <span>
+                  全过程模拟使用同一份 DEM：先计算源区稳定系数，失稳后自动生成
+                  zb / zl / hw 并运行冰岩崩动力学模型；稳定时不进入动力计算。
+                </span>
+              </el-form-item>
+            </el-form>
+            <div class="avainit-actions">
+              <el-button class="avainit-cancel" @click="openProHistory">历史模拟</el-button>
+              <el-button class="avainit-cancel" @click="dialog_avainit = false">取消</el-button>
+              <el-button
+                type="primary"
+                class="avainit-submit"
+                :loading="avainitChainRunning"
+                @click="submitAvainitChain"
+              >
+                开始全过程模拟
+              </el-button>
+            </div>
           </el-dialog>
         </div>
         <div class="box box-used p_bottom">
@@ -2839,6 +2651,12 @@ import { computed, inject, ref } from 'vue'
 import { reactive } from 'vue'
 import axios from 'axios'
 import modelService from '../services/modelService'
+import {
+  AVAINIT_MODE_LABELS,
+  buildAvainitChainProParams,
+  buildAvainitRequest,
+  validateAvainitChainInputs,
+} from '../utils/avainitChain'
 
 // 「数值计算模型集」里的静态数据卡片：勾选状态与可用时段由 MapHome（资源目录同一套管线）下传
 const props = defineProps({
@@ -2849,7 +2667,6 @@ const props = defineProps({
 // import { exec } from 'child_process'
 const dialogVisible = ref(false)
 const dialogVisibleGBM = ref(false)
-const dialogVisible2 = ref(false)
 const dialog_inverseV = ref(false)
 const dialog_avainit = ref(false)
 const openHelpDialog_fxy = ref(false)
@@ -3197,13 +3014,12 @@ const form_bedding_wedget = reactive({
 const form_avainit_location = reactive({ longitude: '95.0020', latitude: '30.2354' })
 const avainitPolygon = ref([])
 const avainitDrawing = ref(false)
-// 真实地形：上传 DEM，或复用冰岩崩动力学模型任务里的 zL
+// 真实地形：上传 DEM，或复用上一次全过程模拟生成的动力学输入
 const avainitDemFile = ref(null)
 const avainitDemName = ref('')
 const avainitDemUploadRef = ref(null)
 const lastProInputJobId = ref('')
-const avainitTmax = ref('200')
-const avainitInterval = ref('10')
+const avainitChainRunning = ref(false)
 // 由 MapHome 采样 Cesium 地形得到的真实坡向/坡度
 const avainitTerrainInfo = ref(null)
 const avainitSourceRatio = ref('100')
@@ -3240,11 +3056,11 @@ const avainitRegionSummary = computed(() => {
   return text
 })
 const avainitDemHint = computed(() => {
-  if (avainitDemFile.value) return '将使用上传的地形 DEM 计算真实流动动画'
+  if (avainitDemFile.value) return '将使用上传的 DEM 完成起动判稳与动力学全过程模拟'
   if (lastProInputJobId.value) {
     return '未上传 DEM，将复用动力学模型任务的灾后地形 zL（' + lastProInputJobId.value + '）'
   }
-  return '未提供地形：启动动画将回退为近似椭圆，建议上传 DEM'
+  return '全过程模拟必须上传地形 DEM，或先完成一次全过程模拟以复用地形'
 })
 const startAvainitRegionDraw = () => {
   avainitDrawing.value = true
@@ -3493,7 +3309,7 @@ const form2 = reactive({
   interval: '10',
   Tmax: '200',
   // 物源层厚度比例（%）：把初始物源 zB-zL 按该比例削薄，100 = 不削薄；越小启动越弱
-  depthScale: '30',
+  depthScale: '100',
   // 渲染场固定为泥石流层厚度 solid=zB-zL（后端仍支持 total/water/speed）：旧语义 total=泥石流层+水层 / water=水层 / solid=泥石流层(zB-zL) / speed=流速
   field: 'solid',
 })
@@ -3719,137 +3535,156 @@ async function prepareAlphaJobFromSdp() {
 }
 
 
-const AVAINIT_MODE_LABELS = { 1: '顺层滑移', 2: '反倾', 3: '楔形' }
-
-const avainitRequest = (mode, form) => {
-  const terrain = avainitTerrainInfo.value
-  const payload = {
-    ...form,
-    mode,
-    polygon: avainitPolygon.value,
-    ice_thickness: form.ice_thickness,
-    source_ratio: avainitSourceRatio.value,
-  }
-  // 采样到真实坡向时传给后端，动画沿真实下坡方向推进；否则后端按长轴回退
-  if (terrain && Number.isFinite(Number(terrain.azimuth))) {
-    payload.flow_azimuth = Number(terrain.azimuth)
-    payload.dem_slope = Number(terrain.slope || 0)
-  }
-  return payload
+const AVAINIT_CHAIN_EMITS = {
+  1: 'bedding_parallel',
+  2: 'bedding_inverted',
+  3: 'bedding_wedget',
 }
 
-async function runAvainitRegion(mode, form, emitName) {
-  const label = AVAINIT_MODE_LABELS[mode] || '冰岩崩启动'
-  if (avainitPolygon.value.length < 3) {
-    ElMessage({ message: '请先在地图上绘制源区（至少 3 个顶点）', type: 'warning' })
-    return
-  }
-  const hasTerrain = !!avainitDemFile.value || !!String(lastProInputJobId.value || '').trim()
-  ElMessage({ message: label + ' 稳定性计算中...', type: 'info', duration: 0 })
-  try {
-    const res = await modelService.postAvainitRegion(avainitRequest(mode, form))
-    ElMessage.closeAll()
-    const minFos = Number(res?.minFos)
-    const stable = res?.stable !== false && !(minFos < 1)
-    ElMessage({
-      message:
-        label +
-        '：' +
-        (stable
-          ? '源区稳定'
-          : hasTerrain
-            ? '源区失稳，正在用真实地形计算启动动画'
-            : '源区失稳，正在生成近似启动动画') +
-        '（minFoS=' + (Number.isFinite(minFos) ? minFos.toFixed(2) : '—') + '）',
-      type: stable ? 'success' : 'warning',
-      duration: 6000,
-    })
-    dialog_avainit.value = false
+const avainitFormForMode = mode => {
+  if (mode === 2) return form_bedding_inverted
+  if (mode === 3) return form_bedding_wedget
+  return form_avainit
+}
 
-    // 失稳且具备地形：生成动力学模型输入，交给 /pro_start 跑真实地形流动
-    let proJobId = ''
-    if (!stable) {
-      const hasDem = !!avainitDemFile.value
-      const reuseId = !hasDem ? String(lastProInputJobId.value || '').trim() : ''
-      if (hasDem || reuseId) {
-        try {
-          const fd = new FormData()
-          fd.append('avainitJobId', String(res?.jobId || ''))
-          fd.append('sourceCrs', String(res?.sourceField?.crs || 'EPSG:32646'))
-          if (hasDem) {
-            const f = avainitDemFile.value
-            fd.append('dem', f, f.name || 'dem.tif')
-          } else {
-            fd.append('reuseProJobId', reuseId)
-          }
-          const prep = await modelService.prepareAvainitPro(fd)
-          if (prep && prep.status === 'ok' && prep.proJobId) {
-            proJobId = prep.proJobId
-          }
-        } catch (err) {
-          const detail = err?.response?.data || err?.message || err
-          ElMessage({
-            message:
-              '动力学模型输入生成失败，已回退近似动画: ' +
-              (typeof detail === 'string' ? detail : JSON.stringify(detail)),
-            type: 'warning',
-            duration: 8000,
-          })
-        }
-      }
+async function runAvainitChain(mode, form, emitName) {
+  const label = AVAINIT_MODE_LABELS[mode] || '冰岩崩灾害链'
+  const validation = validateAvainitChainInputs({
+    polygon: avainitPolygon.value,
+    form,
+    demFile: avainitDemFile.value,
+    reuseProJobId: lastProInputJobId.value,
+  })
+  if (validation) {
+    ElMessage({ message: validation, type: 'warning', duration: 5000 })
+    return false
+  }
+
+  avainitChainRunning.value = true
+  let sourceResult = null
+  ElMessage({ message: label + '：源区稳定性计算中...', type: 'info', duration: 0 })
+  try {
+    sourceResult = await modelService.postAvainitRegion(
+      buildAvainitRequest(mode, form, {
+        polygon: avainitPolygon.value,
+        sourceRatio: avainitSourceRatio.value,
+        terrain: avainitTerrainInfo.value,
+      }),
+    )
+    const minFos = Number(sourceResult?.minFos)
+    const stable = sourceResult?.stable !== false && !(minFos < 1)
+
+    if (stable) {
+      dialog_avainit.value = false
+      $emit(emitName, {
+        mode: label,
+        form: { ...form },
+        result: sourceResult,
+        skipAnimation: false,
+      })
+      ElMessage.closeAll()
+      ElMessage({
+        message: label + '：源区稳定，未进入动力学阶段（minFoS=' +
+          (Number.isFinite(minFos) ? minFos.toFixed(2) : '—') + '）',
+        type: 'success',
+        duration: 6000,
+      })
+      return true
     }
 
-    // skipAnimation=true：只画源区轮廓/稳定性标记，动画由 proLayers 播放
+    ElMessage.closeAll()
+    ElMessage({
+      message: label + '：源区失稳（minFoS=' +
+        (Number.isFinite(minFos) ? minFos.toFixed(2) : '—') +
+        '），正在生成动力学输入...',
+      type: 'warning',
+      duration: 5000,
+    })
+
+    const fd = new FormData()
+    fd.append('avainitJobId', String(sourceResult?.jobId || ''))
+    fd.append('sourceCrs', String(sourceResult?.sourceField?.crs || 'EPSG:32646'))
+    fd.append('record', '1')
+    if (avainitDemFile.value) {
+      const f = avainitDemFile.value
+      fd.append('dem', f, f.name || 'dem.tif')
+    } else {
+      fd.append('reuseProJobId', String(lastProInputJobId.value || '').trim())
+    }
+
+    const prep = await modelService.prepareAvainitPro(fd)
+    if (!prep || prep.status !== 'ok' || !prep.proJobId) {
+      dialog_avainit.value = false
+      $emit(emitName, {
+        mode: label,
+        form: { ...form },
+        result: sourceResult,
+        skipAnimation: false,
+      })
+      ElMessage.closeAll()
+      ElMessage({
+        message: '动力学输入生成失败，仅展示起动结果: ' + (prep?.message || '未知错误'),
+        type: 'error',
+        duration: 8000,
+      })
+      return false
+    }
+
+    lastProInputJobId.value = prep.proJobId
+    dialog_avainit.value = false
     $emit(emitName, {
       mode: label,
       form: { ...form },
-      result: res,
-      skipAnimation: !!proJobId,
+      result: sourceResult,
+      skipAnimation: true,
     })
 
-    if (proJobId) {
-      await runProJob({
-        jobId: proJobId,
-        files: {},
-        fileItems: [],
-        sourceCrs: String(res?.sourceField?.crs || 'EPSG:32646'),
-        anchorLon: '',
-        anchorLat: '',
-        params: {
-          bed: 0.05,
-          nn: 0.0125,
-          dx: 0,
-          dy: 0,
-          rous: 2700,
-          rouf: 1000,
-          interval: Number(avainitInterval.value) || 10,
-          Tmax: Number(avainitTmax.value) || 200,
-          depthScale: 100,
-        },
-        label: label + ' 启动动画',
-        partialHint: '',
-        name: '',
+    const dynamicsOk = await runProJob({
+      jobId: prep.proJobId,
+      files: {},
+      fileItems: [],
+      sourceCrs: String(sourceResult?.sourceField?.crs || 'EPSG:32646'),
+      anchorLon: '',
+      anchorLat: '',
+      params: buildAvainitChainProParams(form2),
+      label: '冰岩崩灾害链动力学过程',
+      partialHint: '',
+      name: String(proSimName.value || '').trim(),
+    })
+    if (!dynamicsOk) {
+      $emit(emitName, {
+        mode: label,
+        form: { ...form },
+        result: sourceResult,
+        skipAnimation: false,
       })
     }
+    return dynamicsOk
   } catch (e) {
     ElMessage.closeAll()
-    const emsg = e.response?.data || e.message || e
+    const detail = e?.response?.data || e?.message || e
     ElMessage({
-      message: label + ' 计算失败: ' + (typeof emsg === 'string' ? emsg : JSON.stringify(emsg)),
+      message: label + ' 全过程模拟失败: ' +
+        (typeof detail === 'string' ? detail : JSON.stringify(detail)),
       type: 'error',
       duration: 8000,
     })
-    console.error('runAvainitRegion error:', e)
+    console.error('runAvainitChain error:', e)
+    return false
+  } finally {
+    avainitChainRunning.value = false
   }
 }
 
-
-const sumbit_avainit = () => runAvainitRegion(1, form_avainit, 'bedding_parallel')
-const sumbit_inverse = () => runAvainitRegion(2, form_bedding_inverted, 'bedding_inverted')
-const sumbit_wedget = () => runAvainitRegion(3, form_bedding_wedget, 'bedding_wedget')
-
-
-
+const submitAvainitChain = async () => {
+  if (avainitChainRunning.value || floodRunning.value) {
+    ElMessage({ message: '已有冰岩崩灾害链任务在运行，请稍候', type: 'info' })
+    return
+  }
+  const mode = Number(radio_avainit.value)
+  const form = avainitFormForMode(mode)
+  return runAvainitChain(mode, form, AVAINIT_CHAIN_EMITS[mode] || 'bedding_parallel')
+}
 // 风险源模型计算进度：与「冰岩崩动力学模型」一致的做法——常驻消息里显示「计算中 XX%」。
 // 后端是单次长请求、拿不到真实进度，这里按已用时间估算（先快后慢，上限 95%），
 // 每 2 秒刷新一次，避免消息闪烁。
@@ -3967,7 +3802,6 @@ const subitForm = () => {
 }
 // 冰岩崩动力学模型（python_port 双层浅水流数值内核）
 function onSubmit2() {
-  dialogVisible2.value = false
   ElMessage({ message: '运行中，请稍候...', type: 'info', duration: 3000 })
   submitForm2()
 }
@@ -4059,7 +3893,7 @@ const chainFormDefaults = {
   rouf: '1000',
   interval: '10',
   Tmax: '200',
-  depthScale: '30',
+  depthScale: '100',
   field: 'solid',
 }
 const chainSimName = ref('')
@@ -4659,7 +4493,7 @@ const runProJob = async (config, extra = {}) => {
         interval: proNumber(params.interval, 10),
         tmax: proNumber(params.Tmax, 200),
         // 物源层厚度比例（% -> 0~1）：100 = 不削薄
-        depthScale: Math.min(1, Math.max(0, proNumber(params.depthScale, 30) / 100)),
+        depthScale: Math.min(1, Math.max(0, proNumber(params.depthScale, 100) / 100)),
         maxFrames: 40,
         field: 'solid',
       },
@@ -5399,6 +5233,7 @@ const loadProHistory = item => {
     return
   }
   proHistoryVisible.value = false
+  dialog_avainit.value = false
   $emit('proLayers', { result: { status: 'ok', ...item.result } })
   ElMessage({
     message: '已加载 ' + (item.createdAtText || item.jobId) + ' 的模拟结果',
@@ -5424,7 +5259,7 @@ const resetFloodProInputs = () => {
     rouf: '1000',
     interval: '10',
     Tmax: '200',
-    depthScale: '30',
+    depthScale: '100',
     field: 'solid',
   })
   new Set([...Object.keys(proFiles), ...Object.keys(proFileNames)]).forEach(key => {
@@ -5454,6 +5289,9 @@ const resetFloodTestInputs = () => {
 
 // 冰岩崩起动模型（默认 / 反演 / 楔形三种模式共用弹窗）
 const resetAvainitInputs = () => {
+  if (floodRunning.value || avainitChainRunning.value) return
+  resetFloodProInputs()
+  avainitChainRunning.value = false
   if (!avainitKeepPolygonOnOpen) {
     avainitPolygon.value = []
     avainitTerrainInfo.value = null
@@ -5464,8 +5302,6 @@ const resetAvainitInputs = () => {
   avainitDemName.value = ''
   avainitDemUploadRef.value?.clearFiles?.()
   avainitSourceRatio.value = '100'
-  avainitTmax.value = '200'
-  avainitInterval.value = '10'
   Object.assign(form_avainit, {
     slope_angle: '60',
     slide_angle: '15',
@@ -6470,6 +6306,24 @@ const resetSeismicInputs = () => {
   box-shadow: 0 0 10px rgba(99, 215, 255, 0.55);
 }
 
+.avainit-chain-divider {
+  margin: 16px 0 8px;
+  padding: 12px 14px 10px;
+  border: 1px solid rgba(93, 174, 255, 0.22);
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(13, 48, 82, 0.78), rgba(8, 28, 48, 0.54));
+}
+
+.avainit-chain-divider > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.avainit-chain-divider .avainit-location-hint {
+  text-align: right;
+}
 .avainit-location {
   margin-top: 10px;
   padding: 10px 12px 12px;
