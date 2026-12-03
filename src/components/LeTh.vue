@@ -3553,6 +3553,10 @@ async function runAvainitChain(mode, form, emitName) {
     fd.append('avainitJobId', String(sourceResult?.jobId || ''))
     fd.append('sourceCrs', String(sourceResult?.sourceField?.crs || 'EPSG:32646'))
     fd.append('record', '1')
+    const terrainInfo = avainitTerrainInfo.value
+    if (terrainInfo && Number.isFinite(Number(terrainInfo.azimuth))) {
+      fd.append('flowAzimuth', String(Number(terrainInfo.azimuth)))
+    }
     if (avainitDemFile.value) {
       const f = avainitDemFile.value
       fd.append('dem', f, f.name || 'dem.tif')
@@ -3561,6 +3565,13 @@ async function runAvainitChain(mode, form, emitName) {
     }
 
     const prep = await modelService.prepareAvainitPro(fd)
+    if (prep?.stats?.domainClippedByDem) {
+      ElMessage({
+        message: '计算域已按 DEM 有效范围裁剪；如结果再次触边，请增加下游 DEM 覆盖或调整下游扩展距离',
+        type: 'warning',
+        duration: 7000,
+      })
+    }
     if (!prep || prep.status !== 'ok' || !prep.proJobId) {
       dialog_avainit.value = false
       $emit(emitName, {
@@ -4520,6 +4531,14 @@ const runProJob = async (config, extra = {}) => {
           type: 'success',
           duration: 2500,
         })
+        if (st?.meta?.domainBoundaryHit) {
+          ElMessage({
+            message: st.meta.domainWarning || '结果接触计算域边界，可能发生空间截断',
+            type: 'warning',
+            duration: 9000,
+            showClose: true,
+          })
+        }
         if (regulation) notifyTerrainEdits(st?.meta?.terrainEdits, '拦挡范围', st?.meta)
         $emit('proLayers', {
           result: {
@@ -5135,6 +5154,7 @@ const proHistoryCondition = item => {
   if (Number.isFinite(scale) && scale < 1) {
     parts.push('物源 ' + Math.round(scale * 100) + '%')
   }
+  if (item && item.result && item.result.meta && item.result.meta.domainBoundaryHit) parts.push('计算域触边')
   if (!parts.length) parts.push('基准工况')
   return parts.join(' + ')
 }
@@ -5188,6 +5208,14 @@ const loadProHistory = item => {
     type: 'success',
     duration: 2500,
   })
+  if (item?.result?.meta?.domainBoundaryHit) {
+    ElMessage({
+      message: item.result.meta.domainWarning || '该结果接触计算域边界，可能发生空间截断',
+      type: 'warning',
+      duration: 9000,
+      showClose: true,
+    })
+  }
 }
 
 const resetFloodProInputs = () => {
