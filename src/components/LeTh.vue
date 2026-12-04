@@ -1213,10 +1213,10 @@
                 <el-input v-model="form2.nn" placeholder="0.0125" />
               </el-form-item>
               <el-form-item label="网格长度 (m)" class="form1_flood">
-                <el-input v-model="form2.dx" placeholder="20" />
+                <el-input v-model="form2.dx" placeholder="30" />
               </el-form-item>
               <el-form-item label="网格宽度 (m)" class="form1_flood">
-                <el-input v-model="form2.dy" placeholder="20" />
+                <el-input v-model="form2.dy" placeholder="30" />
               </el-form-item>
               <el-form-item label="滑坡密度 (kg/m³)" class="form1_flood">
                 <el-input v-model="form2.rous" placeholder="2700" />
@@ -3169,8 +3169,8 @@ const form = reactive({
 const form2 = reactive({
   bed: '0.05',
   nn: '0.0125',
-  dx: '20',
-  dy: '20',
+  dx: '30',
+  dy: '30',
   rous: '2700',
   rouf: '1000',
   // 输出间距=出图节拍（秒）；后端按「模拟时刻」抽帧，总帧数不超过 maxFrames
@@ -3553,6 +3553,10 @@ async function runAvainitChain(mode, form, emitName) {
     fd.append('avainitJobId', String(sourceResult?.jobId || ''))
     fd.append('sourceCrs', String(sourceResult?.sourceField?.crs || 'EPSG:32646'))
     fd.append('record', '1')
+    const terrainInfo = avainitTerrainInfo.value
+    if (terrainInfo && Number.isFinite(Number(terrainInfo.azimuth))) {
+      fd.append('flowAzimuth', String(Number(terrainInfo.azimuth)))
+    }
     if (avainitDemFile.value) {
       const f = avainitDemFile.value
       fd.append('dem', f, f.name || 'dem.tif')
@@ -3561,6 +3565,13 @@ async function runAvainitChain(mode, form, emitName) {
     }
 
     const prep = await modelService.prepareAvainitPro(fd)
+    if (prep?.stats?.domainClippedByDem) {
+      ElMessage({
+        message: '计算域已按 DEM 有效范围裁剪；如结果再次触边，请增加下游 DEM 覆盖',
+        type: 'warning',
+        duration: 7000,
+      })
+    }
     if (!prep || prep.status !== 'ok' || !prep.proJobId) {
       dialog_avainit.value = false
       $emit(emitName, {
@@ -5201,8 +5212,8 @@ const resetFloodProInputs = () => {
   Object.assign(form2, {
     bed: '0.05',
     nn: '0.0125',
-    dx: '20',
-    dy: '20',
+    dx: '30',
+    dy: '30',
     rous: '2700',
     rouf: '1000',
     interval: '10',
