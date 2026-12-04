@@ -1213,10 +1213,10 @@
                 <el-input v-model="form2.nn" placeholder="0.0125" />
               </el-form-item>
               <el-form-item label="网格长度 (m)" class="form1_flood">
-                <el-input v-model="form2.dx" placeholder="30" />
+                <el-input v-model="form2.dx" placeholder="20" />
               </el-form-item>
               <el-form-item label="网格宽度 (m)" class="form1_flood">
-                <el-input v-model="form2.dy" placeholder="30" />
+                <el-input v-model="form2.dy" placeholder="20" />
               </el-form-item>
               <el-form-item label="滑坡密度 (kg/m³)" class="form1_flood">
                 <el-input v-model="form2.rous" placeholder="2700" />
@@ -3169,8 +3169,8 @@ const form = reactive({
 const form2 = reactive({
   bed: '0.05',
   nn: '0.0125',
-  dx: '30',
-  dy: '30',
+  dx: '20',
+  dy: '20',
   rous: '2700',
   rouf: '1000',
   // 输出间距=出图节拍（秒）；后端按「模拟时刻」抽帧，总帧数不超过 maxFrames
@@ -5229,8 +5229,8 @@ const resetFloodProInputs = () => {
   Object.assign(form2, {
     bed: '0.05',
     nn: '0.0125',
-    dx: '30',
-    dy: '30',
+    dx: '20',
+    dy: '20',
     rous: '2700',
     rouf: '1000',
     interval: '10',
