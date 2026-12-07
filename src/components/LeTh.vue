@@ -414,9 +414,9 @@
               </div>
             </template>
 
-            <p class="gbm-section-label">模型参数</p>
+            <p id="name_par_gully_dam" class="gbm-section-label">模型参数</p>
             <el-form label-position="top" class="form_gbm gbm-form">
-              <el-form-item label="沟谷面 Shapefile" class="gbm-file-field">
+              <el-form-item label="Shapefile" class="gbm-file-field">
                 <el-input
                   v-model="fileNameGullyDam"
                   placeholder="请选择 shp / dbf / shx / prj / cpg"
@@ -446,34 +446,36 @@
                 <span>damming_assessment_601.shp</span>
               </div>
 
-              <el-form-item label="CF阈值情景">
-                <el-select v-model="gullyDamThresholdMode" style="width: 100%">
-                  <el-option label="基准阈值：CF < -8.572" value="-8.572" />
-                  <el-option label="收紧5%：CF < -9.0006" value="-9.0006" />
-                  <el-option label="收紧10%：CF < -9.4292" value="-9.4292" />
-                  <el-option label="自定义阈值" value="custom" />
-                </el-select>
-              </el-form-item>
-
-              <el-form-item v-if="gullyDamThresholdMode === 'custom'" label="自定义CF阈值">
-                <el-input-number v-model="gullyDamCustomThreshold" :step="0.01" style="width: 100%" />
-              </el-form-item>
-
-              <div class="gully-dam-param-row">
+              <div class="gbm-param-row">
+                <el-form-item label="CF阈值情景">
+                  <el-select v-model="gullyDamThresholdMode">
+                    <el-option label="基准阈值：CF < -8.572" value="-8.572" />
+                    <el-option label="收紧5%：CF < -9.0006" value="-9.0006" />
+                    <el-option label="收紧10%：CF < -9.4292" value="-9.4292" />
+                    <el-option label="自定义阈值" value="custom" />
+                  </el-select>
+                </el-form-item>
                 <el-form-item label="泥石流密度 γb">
-                  <el-input-number v-model="gullyDamDefaultGammaB" :min="0.01" :step="0.1" />
+                  <el-input v-model="gullyDamDefaultGammaB" type="number" />
                 </el-form-item>
                 <el-form-item label="主河水密度 γm">
-                  <el-input-number v-model="gullyDamDefaultGammaM" :min="0.01" :step="0.1" />
+                  <el-input v-model="gullyDamDefaultGammaM" type="number" />
                 </el-form-item>
               </div>
 
-              <div class="gully-dam-formula">
-                FR = (Qm/Bm)/(Qb/Bb)<br />
-                CF = ln(FR) − 0.883(1−cosθ)² − 2.587(γb/γm)<br />
-                K = exp(CF阈值−CF)
-              </div>
+              <el-form-item
+                v-if="gullyDamThresholdMode === 'custom'"
+                label="自定义CF阈值"
+                class="gully-dam-wide-field"
+              >
+                <el-input v-model="gullyDamCustomThreshold" type="number" />
+              </el-form-item>
 
+              <div class="gully-dam-formula-grid">
+                <div><span>单宽流量比</span><code>FR = (Qm/Bm) / (Qb/Bb)</code></div>
+                <div><span>堵江综合判据</span><code>CF = ln(FR) − 0.883(1−cosθ)² − 2.587(γb/γm)</code></div>
+                <div><span>临界流量比</span><code>K = exp(CF阈值 − CF)</code></div>
+              </div>
               <el-form-item class="gbm-actions">
                 <el-button
                   type="primary"
@@ -7326,7 +7328,8 @@ const resetSeismicInputs = () => {
   border-radius: 8px 0 0 8px;
 }
 #name_par.trigrs-section-label,
-#name_par_gbm.gbm-section-label {
+#name_par_gbm.gbm-section-label,
+#name_par_gully_dam.gbm-section-label {
   position: relative;
   margin: 2px 0 0;
   padding-left: 10px;
@@ -7337,7 +7340,8 @@ const resetSeismicInputs = () => {
 }
 
 #name_par.trigrs-section-label::before,
-#name_par_gbm.gbm-section-label::before {
+#name_par_gbm.gbm-section-label::before,
+#name_par_gully_dam.gbm-section-label::before {
   content: '';
   display: inline-block;
   width: 4px;
@@ -8027,30 +8031,42 @@ const resetSeismicInputs = () => {
 }
 /* 沟谷堵江预测模型 */
 .gully-dam-case-row {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: -2px 0 10px;
+  min-height: 22px;
   color: #8fb6d3;
   font-size: 12px;
 }
-.gully-dam-param-row {
+.gully-dam-wide-field {
+  grid-column: 1 / -1;
+}
+.gully-dam-formula-grid {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 11px 12px;
+  border: 1px solid rgba(104, 181, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(5, 20, 36, 0.48);
 }
-.gully-dam-param-row :deep(.el-input-number) {
-  width: 100%;
+.gully-dam-formula-grid > div {
+  min-width: 0;
 }
-.gully-dam-formula {
-  margin: 2px 0 12px;
-  padding: 9px 11px;
-  border: 1px solid rgba(56, 225, 255, 0.24);
-  border-radius: 6px;
-  background: rgba(9, 36, 65, 0.62);
-  color: #b8d4e9;
-  font-family: Consolas, Monaco, monospace;
+.gully-dam-formula-grid span {
+  display: block;
+  margin-bottom: 5px;
+  color: #9fc6e6;
   font-size: 11.5px;
-  line-height: 19px;
+}
+.gully-dam-formula-grid code {
+  color: #d9ecff;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: normal;
+  word-break: break-word;
 }
 </style>
