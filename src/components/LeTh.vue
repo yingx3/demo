@@ -419,7 +419,7 @@
               <el-form-item label="Shapefile" class="gbm-file-field">
                 <el-input
                   v-model="fileNameGullyDam"
-                  placeholder="请选择 shp / dbf / shx / prj / cpg"
+                  placeholder="请多选 shp/dbf/shx/prj/cpg，或直接上传 zip"
                   class="gbm-file-input"
                 >
                   <template #append>
@@ -430,7 +430,7 @@
                       :auto-upload="false"
                       :multiple="true"
                       :show-file-list="false"
-                      accept=".shp,.dbf,.shx,.prj,.cpg"
+                      accept=".shp,.dbf,.shx,.prj,.cpg,.zip"
                       @change="handleFileChangeGullyDam"
                     >
                       <el-button class="gbm-upload-trigger" @click.stop="triggerUploadGullyDam">
@@ -442,6 +442,9 @@
               </el-form-item>
 
 
+              <div class="gully-dam-file-hint">
+                需同时选择 <code>.shp</code> 和 <code>.dbf</code>；仅上传 .shp 无法读取堵江计算参数，也可直接上传完整 Shapefile ZIP。
+              </div>
               <div class="gbm-param-row">
                 <el-form-item label="CF阈值情景">
                   <el-select v-model="gullyDamThresholdMode">
@@ -5290,8 +5293,23 @@ const triggerUploadGullyDam = () => {
 }
 
 const handleFileChangeGullyDam = (uploadFile, uploadFiles) => {
-  fileGullyDam.value = uploadFiles.map(item => item.raw || item)
-  fileNameGullyDam.value = uploadFiles.map(item => item.name).join(', ')
+  const files = uploadFiles.map(item => item.raw || item)
+  fileGullyDam.value = files
+  const names = files.map(item => item.name).join(', ')
+  fileNameGullyDam.value = files.length > 1 ? `${names}（共${files.length}个）` : names
+}
+
+const gullyDamMissingFields = geojson => {
+  const firstProps = geojson?.features?.[0]?.properties || {}
+  const fields = new Set(Object.keys(firstProps))
+  const groups = [
+    { label: 'Qm', keys: ['Qm', '主河流量Qm_m3s', 'qm'] },
+    { label: 'Bm', keys: ['Bm', '主河宽度Bm_m', 'bm'] },
+    { label: 'Qb', keys: ['Qb', '泥石流流量Qb_m3s', 'qb'] },
+    { label: 'Bb', keys: ['Bb', '泥石流沟宽Bb_m', 'bb'] },
+    { label: 'theta_deg', keys: ['theta_deg', '入汇角theta_度', 'theta', 'th'] },
+  ]
+  return groups.filter(group => !group.keys.some(key => fields.has(key))).map(group => group.label)
 }
 
 const resetGullyDamInputs = () => {
@@ -5305,17 +5323,26 @@ const resetGullyDamInputs = () => {
 }
 
 const parseGullyDamShapefile = async files => {
+  const zipFile = files.find(file => /\.zip$/i.test(file?.name || ''))
+  if (zipFile) {
+    const parsed = await shp(await zipFile.arrayBuffer())
+    const geojson = Array.isArray(parsed) ? parsed[0] : parsed
+    if (!geojson?.features?.length) throw new Error('ZIP 中未解析到有效 Shapefile')
+    return geojson
+  }
   const shpFile = files.find(file => /\.shp$/i.test(file?.name || ''))
   if (!shpFile) throw new Error('请选择 .shp 文件')
   const stem = shpFile.name.replace(/\.shp$/i, '').toLowerCase()
   const companion = ext =>
     files.find(file => String(file?.name || '').toLowerCase() === `${stem}${ext}`)
+  const dbfFile = companion('.dbf')
+  if (!dbfFile) {
+    throw new Error('缺少 .dbf 属性表，无法读取 Qm/Bm/Qb/Bb 等计算字段。请同时选择 .dbf，或上传完整 ZIP')
+  }
   const toBytes = async file => new Uint8Array(await file.arrayBuffer())
-  const payload = { shp: await toBytes(shpFile) }
-  const dbf = companion('.dbf')
+  const payload = { shp: await toBytes(shpFile), dbf: await toBytes(dbfFile) }
   const prj = companion('.prj')
   const cpg = companion('.cpg')
-  if (dbf) payload.dbf = await toBytes(dbf)
   if (prj) payload.prj = await toBytes(prj)
   if (cpg) payload.cpg = await toBytes(cpg)
   const parsed = await shp(payload)
@@ -5409,8 +5436,13 @@ const computeGullyDamResult = (geojson, threshold) => {
 const submitGullyDam = async () => {
   if (gullyDamSubmitting.value) return
   const files = Array.isArray(fileGullyDam.value) ? fileGullyDam.value : []
-  if (!files.some(file => /\.shp$/i.test(file?.name || ''))) {
-    ElMessage.warning('请选择 .shp 及配套 .dbf/.shx/.prj/.cpg 文件')
+  const hasZip = files.some(file => /\.zip$/i.test(file?.name || ''))
+  if (!hasZip && !files.some(file => /\.shp$/i.test(file?.name || ''))) {
+    ElMessage.warning('请选择 .shp 及配套 .dbf/.shx/.prj/.cpg 文件，或上传完整 ZIP')
+    return
+  }
+  if (!hasZip && !files.some(file => /\.dbf$/i.test(file?.name || ''))) {
+    ElMessage.error('缺少 .dbf 属性表：仅上传 .shp 只能读取几何，无法取得堵江计算参数')
     return
   }
   const threshold = currentGullyDamThreshold()
@@ -5422,9 +5454,15 @@ const submitGullyDam = async () => {
   ElMessage({ message: '正在解析 SHP 并计算堵江结果...', type: 'info', duration: 0 })
   try {
     const geojson = await parseGullyDamShapefile(files)
+    const missingFields = gullyDamMissingFields(geojson)
+    if (missingFields.length) {
+      throw new Error(`SHP 属性字段不完整，缺少 ${missingFields.join('、')}。请确认已同时选择 .dbf`)
+    }
     const summary = computeGullyDamResult(geojson, threshold)
     ElMessage.closeAll()
-    if (!summary.computed) throw new Error('没有满足计算条件的沟谷记录')
+    if (!summary.computed) {
+      throw new Error('属性字段已读取，但所有记录都存在参数缺失或非正数，无法计算 CF')
+    }
     dialogVisibleGullyDam.value = false
     $emit('openLayers', { gullyDamResult: geojson, gullyDamSummary: summary })
     ElMessage.success(
@@ -8007,6 +8045,17 @@ const resetSeismicInputs = () => {
   }
 }
 /* 沟谷堵江预测模型 */
+.gully-dam-file-hint {
+  grid-column: 1 / -1;
+  margin-top: -5px;
+  color: #8fb6d3;
+  font-size: 11.5px;
+  line-height: 18px;
+}
+.gully-dam-file-hint code {
+  color: #7fe7ff;
+  font-family: Consolas, Monaco, monospace;
+}
 
 .gully-dam-wide-field {
   grid-column: 1 / -1;
