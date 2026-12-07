@@ -2239,6 +2239,10 @@ const openLayers = async params => {
       console.warn('openLayers: params is empty')
       return
     }
+    if (params.gullyDamResult) {
+      await addGullyDamResultLayer(params.gullyDamResult, params.gullyDamSummary)
+      return
+    }
 
     const { leftlat, leftlong, rightlat, rightlong, pnames } = params
 
@@ -5333,12 +5337,63 @@ const showRiskSourcePointPopup = entity => {
   viewer.value.selectedEntity = undefined
 }
 
+const showGullyDamResultPopup = entity => {
+  const props = entity?.gullyDamProps || {}
+  const computed = props.CF !== null && props.CF !== undefined && props.CF !== '' && Number.isFinite(Number(props.CF))
+  const gradeColors = { I: '#ff4d4f', II: '#ff9f43', III: '#f3d34a', IV: '#27c9a5' }
+  const imageRelative = props.img_rel || props.IMG_REL || props.image || props.IMAGE
+  const images = imageRelative
+    ? [{
+        name: props.dis_name || props.basin_code || '堵江预测结果',
+        thumb: riskSourceThumbnailUrl(imageRelative),
+        full: riskSourceImageUrl(imageRelative),
+      }]
+    : []
+  const rows = computed
+    ? [
+        ['沟谷编号', props.basin_code || props.sample_id || '—'],
+        ['沟谷名称', props.dis_name || '—'],
+        ['受纳主河', props.receiver || '—'],
+        ['主河流量 Qm', `${fmtWmsValue(props.Qm)} m³/s`],
+        ['主河宽度 Bm', `${fmtWmsValue(props.Bm)} m`],
+        ['泥石流流量 Qb', `${fmtWmsValue(props.Qb)} m³/s`],
+        ['沟口宽度 Bb', `${fmtWmsValue(props.Bb)} m`],
+        ['入汇角 θ', `${fmtWmsValue(props.theta_deg)}°`],
+        ['密度比 γb / γm', `${fmtWmsValue(props.gamma_b)} / ${fmtWmsValue(props.gamma_m)}`],
+        ['单宽流量比 FR', fmtWmsValue(props.FR)],
+        ['堵江判据 CF', fmtWmsValue(props.CF)],
+        ['临界流量比 K', fmtWmsValue(props.K_ratio)],
+        ['临界泥石流流量 Qb临界', `${fmtWmsValue(props.Qb_crit)} m³/s`],
+        ['A级 / B档', `${props.grade_A || '—'} / ${props.grade_B || '—'}`],
+        ['堵江危险等级', [props.haz_lvl, props.haz_cn].filter(Boolean).join(' ') || '—'],
+        ['计算结论', props.cf_stat || '—'],
+        ['CF阈值', fmtWmsValue(props.cf_threshold)],
+      ]
+    : [
+        ['沟谷编号', props.basin_code || props.sample_id || '—'],
+        ['沟谷名称', props.dis_name || '—'],
+        ['计算状态', props.cf_stat || '未纳入计算'],
+      ]
+  showPointInfoPopup({
+    title: [props.basin_code, props.dis_name].filter(Boolean).join(' · ') || '堵江预测结果',
+    badge: '堵江预测',
+    badgeColor: gradeColors[props.haz_lvl] || '#38e1ff',
+    rows,
+    images,
+    hint: images.length ? '点击概念图可查看高清原图。' : '本结果由沟谷堵江预测模型计算生成。',
+  })
+  viewer.value.selectedEntity = undefined
+}
 const ensureRiskSourcePointClickHandler = () => {
   if (riskSourcePointClickHandler || !viewer.value?.scene) return
   riskSourcePointClickHandler = new Cesium.ScreenSpaceEventHandler(viewer.value.scene.canvas)
   riskSourcePointClickHandler.setInputAction(movement => {
     const picked = viewer.value.scene.pick(movement.position)
     const entity = Cesium.defined(picked) && picked.id ? picked.id : null
+    if (entity?.gullyDamTag) {
+      showGullyDamResultPopup(entity)
+      return
+    }
     if (!entity?.riskSourcePointTag) return
     showRiskSourcePointPopup(entity)
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
@@ -5445,6 +5500,62 @@ const removeRiskSourceLayer = id => {
 
 const removeAllRiskSourceLayers = () => {
   for (const id of [...riskSourceLayers.keys()]) removeRiskSourceLayer(id)
+}
+const GULLY_DAM_RESULT_SOURCE = 'GullyDamPredictionResult'
+const GULLY_DAM_RESULT_LEGEND_ID = 'gully-dam-prediction-result'
+
+const removeGullyDamResultLayer = () => {
+  const sources = viewer.value?.dataSources?._dataSources || []
+  for (let i = sources.length - 1; i >= 0; i--) {
+    if (sources[i]?.name === GULLY_DAM_RESULT_SOURCE) {
+      viewer.value.dataSources.remove(sources[i], true)
+    }
+  }
+  legendLayers.value = legendLayers.value.filter(item => item.id !== GULLY_DAM_RESULT_LEGEND_ID)
+}
+
+const addGullyDamResultLayer = async (geojson, summary) => {
+  if (!geojson?.features?.length) {
+    ElMessage.warning('堵江模型未返回可显示的 GeoJSON 结果')
+    return
+  }
+  removeGullyDamResultLayer()
+  const dataSource = await Cesium.GeoJsonDataSource.load(geojson, {
+    clampToGround: true,
+    strict: false,
+  })
+  dataSource.name = GULLY_DAM_RESULT_SOURCE
+  viewer.value.dataSources.add(dataSource)
+  const colors = { I: '#ff4d4f', II: '#ff9f43', III: '#f3d34a', IV: '#27c9a5' }
+  const now = viewer.value.clock.currentTime
+  for (const entity of dataSource.entities.values) {
+    const props = entity.properties?.getValue?.(now) || {}
+    entity.gullyDamTag = true
+    entity.gullyDamProps = props
+    if (!entity.polygon) continue
+    const color = Cesium.Color.fromCssColorString(colors[props.haz_lvl] || '#6f8fa8')
+    entity.polygon.material = color.withAlpha(props.haz_lvl ? 0.55 : 0.16)
+    entity.polygon.outline = true
+    entity.polygon.outlineColor = color.withAlpha(0.95)
+    entity.polygon.outlineWidth = 1
+  }
+  ensureRiskSourcePointClickHandler()
+  legendLayers.value = legendLayers.value.filter(item => item.id !== GULLY_DAM_RESULT_LEGEND_ID)
+  legendLayers.value.push({
+    id: GULLY_DAM_RESULT_LEGEND_ID,
+    title: '堵江预测等级',
+    items: [
+      { label: 'Ⅰ级 高', color: '#ff4d4f', shape: 'polygon' },
+      { label: 'Ⅱ级 较高', color: '#ff9f43', shape: 'polygon' },
+      { label: 'Ⅲ级 中', color: '#f3d34a', shape: 'polygon' },
+      { label: 'Ⅳ级 低', color: '#27c9a5', shape: 'polygon' },
+      { label: '未参与计算', color: '#6f8fa8', shape: 'polygon' },
+    ],
+  })
+  await viewer.value.flyTo(dataSource)
+  ElMessage.success(
+    `堵江预测结果已加载：${summary?.computed || 0} 条参与计算，${summary?.dam || 0} 条可能堵江`,
+  )
 }
 // 冰川泥石流风险源判识模型：规则表查看
 const riskSourceRuleDialogVisible = ref(false)
@@ -6210,6 +6321,7 @@ const ensureWmsFeatureClickHandler = () => {
       (pid.dujiangTag ||
         pid.noDujiangTag ||
         pid.riskSourcePointTag ||
+        pid.gullyDamTag ||
         pid.isDzdDevice ||
         pid.isWeatherStation ||
         pid.forecastInfo ||
@@ -6327,7 +6439,7 @@ const handleDujiangClick = movement => {
   const picked = viewer.value.scene.pick(movement.position)
   const entity = Cesium.defined(picked) && picked.id ? picked.id : null
   // 冰川 / 水系使用自己的详情卡片，不能被历史点位处理器关闭
-  if (entity?.riverTag || entity?.glacierTag || entity?.riskSourcePointTag) return
+  if (entity?.riverTag || entity?.glacierTag || entity?.riskSourcePointTag || entity?.gullyDamTag) return
   // 点到地图空白处（或其它非堵江点要素）时，关闭历史堵江点信息弹窗
   if (!entity || (!entity.dujiangTag && !entity.noDujiangTag)) {
     closeDujiangImagePopup()

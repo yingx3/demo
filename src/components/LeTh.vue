@@ -389,6 +389,104 @@
             </el-form>
           </el-dialog>
         </div>
+        <!-- 沟谷堵江预测模型 -->
+        <div class="box box-used p_bottom">
+          <img src="../assets/img/云反射率.png" alt="" />
+          <el-button :plain="true" @click="dialogVisibleGullyDam = true"
+            ><span>沟谷堵江预测模型</span></el-button
+          >
+          <el-dialog
+            v-model="dialogVisibleGullyDam"
+            width="520"
+            :close-on-click-modal="false"
+            class="dialog_lightGBM gully-dam-dialog"
+            @open="resetGullyDamInputs"
+          >
+            <template #header>
+              <div class="model-dialog-header gbm-header">
+                <div class="model-dialog-heading">
+                  <span class="model-dialog-title">沟谷堵江预测模型</span>
+                  <span class="model-dialog-subtitle">CF判据与A×B分级</span>
+                </div>
+                <el-tooltip content="输入需为面状 Shapefile，并包含 Qm、Bm、Qb、Bb、theta_deg、gamma_b、gamma_m 字段" placement="top">
+                  <el-icon class="help-icon"><QuestionFilled /></el-icon>
+                </el-tooltip>
+              </div>
+            </template>
+
+            <p class="gbm-section-label">模型参数</p>
+            <el-form label-position="top" class="form_gbm gbm-form">
+              <el-form-item label="沟谷面 Shapefile" class="gbm-file-field">
+                <el-input
+                  v-model="fileNameGullyDam"
+                  placeholder="请选择 shp / dbf / shx / prj / cpg"
+                  class="gbm-file-input"
+                >
+                  <template #append>
+                    <el-upload
+                      ref="uploadRefGullyDam"
+                      action="#"
+                      name="file"
+                      :auto-upload="false"
+                      :multiple="true"
+                      :show-file-list="false"
+                      accept=".shp,.dbf,.shx,.prj,.cpg"
+                      @change="handleFileChangeGullyDam"
+                    >
+                      <el-button class="gbm-upload-trigger" @click.stop="triggerUploadGullyDam">
+                        <i class="iconfont icon-daoru"></i>
+                      </el-button>
+                    </el-upload>
+                  </template>
+                </el-input>
+              </el-form-item>
+
+              <div class="gully-dam-case-row">
+                <el-button link type="primary" @click="loadGullyDamCase">使用案例数据</el-button>
+                <span>damming_assessment_601.shp</span>
+              </div>
+
+              <el-form-item label="CF阈值情景">
+                <el-select v-model="gullyDamThresholdMode" style="width: 100%">
+                  <el-option label="基准阈值：CF < -8.572" value="-8.572" />
+                  <el-option label="收紧5%：CF < -9.0006" value="-9.0006" />
+                  <el-option label="收紧10%：CF < -9.4292" value="-9.4292" />
+                  <el-option label="自定义阈值" value="custom" />
+                </el-select>
+              </el-form-item>
+
+              <el-form-item v-if="gullyDamThresholdMode === 'custom'" label="自定义CF阈值">
+                <el-input-number v-model="gullyDamCustomThreshold" :step="0.01" style="width: 100%" />
+              </el-form-item>
+
+              <div class="gully-dam-param-row">
+                <el-form-item label="泥石流密度 γb">
+                  <el-input-number v-model="gullyDamDefaultGammaB" :min="0.01" :step="0.1" />
+                </el-form-item>
+                <el-form-item label="主河水密度 γm">
+                  <el-input-number v-model="gullyDamDefaultGammaM" :min="0.01" :step="0.1" />
+                </el-form-item>
+              </div>
+
+              <div class="gully-dam-formula">
+                FR = (Qm/Bm)/(Qb/Bb)<br />
+                CF = ln(FR) − 0.883(1−cosθ)² − 2.587(γb/γm)<br />
+                K = exp(CF阈值−CF)
+              </div>
+
+              <el-form-item class="gbm-actions">
+                <el-button
+                  type="primary"
+                  class="gbm-submit"
+                  :loading="gullyDamSubmitting"
+                  @click="submitGullyDam"
+                  >计算并加载结果</el-button
+                >
+                <el-button class="gbm-cancel" @click="dialogVisibleGullyDam = false">取消</el-button>
+              </el-form-item>
+            </el-form>
+          </el-dialog>
+        </div>
         <!-- 静态数据卡片：区域灾害本底数据点位（与资源目录勾选同源） -->
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
@@ -2505,6 +2603,7 @@ import { ElMessage } from 'element-plus'
 import { computed, inject, ref } from 'vue'
 import { reactive } from 'vue'
 import axios from 'axios'
+import shp from 'shpjs'
 import modelService from '../services/modelService'
 import {
   AVAINIT_MODE_LABELS,
@@ -2559,6 +2658,17 @@ const formGBM = reactive({
   // 前端不用把 targetFolder 强行传死，若后端需要可以传；这里演示也可以传
   targetFolder: './src/assets/shps',
 })
+// --- 沟谷堵江预测模型 ---
+const dialogVisibleGullyDam = ref(false)
+const uploadRefGullyDam = ref(null)
+const fileNameGullyDam = ref('')
+const fileGullyDam = ref([])
+const gullyDamSubmitting = ref(false)
+const gullyDamThresholdMode = ref('-8.572')
+const gullyDamCustomThreshold = ref(-8.572)
+const gullyDamDefaultGammaB = ref(2.1)
+const gullyDamDefaultGammaM = ref(1.0)
+
 // --- 全域风险分析 ---
 const dialogVisibleQuanYu = ref(false)
 const quanYuLoading = ref(false)
@@ -5131,6 +5241,224 @@ const resetGbmInputs = () => {
   uploadRefGBM.value?.clearFiles?.()
 }
 
+// ========== 沟谷堵江预测模型 ==========
+const GULLY_DAM_MATRIX = {
+  B1: { A1: 'I', A2: 'I', A3: 'II' },
+  B2: { A1: 'I', A2: 'II', A3: 'II' },
+  B3: { A1: 'II', A2: 'II', A3: 'II' },
+  B4: { A1: 'III', A2: 'III', A3: 'IV' },
+  B5: { A1: 'IV', A2: 'IV', A3: 'IV' },
+}
+const GULLY_DAM_HAZ_CN = { I: '高', II: '较高', III: '中', IV: '低' }
+
+const gullyDamNumber = (props, keys, fallback = NaN) => {
+  for (const key of keys) {
+    const value = props?.[key]
+    if (value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value))) {
+      return Number(value)
+    }
+  }
+  return fallback
+}
+
+const gullyDamALevel = props => {
+  let level = props?.grade_A || props?.['准则层A级_发生条件'] || ''
+  if (!level) {
+    if (props?.src_level === '极高') level = 'A1'
+    else if (props?.src_level === '高') level = 'A2'
+    else level = 'A3'
+  }
+  return level === 'A1*' || level === 'A0' ? 'A1' : level
+}
+
+const gullyDamBLevel = (cf, threshold) => {
+  const b1 = Number((threshold + threshold * 0.10).toFixed(4))
+  const b2 = Number((threshold + threshold * 0.05).toFixed(4))
+  const b4 = Number((threshold - threshold * 0.10).toFixed(4))
+  if (cf < b1) return 'B1'
+  if (cf < b2) return 'B2'
+  if (cf < threshold) return 'B3'
+  if (cf < b4) return 'B4'
+  return 'B5'
+}
+
+const currentGullyDamThreshold = () =>
+  gullyDamThresholdMode.value === 'custom'
+    ? Number(gullyDamCustomThreshold.value)
+    : Number(gullyDamThresholdMode.value)
+
+const triggerUploadGullyDam = () => {
+  uploadRefGullyDam.value?.$el.querySelector('input[type=file]').click()
+}
+
+const handleFileChangeGullyDam = (uploadFile, uploadFiles) => {
+  fileGullyDam.value = uploadFiles.map(item => item.raw || item)
+  fileNameGullyDam.value = uploadFiles.map(item => item.name).join(', ')
+}
+
+const resetGullyDamInputs = () => {
+  fileNameGullyDam.value = ''
+  fileGullyDam.value = []
+  gullyDamThresholdMode.value = '-8.572'
+  gullyDamCustomThreshold.value = -8.572
+  gullyDamDefaultGammaB.value = 2.1
+  gullyDamDefaultGammaM.value = 1.0
+  uploadRefGullyDam.value?.clearFiles?.()
+}
+
+const loadGullyDamCase = async () => {
+  try {
+    const stem = 'damming_assessment_601'
+    const files = await Promise.all(
+      ['.shp', '.dbf', '.shx', '.prj', '.cpg'].map(async ext => {
+        const url = `${ASSET_BASE}case_data/${stem}/${stem}${ext}`
+        const response = await fetch(url)
+        if (!response.ok) throw new Error(`${ext} 案例文件加载失败`)
+        return new File([await response.blob()], `${stem}${ext}`)
+      }),
+    )
+    fileGullyDam.value = files
+    fileNameGullyDam.value = `${stem}（内置案例）`
+    ElMessage.success('案例数据已加载，可点击“计算并加载结果”')
+  } catch (error) {
+    ElMessage.error('案例数据加载失败：' + (error?.message || error))
+  }
+}
+
+const parseGullyDamShapefile = async files => {
+  const shpFile = files.find(file => /\.shp$/i.test(file?.name || ''))
+  if (!shpFile) throw new Error('请选择 .shp 文件')
+  const stem = shpFile.name.replace(/\.shp$/i, '').toLowerCase()
+  const companion = ext =>
+    files.find(file => String(file?.name || '').toLowerCase() === `${stem}${ext}`)
+  const toBytes = async file => new Uint8Array(await file.arrayBuffer())
+  const payload = { shp: await toBytes(shpFile) }
+  const dbf = companion('.dbf')
+  const prj = companion('.prj')
+  const cpg = companion('.cpg')
+  if (dbf) payload.dbf = await toBytes(dbf)
+  if (prj) payload.prj = await toBytes(prj)
+  if (cpg) payload.cpg = await toBytes(cpg)
+  const parsed = await shp(payload)
+  const geojson = Array.isArray(parsed) ? parsed[0] : parsed
+  if (!geojson?.features?.length) throw new Error('Shapefile 未解析到有效要素')
+  return geojson
+}
+
+const computeGullyDamResult = (geojson, threshold) => {
+  const summary = {
+    total: geojson.features.length,
+    computed: 0,
+    excluded: 0,
+    dam: 0,
+    threshold,
+    levels: { I: 0, II: 0, III: 0, IV: 0 },
+  }
+  for (const feature of geojson.features) {
+    const props = feature.properties || (feature.properties = {})
+    const qm = gullyDamNumber(props, ['Qm', '主河流量Qm_m3s', 'qm'])
+    const bm = gullyDamNumber(props, ['Bm', '主河宽度Bm_m', 'bm'])
+    const qb = gullyDamNumber(props, ['Qb', '泥石流流量Qb_m3s', 'qb'])
+    const bb = gullyDamNumber(props, ['Bb', '泥石流沟宽Bb_m', 'bb'])
+    const theta = gullyDamNumber(props, ['theta_deg', '入汇角theta_度', 'theta', 'th'])
+    const gammaB = gullyDamNumber(
+      props,
+      ['gamma_b', '泥石流密度gamma_b_gcm3', 'gb'],
+      Number(gullyDamDefaultGammaB.value),
+    )
+    const gammaM = gullyDamNumber(
+      props,
+      ['gamma_m', '主河水密度gamma_m_gcm3', 'gm'],
+      Number(gullyDamDefaultGammaM.value),
+    )
+    const valid =
+      qm > 0 && bm > 0 && qb > 0 && bb > 0 &&
+      Number.isFinite(theta) && gammaB > 0 && gammaM > 0 && Number.isFinite(threshold)
+    if (!valid) {
+      summary.excluded += 1
+      for (const key of ['Qm', 'Bm', 'Qb', 'Bb', 'gamma_b', 'gamma_m', 'theta_deg', 'FR', 'CF', 'K_ratio', 'Qb_crit']) {
+        if (!Number.isFinite(Number(props[key]))) props[key] = null
+      }
+      props.grade_B = ''
+      props.haz_lvl = ''
+      props.haz_cn = ''
+      props.is_dam = '未纳入计算'
+      props.cf_stat = props.excl_rsn || '参数不完整（存在非正或缺失值）'
+      continue
+    }
+
+    const qmUnit = qm / bm
+    const qbUnit = qb / bb
+    const fr = qmUnit / qbUnit
+    const angleTerm = -0.883 * Math.pow(1 - Math.cos(theta * Math.PI / 180), 2)
+    const densityTerm = -2.587 * (gammaB / gammaM)
+    const cf = Math.log(fr) + angleTerm + densityTerm
+    const kRatio = Math.exp(threshold - cf)
+    const qbCrit = qmUnit * bb * Math.exp(-threshold + angleTerm + densityTerm)
+    const bLevel = gullyDamBLevel(cf, threshold)
+    const aLevel = gullyDamALevel(props)
+    const haz = GULLY_DAM_MATRIX[bLevel]?.[aLevel] || 'IV'
+    const isDam = cf < threshold
+
+    props.Qm = qm
+    props.Bm = bm
+    props.Qb = qb
+    props.Bb = bb
+    props.gamma_b = gammaB
+    props.gamma_m = gammaM
+    props.theta_deg = theta
+    props.FR = fr
+    props.CF = cf
+    props.K_ratio = kRatio
+    props.Qb_crit = qbCrit
+    props.grade_A = aLevel
+    props.grade_B = bLevel
+    props.haz_lvl = haz
+    props.haz_cn = GULLY_DAM_HAZ_CN[haz] || ''
+    props.is_dam = isDam ? '是' : '否'
+    props.cf_stat = isDam ? '可能堵江' : '未达堵江阈值'
+    props.cf_threshold = threshold
+    props.corr_tag = '沟谷堵江预测模型'
+
+    summary.computed += 1
+    if (isDam) summary.dam += 1
+    summary.levels[haz] += 1
+  }
+  return summary
+}
+
+const submitGullyDam = async () => {
+  if (gullyDamSubmitting.value) return
+  const files = Array.isArray(fileGullyDam.value) ? fileGullyDam.value : []
+  if (!files.some(file => /\.shp$/i.test(file?.name || ''))) {
+    ElMessage.warning('请选择 .shp 及配套 .dbf/.shx/.prj/.cpg 文件')
+    return
+  }
+  const threshold = currentGullyDamThreshold()
+  if (!Number.isFinite(threshold)) {
+    ElMessage.warning('请输入有效的 CF 阈值')
+    return
+  }
+  gullyDamSubmitting.value = true
+  ElMessage({ message: '正在解析 SHP 并计算堵江结果...', type: 'info', duration: 0 })
+  try {
+    const geojson = await parseGullyDamShapefile(files)
+    const summary = computeGullyDamResult(geojson, threshold)
+    ElMessage.closeAll()
+    if (!summary.computed) throw new Error('没有满足计算条件的沟谷记录')
+    dialogVisibleGullyDam.value = false
+    $emit('openLayers', { gullyDamResult: geojson, gullyDamSummary: summary })
+    ElMessage.success(
+      `计算完成：${summary.computed} 条参与计算，${summary.dam} 条可能堵江，${summary.excluded} 条参数为空`,
+    )
+  } catch (error) {
+    ElMessage.closeAll()
+    ElMessage.error('堵江计算失败：' + (error?.message || error))
+    console.error('沟谷堵江预测模型失败:', error)
+  } finally {
+    gullyDamSubmitting.value = false
+  }
+}
 // 冰岩崩动力学模型（Pro）
 // 冰岩崩动力学模型：历史模拟记录（静态目录里的历次运行结果）
 const proHistoryVisible = ref(false)
@@ -7696,5 +8024,33 @@ const resetSeismicInputs = () => {
   .model-help-dialog .help-body {
     max-height: 58vh;
   }
+}
+/* 沟谷堵江预测模型 */
+.gully-dam-case-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -2px 0 10px;
+  color: #8fb6d3;
+  font-size: 12px;
+}
+.gully-dam-param-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.gully-dam-param-row :deep(.el-input-number) {
+  width: 100%;
+}
+.gully-dam-formula {
+  margin: 2px 0 12px;
+  padding: 9px 11px;
+  border: 1px solid rgba(56, 225, 255, 0.24);
+  border-radius: 6px;
+  background: rgba(9, 36, 65, 0.62);
+  color: #b8d4e9;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 11.5px;
+  line-height: 19px;
 }
 </style>
