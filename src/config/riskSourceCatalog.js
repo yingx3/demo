@@ -159,6 +159,56 @@ export const RISK_SOURCE_RULE_DEFS = [
 ]
 
 export const RISK_SOURCE_RULE_MAP = new Map(RISK_SOURCE_RULE_DEFS.map(item => [item.id, item]))
+const disasterPointLabels = {
+  dis_id: '灾害点唯一编号',
+  name: '灾害点名称',
+  city: '市（州）',
+  county: '县（市）',
+  town: '乡镇',
+  lon: '经度',
+  lat: '纬度',
+  data_src: '数据来源',
+  scale_lvl: '规模等级',
+  vol_10k: '体积规模（万m³）',
+  is_dam: '是否堵江',
+}
+
+export const RISK_SOURCE_FIELD_LABELS = {
+  landslides_116: {
+    ...disasterPointLabels,
+    basin: '所属流域',
+    bank_side: '相对河岸',
+    dis_type: '灾害类型',
+  },
+  rockfalls_149: {
+    ...disasterPointLabels,
+    basin: '所属流域',
+    bank_side: '相对河岸',
+  },
+  debris_flows_170_ref: {
+    ...disasterPointLabels,
+    basin_1: '一级流域',
+    basin_2: '二级流域',
+    dis_type: '灾害类型',
+    area_km2: '流域面积（km²）',
+    q_m3s: '流量（m³/s）',
+    dup_flag: '去重提示',
+  },
+  study_area_boundary: {
+    obj_id: '边界编号',
+    name: '县名',
+    kind: '类别',
+    len_km: '长度（km）',
+  },
+  river_network_68: {
+    riv_id: '水系编号',
+    name: '水系名称',
+    len_km: '长度（km）',
+  },
+  major_rivers: {
+    river_name: '河流名称',
+  },
+}
 
 export const riskSourceImageUrl = relativePath => {
   const clean = String(relativePath || '')

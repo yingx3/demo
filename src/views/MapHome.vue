@@ -782,6 +782,7 @@ import {
   RISK_SOURCE_LAYER_BY_WMS_NAME,
   RISK_SOURCE_LAYER_IDS,
   RISK_SOURCE_LEGENDS,
+  RISK_SOURCE_FIELD_LABELS,
   RISK_SOURCE_PARENT_CHILDREN,
   RISK_SOURCE_RULE_MAP,
   riskSourceImageUrl,
@@ -5299,11 +5300,12 @@ const buildRiskSourcePointRows = (props, cfg) => {
       ['可能堵江', props.cf_stat || '—'],
     ]
   }
+  const fieldLabels = RISK_SOURCE_FIELD_LABELS[cfg?.layerName] || {}
   return Object.entries(props)
     .filter(([key, value]) =>
       !['img_rel', 'IMG_REL', 'image', 'IMAGE'].includes(key) &&
       value !== null && value !== undefined && value !== '')
-    .map(([key, value]) => [key, fmtWmsValue(value)])
+    .map(([key, value]) => [fieldLabels[key] || key, fmtWmsValue(value)])
 }
 
 const showRiskSourcePointPopup = entity => {
@@ -6220,13 +6222,18 @@ const ensureWmsFeatureClickHandler = () => {
           : `${fmtWmsValue(props.theta_deg)}°`],
         ['可能堵江', props.cf_stat || '—'],
       ]
+      const fieldLabels = RISK_SOURCE_FIELD_LABELS[riskConfig?.layerName] || {}
       const rows = isPredictedDujiang
         ? predictedRows
         : Object.keys(props).length
-          ? Object.entries(props).map(([k, v]) => [
-              k === 'GRAY_INDEX' ? '像元值' : k,
-              fmtWmsValue(v),
-            ])
+          ? Object.entries(props)
+              .filter(([key, value]) =>
+                !['img_rel', 'IMG_REL', 'image', 'IMAGE'].includes(key) &&
+                value !== null && value !== undefined && value !== '')
+              .map(([key, value]) => [
+                key === 'GRAY_INDEX' ? '像元值' : (fieldLabels[key] || key),
+                fmtWmsValue(value),
+              ])
           : [['要素编号', feature.id || '—']]
       const gradeColors = { I: '#ff4d4f', II: '#ff9f43', III: '#f3d34a', IV: '#27c9a5' }
       showPointInfoPopup({
