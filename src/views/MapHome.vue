@@ -61,6 +61,7 @@
     <zy-ml
       :time="selectedTime"
       @checkedLayers="checkedLayers"
+      @openRiskSourceAction="handleRiskSourceAction"
       :checked-ids="selectedIds"
     ></zy-ml>
     <div
@@ -563,8 +564,16 @@
   <div class="map-legend" v-if="legendLayers.length">
     <div class="legend-item" v-for="lg in legendLayers" :key="lg.id">
       <div class="legend-title">{{ lg.title }}<span class="legend-unit" v-if="lg.unit">（{{ lg.unit }}）</span></div>
-      <div class="legend-bar" :style="{ background: lg.gradient }"></div>
-      <div class="legend-ticks"><span v-for="t in lg.ticks" :key="t">{{ t }}</span></div>
+      <div v-if="lg.items?.length" class="legend-discrete">
+        <div v-for="item in lg.items" :key="item.label" class="legend-discrete-row">
+          <span class="legend-discrete-swatch" :style="{ background: item.color }"></span>
+          <span>{{ item.label }}</span>
+        </div>
+      </div>
+      <template v-else>
+        <div class="legend-bar" :style="{ background: lg.gradient }"></div>
+        <div class="legend-ticks"><span v-for="t in lg.ticks" :key="t">{{ t }}</span></div>
+      </template>
     </div>
   </div>
   <!-- 气象站近 7 天气象数据表格弹窗（点击气象站时显示，3 小时间隔） -->
@@ -645,6 +654,107 @@
       ></div>
     </div>
   </el-dialog>
+  <!-- 风险源判识模型规则表：由资源目录第 3 组打开 -->
+  <el-dialog
+    v-model="riskSourceRuleDialogVisible"
+    width="min(1100px, 88vw)"
+    top="7vh"
+    append-to-body
+    class="risk-source-rule-dialog"
+  >
+    <template #header>
+      <div class="risk-source-dialog-head">
+        <span class="risk-source-dialog-title">{{ riskSourceRuleTitle }}</span>
+        <span class="risk-source-dialog-subtitle">冰川泥石流风险源判识模型 · 规则配置</span>
+      </div>
+    </template>
+    <div v-if="riskSourceRuleType === 'summary'" class="risk-source-rule-summary">
+      <div class="risk-source-flow">
+        <div class="risk-source-flow-step"><b>01</b><span>母流域易发性</span><small>极高 → A1；高 → A2；中及以下 → A3</small></div>
+        <div class="risk-source-flow-arrow">→</div>
+        <div class="risk-source-flow-step"><b>02</b><span>沟谷细化与汇入口</span><small>关联 601 条沟谷、515 个正式汇入口</small></div>
+        <div class="risk-source-flow-arrow">→</div>
+        <div class="risk-source-flow-step"><b>03</b><span>CF 堵江判据</span><small>计算 FR、CF、K 与临界流量</small></div>
+        <div class="risk-source-flow-arrow">→</div>
+        <div class="risk-source-flow-step"><b>04</b><span>Ⅰ–Ⅳ级分级</span><small>A 发生条件 × B 堵江条件矩阵</small></div>
+      </div>
+      <div class="risk-source-formula-grid">
+        <div><span>主河 / 泥石流单宽流量比</span><code>FR = (Qm / Bm) / (Qb / Bb)</code></div>
+        <div><span>堵江综合判据</span><code>CF = ln(FR) − 0.883 × [1 − cos(θπ/180)]² − 2.587 × (γb / γm)</code></div>
+        <div><span>临界流量比</span><code>K = exp(−8.572 − CF)</code></div>
+        <div><span>判定条件</span><code>CF &lt; −8.572 或 K &gt; 1 → 可能堵江</code></div>
+      </div>
+      <div class="risk-source-note">
+        <strong>数据口径：</strong>601 条细化沟谷中 515 条为正式 CF 评价沟谷，其余 86 条未直接汇入三大受纳主河或人工复核排除，<code>cf_val / fr_val / k_ratio / haz_lvl</code> 保持空值，不按 0 处理。
+      </div>
+    </div>
+    <template v-else>
+      <div v-if="riskSourceRuleError" class="risk-source-error">{{ riskSourceRuleError }}</div>
+      <el-table
+        v-else
+        v-loading="riskSourceRuleLoading"
+        :data="riskSourceRuleRows"
+        height="560"
+        size="small"
+        border
+        stripe
+        empty-text="暂无规则数据"
+      >
+        <el-table-column
+          v-for="column in riskSourceRuleColumns"
+          :key="column"
+          :prop="column"
+          :label="column"
+          min-width="140"
+          show-overflow-tooltip
+        />
+      </el-table>
+    </template>
+  </el-dialog>
+
+  <!-- 2.4 堰塞溃决致灾：44 处模拟堵江概念示意图 -->
+  <el-dialog
+    v-model="riskSourceGalleryVisible"
+    width="min(1240px, 92vw)"
+    top="5vh"
+    append-to-body
+    class="risk-source-gallery-dialog"
+  >
+    <template #header>
+      <div class="risk-source-dialog-head">
+        <span class="risk-source-dialog-title">44处模拟堵江概念示意图</span>
+        <span class="risk-source-dialog-subtitle">点击缩略图查看高清原图</span>
+      </div>
+    </template>
+    <div v-loading="riskSourceGalleryLoading" class="risk-source-gallery-wrap">
+      <div v-if="riskSourceGalleryError" class="risk-source-error">{{ riskSourceGalleryError }}</div>
+      <div v-else class="risk-source-gallery-grid">
+        <article
+          v-for="(item, index) in riskSourceGalleryItems"
+          :key="item.key"
+          class="risk-source-gallery-card"
+        >
+          <el-image
+            :src="item.thumbnailUrl"
+            :preview-src-list="riskSourceGalleryPreviewUrls"
+            :initial-index="index"
+            fit="cover"
+            lazy
+            preview-teleported
+            class="risk-source-gallery-image"
+          />
+          <div class="risk-source-gallery-body">
+            <div class="risk-source-gallery-title">{{ item.title }}</div>
+            <div class="risk-source-gallery-meta">
+              <span>{{ item.river }}</span>
+              <span class="risk-source-grade">{{ item.grade }}</span>
+            </div>
+            <div class="risk-source-gallery-cf">CF {{ item.cf }}</div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </el-dialog>
 </template>
 <script setup>
 // import wkb from 'wkb'
@@ -708,6 +818,18 @@ import {
   fetchDzdWave,
   predictDzd,
 } from '../services/deviceService.js'
+import {
+  RISK_SOURCE_WMS_URL,
+  RISK_SOURCE_WFS_URL,
+  RISK_SOURCE_LAYER_MAP,
+  RISK_SOURCE_LAYER_BY_WMS_NAME,
+  RISK_SOURCE_LAYER_IDS,
+  RISK_SOURCE_PARENT_CHILDREN,
+  RISK_SOURCE_RULE_MAP,
+  riskSourceImageUrl,
+  riskSourceThumbnailUrl,
+  riskSourceRuleUrl,
+} from '../config/riskSourceCatalog'
 import {
   getSeismicMarkerVisual,
   getSeismicPulseRadii,
@@ -792,6 +914,7 @@ const DATA_LAYER_IDS = [
   611, 612, 613, 621, 622, 623, 732,
   721, 722, 723, 781, 782,
   741, 742, 743, 744, 745, 751, 752, 753, 754, 761, 762, 763, 77,
+  ...RISK_SOURCE_LAYER_IDS,
 ]
 // 父节点 -> 子节点：取消父节点勾选时一并卸载
 const CATALOG_PARENT_CHILDREN = {
@@ -811,6 +934,7 @@ const CATALOG_PARENT_CHILDREN = {
   73: [731, 732, 733],
   75: [751, 752, 753, 754],
   78: [781, 782],
+  ...RISK_SOURCE_PARENT_CHILDREN,
 }
 const dataLayerIds = ref([]) // 卡片当前勾选的叶子节点
 // 灾害危险区划（风险源模型输出的 dangerLevel PNG）列表与当前选中项
@@ -1067,6 +1191,7 @@ const checkedLayers = (ps, node) => {
       ? []
       : [node, ...(CATALOG_PARENT_CHILDREN[node] || [])]
   offIds.forEach(offId => {
+    removeRiskSourceLayer(offId)
     switch (offId) {
     case 11:
       removeLayer1()
@@ -1237,6 +1362,7 @@ const checkedLayers = (ps, node) => {
     console.warn('[checkedLayers] ps 为空，即将清除所有图层，node:', node)
     squareStore.closeSquare()
     processedPValues.value = []
+    removeAllRiskSourceLayers()
     removeLayer1()
     removeLayer2()
     removeLayer4()
@@ -1262,7 +1388,10 @@ const checkedLayers = (ps, node) => {
   } else {
     // 遍历新增的 p 值并执行相应操作
     newPValues.forEach(p => {
-      // console.log('p:', p)
+      if (RISK_SOURCE_LAYER_MAP.has(Number(p))) {
+        addRiskSourceLayer(p)
+        return
+      }
       switch (p) {
         case 11:
           addLayer1()
@@ -4484,6 +4613,58 @@ const setLegend = (key, visible) => {
     legendLayers.value = legendLayers.value.filter(l => l.id !== key)
   }
 }
+const RISK_SOURCE_LEGENDS = {
+  damming_assessment_601: {
+    title: '堵江危险等级',
+    items: [
+      { label: 'Ⅰ级 高', color: '#ff4d4f' },
+      { label: 'Ⅱ级 较高', color: '#ff9f43' },
+      { label: 'Ⅲ级 中', color: '#f3d34a' },
+      { label: 'Ⅳ级 低', color: '#27c9a5' },
+      { label: '未参与评价', color: '#7c93a8' },
+    ],
+  },
+  predicted_damming_points_44: {
+    title: '预测堵江点等级',
+    items: [
+      { label: 'Ⅰ级 高', color: '#ff4d4f' },
+      { label: 'Ⅱ级 较高', color: '#ff9f43' },
+      { label: 'Ⅲ级 中', color: '#f3d34a' },
+      { label: 'Ⅳ级 低', color: '#27c9a5' },
+    ],
+  },
+  landslide_susceptibility_5class: {
+    title: '滑坡易发性',
+    items: [
+      { label: '低', color: '#2c7bb6' },
+      { label: '较低', color: '#77bfd8' },
+      { label: '中', color: '#f3d34a' },
+      { label: '较高', color: '#ff9f43' },
+      { label: '高', color: '#ff4d4f' },
+    ],
+  },
+  tectonic_fault_zoning_4lvl: {
+    title: '构造—断裂靶区等级',
+    items: [
+      { label: '1级 低', color: '#2c7bb6' },
+      { label: '2级 中', color: '#f3d34a' },
+      { label: '3级 较高', color: '#ff9f43' },
+      { label: '4级 极高', color: '#ff4d4f' },
+    ],
+  },
+}
+
+const setRiskSourceLegend = (layerName, visible) => {
+  const preset = RISK_SOURCE_LEGENDS[layerName]
+  if (!preset) return
+  const id = `risk-source-${layerName}`
+  const exists = legendLayers.value.some(item => item.id === id)
+  if (visible && !exists) {
+    legendLayers.value.push({ id, ...preset })
+  } else if (!visible && exists) {
+    legendLayers.value = legendLayers.value.filter(item => item.id !== id)
+  }
+}
 //获取数据
 const addLayer1 = () => {
   //影像数据
@@ -5172,6 +5353,190 @@ const createWmsProvider = (layerName, transparent) => {
   })
 }
 
+const riskSourceLayers = new Map()
+
+const addRiskSourceLayer = id => {
+  const cfg = RISK_SOURCE_LAYER_MAP.get(Number(id))
+  if (!cfg || riskSourceLayers.has(Number(id)) || !viewer.value?.scene) return false
+  try {
+    const provider = new Cesium.WebMapServiceImageryProvider({
+      url: RISK_SOURCE_WMS_URL,
+      layers: cfg.layer,
+      parameters: {
+        format: 'image/png',
+        transparent: true,
+        version: '1.1.0',
+      },
+      tilingScheme: new Cesium.GeographicTilingScheme(),
+      maximumLevel: 18,
+      enablePickFeatures: false,
+    })
+    ensureWmsFeatureClickHandler()
+    const layer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
+    layer.riskSourceTag = cfg.id
+    layer.riskSourceKey = cfg.layerName
+    riskSourceLayers.set(cfg.id, layer)
+    setRiskSourceLegend(cfg.layerName, true)
+    flyToResultRect(STUDY_AREA_RECT, RESULT_CAMERA_LIFT_M, 1.5)
+    ElMessage.success(cfg.name + '加载完成')
+    return true
+  } catch (error) {
+    console.error('[riskSource] 图层加载失败:', cfg, error)
+    ElMessage.error(cfg.name + '加载失败：' + (error?.message || error))
+    return false
+  }
+}
+
+const removeRiskSourceLayer = id => {
+  const key = Number(id)
+  const layer = riskSourceLayers.get(key)
+  if (!layer) return false
+  viewer.value?.scene?.imageryLayers?.remove(layer)
+  riskSourceLayers.delete(key)
+  setRiskSourceLegend(layer.riskSourceKey, false)
+  return true
+}
+
+const removeAllRiskSourceLayers = () => {
+  for (const id of [...riskSourceLayers.keys()]) removeRiskSourceLayer(id)
+}
+// 冰川泥石流风险源判识模型：规则表查看
+const riskSourceRuleDialogVisible = ref(false)
+const riskSourceRuleLoading = ref(false)
+const riskSourceRuleError = ref('')
+const riskSourceRuleTitle = ref('')
+const riskSourceRuleType = ref('summary')
+const riskSourceRuleColumns = ref([])
+const riskSourceRuleRows = ref([])
+
+// 2.4 堰塞溃决致灾：44 处模拟堵江概念图
+const riskSourceGalleryVisible = ref(false)
+const riskSourceGalleryLoading = ref(false)
+const riskSourceGalleryError = ref('')
+const riskSourceGalleryItems = ref([])
+const riskSourceGalleryPreviewUrls = computed(() =>
+  riskSourceGalleryItems.value.map(item => item.imageUrl),
+)
+
+const parseRiskSourceCsv = text => {
+  const source = String(text || '').replace(/^\uFEFF/, '')
+  const rows = []
+  let row = []
+  let field = ''
+  let quoted = false
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]
+    if (ch === '"') {
+      if (quoted && source[i + 1] === '"') {
+        field += '"'
+        i++
+      } else {
+        quoted = !quoted
+      }
+    } else if (ch === ',' && !quoted) {
+      row.push(field)
+      field = ''
+    } else if ((ch === '\n' || ch === '\r') && !quoted) {
+      if (ch === '\r' && source[i + 1] === '\n') i++
+      row.push(field)
+      if (row.some(value => value !== '')) rows.push(row)
+      row = []
+      field = ''
+    } else {
+      field += ch
+    }
+  }
+  row.push(field)
+  if (row.some(value => value !== '')) rows.push(row)
+  return rows
+}
+
+const openRiskSourceRule = async ruleId => {
+  const def = RISK_SOURCE_RULE_MAP.get(Number(ruleId))
+  if (!def) return
+  riskSourceRuleTitle.value = def.name
+  riskSourceRuleType.value = def.type === 'summary' ? 'summary' : 'table'
+  riskSourceRuleColumns.value = []
+  riskSourceRuleRows.value = []
+  riskSourceRuleError.value = ''
+  riskSourceRuleDialogVisible.value = true
+  if (def.type === 'summary') return
+  riskSourceRuleLoading.value = true
+  try {
+    const resp = await axios.get(riskSourceRuleUrl(def.file), {
+      responseType: 'text',
+      timeout: 30000,
+    })
+    const rows = parseRiskSourceCsv(resp.data)
+    if (!rows.length) throw new Error('规则表为空')
+    const headers = rows.shift().map((name, index) => name || `列${index + 1}`)
+    riskSourceRuleColumns.value = headers
+    riskSourceRuleRows.value = rows.map(values =>
+      Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ''])),
+    )
+  } catch (error) {
+    console.error('[riskSource] 规则表加载失败:', def, error)
+    riskSourceRuleError.value = '规则表加载失败：' + (error?.message || error)
+  } finally {
+    riskSourceRuleLoading.value = false
+  }
+}
+
+const openRiskSourceGallery = async layerName => {
+  riskSourceGalleryVisible.value = true
+  if (riskSourceGalleryItems.value.length) return
+  riskSourceGalleryLoading.value = true
+  riskSourceGalleryError.value = ''
+  try {
+    const resp = await axios.get(RISK_SOURCE_WFS_URL, {
+      params: {
+        service: 'WFS',
+        version: '1.0.0',
+        request: 'GetFeature',
+        typeName: `ZHLXT_RISK:${layerName || 'predicted_damming_points_44'}`,
+        outputFormat: 'application/json',
+        maxFeatures: 100,
+      },
+      timeout: 30000,
+    })
+    const features = resp?.data?.features || []
+    const gradeOrder = { I: 1, II: 2, III: 3, IV: 4 }
+    riskSourceGalleryItems.value = features
+      .map(feature => {
+        const props = feature.properties || {}
+        const imgRel = props.img_rel || props.IMG_REL || props.image || props.IMAGE
+        return {
+          key: props.sample_id || props.basin_code || feature.id,
+          title: props.dis_name || props.basin_code || props.sample_id || '模拟堵江点',
+          river: props.receiver || '—',
+          grade: props.haz_cn || props.haz_lvl || '—',
+          gradeCode: props.haz_lvl || '',
+          cf: Number.isFinite(Number(props.CF)) ? Number(props.CF).toFixed(4) : '—',
+          imageUrl: imgRel ? riskSourceImageUrl(imgRel) : '',
+          thumbnailUrl: imgRel ? riskSourceThumbnailUrl(imgRel) : '',
+        }
+      })
+      .filter(item => item.thumbnailUrl)
+      .sort((a, b) =>
+        (gradeOrder[a.gradeCode] || 9) - (gradeOrder[b.gradeCode] || 9) ||
+        String(a.key).localeCompare(String(b.key), 'zh-CN'),
+      )
+    if (!riskSourceGalleryItems.value.length) {
+      riskSourceGalleryError.value = '未读取到概念示意图索引'
+    }
+  } catch (error) {
+    console.error('[riskSource] 概念图集合加载失败:', error)
+    riskSourceGalleryError.value = '概念图集合加载失败：' + (error?.message || error)
+  } finally {
+    riskSourceGalleryLoading.value = false
+  }
+}
+
+const handleRiskSourceAction = action => {
+  if (!action) return
+  if (action.type === 'rule') openRiskSourceRule(action.ruleId)
+  if (action.type === 'gallery') openRiskSourceGallery(action.layer)
+}
 //添加建筑数据（GeoServer WMS）
 const addLayer_building = () => {
   try {
@@ -5771,7 +6136,8 @@ const wmsQueryBbox = position => {
 
 /** 向 GeoServer 取某个 WMS 图层在该点的要素（GeoJSON） */
 const queryWmsFeatureInfo = async (layerName, bbox) => {
-  const resp = await axios.get(GEOSERVER_WMS_URL, {
+  const requestUrl = String(layerName).startsWith('ZHLXT_RISK:') ? RISK_SOURCE_WMS_URL : GEOSERVER_WMS_URL
+  const resp = await axios.get(requestUrl, {
     params: {
       service: 'WMS',
       version: '1.1.0',
@@ -5849,10 +6215,15 @@ const ensureWmsFeatureClickHandler = () => {
             fmtWmsValue(v),
           ])
         : [['要素编号', feature.id || '—']]
+      const riskConfig = RISK_SOURCE_LAYER_BY_WMS_NAME.get(layerName)
+      const imageRelative = props.img_rel || props.IMG_REL || props.image || props.IMAGE
+      const images = riskConfig && imageRelative ? [riskSourceImageUrl(imageRelative)] : []
       showPointInfoPopup({
-        title: WMS_LAYER_LABELS[layerName] || layerName,
-        badge: '图层要素',
+        title: riskConfig?.name || WMS_LAYER_LABELS[layerName] || layerName,
+        badge: riskConfig ? '风险源要素' : '图层要素',
         rows,
+        images,
+        hint: images.length ? '点击图片可查看堵江概念示意图原图。' : '',
       })
       return
     }
@@ -9499,6 +9870,27 @@ onBeforeUnmount(() => {
   font-size: 11px;
   margin-top: 3px;
 }
+.map-legend .legend-discrete {
+  display: grid;
+  gap: 5px;
+  margin-top: 2px;
+}
+.map-legend .legend-discrete-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #c7d9ea;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.map-legend .legend-discrete-swatch {
+  width: 14px;
+  height: 10px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 2px;
+}
 
 .flex-container {
   width: 300px;
@@ -9895,5 +10287,230 @@ onBeforeUnmount(() => {
 
 .chart-close-btn:hover {
   color: #38e1ff;
+}
+/* 灾害链风险源判识：规则表与 44 处概念图弹窗 */
+:global(.el-dialog.risk-source-rule-dialog),
+:global(.el-dialog.risk-source-gallery-dialog) {
+  background: linear-gradient(180deg, rgba(7, 28, 56, 0.98), rgba(4, 16, 34, 0.98));
+  border: 1px solid rgba(56, 225, 255, 0.55);
+  border-radius: 10px;
+  box-shadow: 0 0 24px rgba(56, 225, 255, 0.25);
+}
+
+:global(.el-dialog.risk-source-rule-dialog .el-dialog__header),
+:global(.el-dialog.risk-source-gallery-dialog .el-dialog__header) {
+  margin: 0;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(56, 225, 255, 0.25);
+}
+
+:global(.el-dialog.risk-source-rule-dialog .el-dialog__body),
+:global(.el-dialog.risk-source-gallery-dialog .el-dialog__body) {
+  padding: 14px 16px 16px;
+  max-height: 76vh;
+  overflow: auto;
+}
+
+:global(.el-dialog.risk-source-rule-dialog .el-dialog__headerbtn .el-dialog__close),
+:global(.el-dialog.risk-source-gallery-dialog .el-dialog__headerbtn .el-dialog__close) {
+  color: #9fc6e6;
+}
+
+.risk-source-dialog-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.risk-source-dialog-title {
+  color: #38e1ff;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.risk-source-dialog-subtitle {
+  color: #91b7d5;
+  font-size: 12px;
+}
+
+.risk-source-flow {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, auto));
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.risk-source-flow-step {
+  min-width: 170px;
+  padding: 12px;
+  border: 1px solid rgba(56, 225, 255, 0.3);
+  border-radius: 8px;
+  background: rgba(11, 45, 80, 0.65);
+}
+
+.risk-source-flow-step b {
+  display: block;
+  color: rgba(56, 225, 255, 0.65);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.risk-source-flow-step span {
+  display: block;
+  color: #e7f6ff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.risk-source-flow-step small {
+  display: block;
+  margin-top: 5px;
+  color: #8fb6d3;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.risk-source-flow-arrow {
+  align-self: center;
+  color: #38e1ff;
+  font-size: 22px;
+}
+
+.risk-source-formula-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.risk-source-formula-grid > div {
+  padding: 12px 14px;
+  border: 1px solid rgba(56, 225, 255, 0.22);
+  border-radius: 8px;
+  background: rgba(4, 16, 34, 0.64);
+}
+
+.risk-source-formula-grid span {
+  display: block;
+  margin-bottom: 7px;
+  color: #8fb6d3;
+  font-size: 12px;
+}
+
+.risk-source-formula-grid code {
+  color: #eaf8ff;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 13px;
+  white-space: normal;
+  line-height: 21px;
+}
+
+.risk-source-note {
+  margin-top: 12px;
+  padding: 10px 12px;
+  color: #b8d4e9;
+  font-size: 12px;
+  line-height: 20px;
+  border-left: 3px solid rgba(56, 225, 255, 0.85);
+  background: rgba(11, 45, 80, 0.4);
+}
+
+.risk-source-note code {
+  color: #7fe7ff;
+}
+
+.risk-source-error {
+  padding: 18px;
+  color: #ffb7b7;
+  text-align: center;
+  border: 1px solid rgba(255, 110, 110, 0.35);
+  border-radius: 8px;
+  background: rgba(80, 15, 20, 0.35);
+}
+
+:global(.risk-source-rule-dialog .el-table) {
+  --el-table-bg-color: rgba(4, 16, 34, 0.45);
+  --el-table-tr-bg-color: rgba(4, 16, 34, 0.45);
+  --el-table-row-hover-bg-color: rgba(21, 83, 128, 0.5);
+  --el-table-header-bg-color: #0b2d50;
+  --el-table-border-color: rgba(56, 225, 255, 0.18);
+  --el-table-text-color: #d8edff;
+  --el-table-header-text-color: #38e1ff;
+  background: transparent;
+}
+
+.risk-source-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.risk-source-gallery-card {
+  overflow: hidden;
+  border: 1px solid rgba(56, 225, 255, 0.25);
+  border-radius: 8px;
+  background: rgba(8, 33, 61, 0.78);
+  transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.risk-source-gallery-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 225, 255, 0.7);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), 0 0 14px rgba(56, 225, 255, 0.15);
+}
+
+.risk-source-gallery-image {
+  display: block;
+  width: 100%;
+  height: 138px;
+  cursor: zoom-in;
+}
+
+.risk-source-gallery-body {
+  padding: 9px 10px 10px;
+}
+
+.risk-source-gallery-title {
+  overflow: hidden;
+  color: #e8f7ff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.risk-source-gallery-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  color: #8fb6d3;
+  font-size: 12px;
+}
+
+.risk-source-grade {
+  color: #7fe7ff;
+  font-weight: 600;
+}
+
+.risk-source-gallery-cf {
+  margin-top: 4px;
+  color: #7ee0b0;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .risk-source-flow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .risk-source-flow-arrow {
+    display: none;
+  }
+  .risk-source-formula-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

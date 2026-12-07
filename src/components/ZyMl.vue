@@ -7,6 +7,7 @@
         :props="defaultProps"
         show-checkbox
         @check="handleClick"
+        @node-click="handleNodeClick"
         node-key="id"
         ref="treeRef"
       />
@@ -17,13 +18,14 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch, getCurrentInstance } from 'vue'
 import { useSquareStore } from '../stores/squareStore'
+import { RISK_SOURCE_TREE_NODE } from '../config/riskSourceCatalog'
 // import { PropType } from 'vue'
 // 树组件实例
 const treeRef = ref(null)
 // 获取 store 实例
 const squareStore = useSquareStore()
 //自定义事件（子传父）
-let $emit = defineEmits(['checkedLayers'])
+let $emit = defineEmits(['checkedLayers', 'openRiskSourceAction'])
 
 //接收父组件传递的选中节点 ID 列表
 const props = defineProps({
@@ -156,48 +158,7 @@ const treeData = ref([
       // },
     ],
   },
-  {
-    id: 6,
-    name: '灾害链风险源数据',
-    children: [
-      {
-        id: 61,
-        name: '灾害数据',
-        children: [
-          {
-            id: 611,
-            name: '灾害危险区划',
-          },
-          {
-            id: 612,
-            name: '历史灾害点',
-          },
-          {
-            id: 613,
-            name: '古灾害链',
-          },
-        ],
-      },
-      {
-        id: 62,
-        name: '冰川泥石流-堵江灾害链',
-        children: [
-          {
-            id: 621,
-            name: '历史数据模拟',
-          },
-          {
-            id: 622,
-            name: '历史未堵江点',
-          },
-          {
-            id: 623,
-            name: '历史堵江点',
-          },
-        ],
-      },
-    ],
-  },
+  RISK_SOURCE_TREE_NODE,
   {
     id: 7,
     name: '风险评估数据',
@@ -632,6 +593,7 @@ const treeData = ref([
 const defaultProps = {
   label: 'name',
   children: 'children',
+  class: data => (data?.riskSourceAction ? 'risk-source-action-node' : ''),
 }
 //结构time
 const { time } = props
@@ -724,6 +686,11 @@ watch(
 //   console.log('111')
 // }
 
+const handleNodeClick = data => {
+  if (data?.riskSourceAction) {
+    $emit('openRiskSourceAction', data.riskSourceAction)
+  }
+}
 const handleClick = (node, data) => {
   // console.log('Clicked Node Instance:', node) // 节点的实例信息
   // console.log('Clicked Node Data:', data) // 节点的原始数据
@@ -768,6 +735,13 @@ const handleClick = (node, data) => {
 }
 :deep(.el-tree-node__content:hover) {
   background-color: #243857; //hover颜色
+}
+:deep(.risk-source-action-node .el-tree-node__label) {
+  color: #7fe7ff !important;
+  font-weight: 600;
+}
+:deep(.risk-source-action-node .el-tree-node__content) {
+  cursor: pointer;
 }
 .right-container {
   max-height: 800px;

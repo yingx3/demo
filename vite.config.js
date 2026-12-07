@@ -73,6 +73,11 @@ export default defineConfig({
       //     '^/ws': '', // 重写路径为空（后端需监听根路径）
       //   },
       // },
+      '/risk_source': {
+        target: 'http://localhost:8086',
+        secure: false,
+        changeOrigin: true,
+      },
       '/geoserver': {
         target: 'http://localhost:8090', // GeoServer 服务
         secure: false,
