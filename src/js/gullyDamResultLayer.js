@@ -3,6 +3,7 @@ import { riskSourceImageUrl, riskSourceThumbnailUrl } from '../config/riskSource
 
 export const GULLY_DAM_RESULT_SOURCE = 'GullyDamPredictionResult'
 export const GULLY_DAM_RESULT_LEGEND_ID = 'gully-dam-prediction-result'
+const GULLY_DAM_HIGHLIGHT_SOURCE = 'GullyDamSelectionHighlight'
 
 const HAZ_COLORS = {
   I: '#ff4d4f',
@@ -19,6 +20,7 @@ export function createGullyDamResultLayerManager({
 }) {
   let dataSource = null
   let clickHandler = null
+  let highlightDataSource = null
   let resultFeatures = []
 
   const remove = () => {
@@ -33,7 +35,11 @@ export function createGullyDamResultLayerManager({
       clickHandler.destroy()
       clickHandler = null
     }
+    if (highlightDataSource) {
+      viewer?.dataSources?.remove(highlightDataSource, true)
+    }
     dataSource = null
+    highlightDataSource = null
     resultFeatures = []
     onLegendChange?.(false)
   }
@@ -91,6 +97,41 @@ export function createGullyDamResultLayerManager({
 
   const containsPosition = position => Boolean(featureAtPosition(position))
 
+  const clearSelectionHighlight = () => {
+    if (highlightDataSource) highlightDataSource.entities.removeAll()
+  }
+
+  const featureRings = feature => {
+    const geometry = feature?.geometry
+    if (!geometry) return []
+    if (geometry.type === 'Polygon') return geometry.coordinates || []
+    if (geometry.type === 'MultiPolygon') {
+      return (geometry.coordinates || []).flatMap(polygon => polygon || [])
+    }
+    return []
+  }
+
+  const highlightFeature = feature => {
+    clearSelectionHighlight()
+    if (!highlightDataSource || !feature) return
+    for (const ring of featureRings(feature)) {
+      if (!Array.isArray(ring) || ring.length < 2) continue
+      const positions = ring.flatMap(point => [Number(point[0]), Number(point[1])])
+      highlightedDataSourceAddTag(highlightDataSource, positions)
+    }
+  }
+
+  const highlightedDataSourceAddTag = (source, positions) => {
+    source.entities.add({
+      gullyDamHighlightTag: true,
+      polyline: {
+        positions: Cesium.Cartesian3.fromDegreesArray(positions),
+        width: 5,
+        material: Cesium.Color.fromCssColorString('#ffe066'),
+        clampToGround: true,
+      },
+    })
+  }
   const showResultPopup = source => {
     const viewer = getViewer()
     const props = source?.gullyDamProps || source?.properties || source || {}
@@ -127,11 +168,18 @@ export function createGullyDamResultLayerManager({
       const picked = viewer.scene.pick(movement.position)
       const entity = Cesium.defined(picked) && picked.id ? picked.id : null
       if (entity?.gullyDamTag) {
+        const feature = entity.gullyDamFeature || entity.gullyDamProps
+        highlightFeature(feature)
         showResultPopup(entity)
         return
       }
       const feature = featureAtPosition(movement.position)
-      if (feature) showResultPopup(feature)
+      if (feature) {
+        highlightFeature(feature)
+        showResultPopup(feature)
+        return
+      }
+      clearSelectionHighlight()
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
   }
 
@@ -145,6 +193,9 @@ export function createGullyDamResultLayerManager({
       strict: false,
     })
     resultFeatures = geojson.features
+    const featureByCode = new Map(resultFeatures.map(feature => [feature.properties?.basin_code, feature]))
+    highlightDataSource = new Cesium.CustomDataSource(GULLY_DAM_HIGHLIGHT_SOURCE)
+    viewer.dataSources.add(highlightDataSource)
     dataSource.name = GULLY_DAM_RESULT_SOURCE
     viewer.dataSources.add(dataSource)
     const now = viewer.clock.currentTime
