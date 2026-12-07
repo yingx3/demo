@@ -6121,6 +6121,50 @@ const wmsQueryBbox = position => {
 }
 
 /** 向 GeoServer 取某个 WMS 图层在该点的要素（GeoJSON） */
+const RISK_SOURCE_ICE_LAKE_LAYER = 'SETP_Glacial_Lake_Inventory_2023_v1'
+
+const clickLonLat = position => {
+  const scene = viewer.value?.scene
+  if (!scene) return null
+  const ray = scene.camera.getPickRay(position)
+  const cartesian = ray
+    ? scene.globe.pick(ray, scene) || scene.camera.pickEllipsoid(position, scene.globe.ellipsoid)
+    : scene.camera.pickEllipsoid(position, scene.globe.ellipsoid)
+  if (!cartesian) return null
+  const carto = Cesium.Cartographic.fromCartesian(cartesian)
+  return [Cesium.Math.toDegrees(carto.longitude), Cesium.Math.toDegrees(carto.latitude)]
+}
+
+const queryIceLakeAtPosition = async position => {
+  const lonLat = clickLonLat(position)
+  if (!lonLat) return null
+  const point = `POINT(${lonLat[0]} ${lonLat[1]})`
+  const filters = [
+    `INTERSECTS(the_geom, ${point})`,
+    `DWITHIN(the_geom, ${point}, 50, meters)`,
+  ]
+  for (const filter of filters) {
+    try {
+      const resp = await axios.get(RISK_SOURCE_WFS_URL, {
+        params: {
+          service: 'WFS',
+          version: '1.0.0',
+          request: 'GetFeature',
+          typeName: `ZHLXT_RISK:${RISK_SOURCE_ICE_LAKE_LAYER}`,
+          outputFormat: 'application/json',
+          maxFeatures: 1,
+          CQL_FILTER: filter,
+        },
+        timeout: 15000,
+      })
+      const features = resp?.data?.features
+      if (Array.isArray(features) && features.length) return features[0]
+    } catch (error) {
+      console.warn('[riskSource] 冰湖空间查询失败:', filter, error)
+    }
+  }
+  return null
+}
 const queryWmsFeatureInfo = async (layerName, bbox) => {
   const requestUrl = String(layerName).startsWith('ZHLXT_RISK:') ? RISK_SOURCE_WMS_URL : GEOSERVER_WMS_URL
   const resp = await axios.get(requestUrl, {
@@ -6197,7 +6241,12 @@ const ensureWmsFeatureClickHandler = () => {
     for (const layerName of candidates) {
       let feature = null
       try {
-        feature = await queryWmsFeatureInfo(layerName, bbox)
+        if (layerName.endsWith(`:${RISK_SOURCE_ICE_LAKE_LAYER}`)) {
+          feature = await queryIceLakeAtPosition(movement.position)
+          if (!feature) feature = await queryWmsFeatureInfo(layerName, bbox)
+        } else {
+          feature = await queryWmsFeatureInfo(layerName, bbox)
+        }
       } catch (e) {
         feature = null
       }
