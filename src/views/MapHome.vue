@@ -5314,28 +5314,151 @@ const createWmsProvider = (layerName, transparent) => {
 }
 
 const riskSourceLayers = new Map()
+let riskSourcePointClickHandler = null
 
-const addRiskSourceLayer = id => {
+const riskSourcePointTitle = (props, cfg) =>
+  props.dis_name ||
+  props.name ||
+  props.basin_code ||
+  props.sample_id ||
+  props.dis_id ||
+  props.hls_id ||
+  props.GL_ID ||
+  cfg?.name ||
+  '风险源点'
+
+const buildRiskSourcePointRows = (props, cfg) => {
+  if (cfg?.layerName === 'predicted_damming_points_44') {
+    return [
+      ['统一编号', props.basin_code || props.sample_id || '—'],
+      ['沟谷名称', props.dis_name || '—'],
+      ['受纳主河', props.receiver || '—'],
+      ['危险等级', [props.haz_lvl, props.haz_cn].filter(Boolean).join(' ') || '—'],
+      ['堵江判据 CF', fmtWmsValue(props.CF)],
+      ['临界流量比 K', fmtWmsValue(props.K_ratio)],
+      ['入汇角 θ', props.theta_deg === null || props.theta_deg === undefined || props.theta_deg === ''
+        ? '—'
+        : `${fmtWmsValue(props.theta_deg)}°`],
+      ['可能堵江', props.cf_stat || '—'],
+    ]
+  }
+  return Object.entries(props)
+    .filter(([key, value]) =>
+      !['img_rel', 'IMG_REL', 'image', 'IMAGE'].includes(key) &&
+      value !== null && value !== undefined && value !== '')
+    .map(([key, value]) => [key, fmtWmsValue(value)])
+}
+
+const showRiskSourcePointPopup = entity => {
+  const cfg = entity?.riskSourceConfig
+  const props = entity?.pointProps || {}
+  if (!cfg) return
+  const isPredictedDujiang = cfg.layerName === 'predicted_damming_points_44'
+  const imageRelative = props.img_rel || props.IMG_REL || props.image || props.IMAGE
+  const images = imageRelative
+    ? [{
+        name: riskSourcePointTitle(props, cfg),
+        thumb: riskSourceThumbnailUrl(imageRelative),
+        full: riskSourceImageUrl(imageRelative),
+      }]
+    : []
+  const gradeColors = { I: '#ff4d4f', II: '#ff9f43', III: '#f3d34a', IV: '#27c9a5' }
+  showPointInfoPopup({
+    title: riskSourcePointTitle(props, cfg),
+    badge: isPredictedDujiang ? '预测堵江点' : '风险源点',
+    badgeColor: isPredictedDujiang ? (gradeColors[props.haz_lvl] || '#38e1ff') : '#38e1ff',
+    rows: buildRiskSourcePointRows(props, cfg),
+    images,
+    hint: images.length ? '点击概念图可查看高清原图。' : '',
+  })
+  viewer.value.selectedEntity = undefined
+}
+
+const ensureRiskSourcePointClickHandler = () => {
+  if (riskSourcePointClickHandler || !viewer.value?.scene) return
+  riskSourcePointClickHandler = new Cesium.ScreenSpaceEventHandler(viewer.value.scene.canvas)
+  riskSourcePointClickHandler.setInputAction(movement => {
+    const picked = viewer.value.scene.pick(movement.position)
+    const entity = Cesium.defined(picked) && picked.id ? picked.id : null
+    if (!entity?.riskSourcePointTag) return
+    showRiskSourcePointPopup(entity)
+  }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+}
+
+const addRiskSourcePointLayer = async cfg => {
+  const entities = []
+  try {
+    const resp = await axios.get(RISK_SOURCE_WFS_URL, {
+      params: {
+        service: 'WFS',
+        version: '1.0.0',
+        request: 'GetFeature',
+        typeName: cfg.layer,
+        outputFormat: 'application/json',
+        maxFeatures: 2000,
+      },
+      timeout: 30000,
+    })
+    const features = resp?.data?.features || []
+    for (const feature of features) {
+      const geometry = feature.geometry
+      if (!geometry || geometry.type !== 'Point' || !Array.isArray(geometry.coordinates)) continue
+      const [lon, lat] = geometry.coordinates.map(Number)
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue
+      const props = feature.properties || {}
+      const entity = viewer.value.entities.add({
+        position: Cesium.Cartesian3.fromDegrees(lon, lat),
+        name: riskSourcePointTitle(props, cfg),
+        billboard: {
+          image: '/ng/yellow_pin.png',
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          width: 24,
+          height: 32,
+        },
+      })
+      entity.riskSourcePointTag = true
+      entity.riskSourceLayerId = cfg.id
+      entity.riskSourceLayerName = cfg.layerName
+      entity.riskSourceConfig = cfg
+      entity.pointProps = props
+      entities.push(entity)
+    }
+    if (!entities.length) throw new Error('没有可显示的点位要素')
+    ensureRiskSourcePointClickHandler()
+    riskSourceLayers.set(cfg.id, { kind: 'point', key: cfg.layerName, entities })
+  } catch (error) {
+    entities.forEach(entity => viewer.value?.entities?.remove(entity))
+    throw error
+  }
+}
+
+const addRiskSourceLayer = async id => {
   const cfg = RISK_SOURCE_LAYER_MAP.get(Number(id))
   if (!cfg || riskSourceLayers.has(Number(id)) || !viewer.value?.scene) return false
   try {
-    const provider = new Cesium.WebMapServiceImageryProvider({
-      url: RISK_SOURCE_WMS_URL,
-      layers: cfg.layer,
-      parameters: {
-        format: 'image/png',
-        transparent: true,
-        version: '1.1.0',
-      },
-      tilingScheme: new Cesium.GeographicTilingScheme(),
-      maximumLevel: 18,
-      enablePickFeatures: false,
-    })
-    ensureWmsFeatureClickHandler()
-    const layer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
-    layer.riskSourceTag = cfg.id
-    layer.riskSourceKey = cfg.layerName
-    riskSourceLayers.set(cfg.id, layer)
+    if (cfg.kind === 'point') {
+      await addRiskSourcePointLayer(cfg)
+    } else {
+      const provider = new Cesium.WebMapServiceImageryProvider({
+        url: RISK_SOURCE_WMS_URL,
+        layers: cfg.layer,
+        parameters: {
+          format: 'image/png',
+          transparent: true,
+          version: '1.1.0',
+        },
+        tilingScheme: new Cesium.GeographicTilingScheme(),
+        maximumLevel: 18,
+        enablePickFeatures: false,
+      })
+      ensureWmsFeatureClickHandler()
+      const layer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
+      layer.riskSourceTag = cfg.id
+      layer.riskSourceKey = cfg.layerName
+      riskSourceLayers.set(cfg.id, layer)
+    }
     setRiskSourceLegend(cfg.layerName, true)
     flyToResultRect(STUDY_AREA_RECT, RESULT_CAMERA_LIFT_M, 1.5)
     ElMessage.success(cfg.name + '加载完成')
@@ -5349,11 +5472,15 @@ const addRiskSourceLayer = id => {
 
 const removeRiskSourceLayer = id => {
   const key = Number(id)
-  const layer = riskSourceLayers.get(key)
-  if (!layer) return false
-  viewer.value?.scene?.imageryLayers?.remove(layer)
+  const record = riskSourceLayers.get(key)
+  if (!record) return false
+  if (record.kind === 'point') {
+    record.entities.forEach(entity => viewer.value?.entities?.remove(entity))
+  } else {
+    viewer.value?.scene?.imageryLayers?.remove(record)
+  }
   riskSourceLayers.delete(key)
-  setRiskSourceLegend(layer.riskSourceKey, false)
+  setRiskSourceLegend(record.key || record.riskSourceKey, false)
   return true
 }
 
@@ -6139,6 +6266,7 @@ const ensureWmsFeatureClickHandler = () => {
       pid &&
       (pid.dujiangTag ||
         pid.noDujiangTag ||
+        pid.riskSourcePointTag ||
         pid.isDzdDevice ||
         pid.isWeatherStation ||
         pid.forecastInfo ||
@@ -6225,7 +6353,7 @@ const handleDujiangClick = movement => {
   const picked = viewer.value.scene.pick(movement.position)
   const entity = Cesium.defined(picked) && picked.id ? picked.id : null
   // 冰川 / 水系使用自己的详情卡片，不能被历史点位处理器关闭
-  if (entity?.riverTag || entity?.glacierTag) return
+  if (entity?.riverTag || entity?.glacierTag || entity?.riskSourcePointTag) return
   // 点到地图空白处（或其它非堵江点要素）时，关闭历史堵江点信息弹窗
   if (!entity || (!entity.dujiangTag && !entity.noDujiangTag)) {
     closeDujiangImagePopup()
