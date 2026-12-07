@@ -5362,6 +5362,7 @@ const computeGullyDamResult = (geojson, threshold) => {
   }
   for (const feature of geojson.features) {
     const props = feature.properties || (feature.properties = {})
+    props.cf_threshold = threshold
     const qm = gullyDamNumber(props, ['Qm', '主河流量Qm_m3s', 'qm'])
     const bm = gullyDamNumber(props, ['Bm', '主河宽度Bm_m', 'bm'])
     const qb = gullyDamNumber(props, ['Qb', '泥石流流量Qb_m3s', 'qb'])
