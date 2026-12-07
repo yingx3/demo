@@ -36,9 +36,62 @@ export function createGullyDamResultLayerManager({
     onLegendChange?.(false)
   }
 
-  const showResultPopup = entity => {
+  const pointInRing = (point, ring) => {
+    let inside = false
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = Number(ring[i][0])
+      const yi = Number(ring[i][1])
+      const xj = Number(ring[j][0])
+      const yj = Number(ring[j][1])
+      const intersects = ((yi > point[1]) !== (yj > point[1])) &&
+        (point[0] < ((xj - xi) * (point[1] - yi)) / ((yj - yi) || Number.EPSILON) + xi)
+      if (intersects) inside = !inside
+    }
+    return inside
+  }
+
+  const pointInPolygon = (point, polygon) => {
+    if (!Array.isArray(polygon) || !polygon.length || !pointInRing(point, polygon[0])) return false
+    for (let i = 1; i < polygon.length; i++) {
+      if (pointInRing(point, polygon[i])) return false
+    }
+    return true
+  }
+
+  const featureContains = (feature, point) => {
+    const geometry = feature?.geometry
+    if (!geometry) return false
+    if (geometry.type === 'Polygon') return pointInPolygon(point, geometry.coordinates)
+    if (geometry.type === 'MultiPolygon') {
+      return geometry.coordinates.some(polygon => pointInPolygon(point, polygon))
+    }
+    return false
+  }
+
+  const positionLonLat = position => {
     const viewer = getViewer()
-    const props = entity?.gullyDamProps || {}
+    const scene = viewer?.scene
+    if (!scene) return null
+    const ray = scene.camera.getPickRay(position)
+    const cartesian = ray
+      ? scene.globe.pick(ray, scene) || scene.camera.pickEllipsoid(position, scene.globe.ellipsoid)
+      : scene.camera.pickEllipsoid(position, scene.globe.ellipsoid)
+    if (!cartesian) return null
+    const carto = Cesium.Cartographic.fromCartesian(cartesian)
+    return [Cesium.Math.toDegrees(carto.longitude), Cesium.Math.toDegrees(carto.latitude)]
+  }
+
+  const featureAtPosition = position => {
+    const lonLat = positionLonLat(position)
+    if (!lonLat) return null
+    return resultFeatures.find(feature => featureContains(feature, lonLat)) || null
+  }
+
+  const containsPosition = position => Boolean(featureAtPosition(position))
+
+  const showResultPopup = source => {
+    const viewer = getViewer()
+    const props = source?.gullyDamProps || source?.properties || source || {}
     const imageRelative = props.img_rel || props.IMG_REL || props.image || props.IMAGE
     const images = imageRelative
       ? [{
@@ -71,7 +124,12 @@ export function createGullyDamResultLayerManager({
     clickHandler.setInputAction(movement => {
       const picked = viewer.scene.pick(movement.position)
       const entity = Cesium.defined(picked) && picked.id ? picked.id : null
-      if (entity?.gullyDamTag) showResultPopup(entity)
+      if (entity?.gullyDamTag) {
+        showResultPopup(entity)
+        return
+      }
+      const feature = featureAtPosition(movement.position)
+      if (feature) showResultPopup(feature)
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
   }
 
@@ -84,6 +142,7 @@ export function createGullyDamResultLayerManager({
       clampToGround: true,
       strict: false,
     })
+    resultFeatures = geojson.features
     dataSource.name = GULLY_DAM_RESULT_SOURCE
     viewer.dataSources.add(dataSource)
     const now = viewer.clock.currentTime
@@ -104,5 +163,5 @@ export function createGullyDamResultLayerManager({
     return { dataSource, summary }
   }
 
-  return { load, remove, showResultPopup }
+  return { load, remove, showResultPopup, containsPosition }
 }

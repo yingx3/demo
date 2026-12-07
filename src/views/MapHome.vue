@@ -6226,6 +6226,7 @@ const ensureWmsFeatureClickHandler = () => {
     viewer.value.scene.canvas,
   )
   wmsFeatureClickHandler.setInputAction(async movement => {
+    if (gullyDamResultManager.containsPosition(movement.position)) return
     // ① 关掉 Cesium 自带 InfoBox（点 WMS 影像时会选中图层对象）
     viewer.value.selectedEntity = undefined
     // ② 点位类图层有自己的平台弹窗，这里不抢
@@ -6351,6 +6352,7 @@ const ensureWmsFeatureClickHandler = () => {
 
 // 点位点击：历史堵江点（带现场图片）与历史未堵江点共用同一套弹窗样式
 const handleDujiangClick = movement => {
+  if (gullyDamResultManager.containsPosition(movement.position)) return
   const picked = viewer.value.scene.pick(movement.position)
   const entity = Cesium.defined(picked) && picked.id ? picked.id : null
   // 冰川 / 水系使用自己的详情卡片，不能被历史点位处理器关闭
