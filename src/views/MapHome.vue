@@ -6153,13 +6153,17 @@ const ensureWmsFeatureClickHandler = () => {
       return
     }
     // 以下为「开启弹窗」时的实现：取点击位置附近 8×8 像素的经纬度窗口，
-    // 从上往下逐层查要素（最多 3 层）
+    // 从上往下逐层查要素；预测堵江点优先，最多查询 8 层
     const bbox = wmsQueryBbox(movement.position)
     if (!bbox) {
       closeDujiangImagePopup()
       return
     }
-    const candidates = wmsVisibleLayersTopDown().slice(0, 3)
+    const visibleLayers = wmsVisibleLayersTopDown()
+    const candidates = [
+      ...visibleLayers.filter(name => name.endsWith(':predicted_damming_points_44')),
+      ...visibleLayers.filter(name => !name.endsWith(':predicted_damming_points_44')),
+    ].slice(0, 8)
     for (const layerName of candidates) {
       let feature = null
       try {
@@ -6169,21 +6173,46 @@ const ensureWmsFeatureClickHandler = () => {
       }
       if (!feature) continue
       const props = feature.properties || {}
-      const rows = Object.keys(props).length
-        ? Object.entries(props).map(([k, v]) => [
-            k === 'GRAY_INDEX' ? '像元值' : k,
-            fmtWmsValue(v),
-          ])
-        : [['要素编号', feature.id || '—']]
       const riskConfig = RISK_SOURCE_LAYER_BY_WMS_NAME.get(layerName)
+      const isPredictedDujiang = riskConfig?.layerName === 'predicted_damming_points_44'
       const imageRelative = props.img_rel || props.IMG_REL || props.image || props.IMAGE
-      const images = riskConfig && imageRelative ? [riskSourceImageUrl(imageRelative)] : []
+      const images = riskConfig && imageRelative
+        ? [{
+            name: props.dis_name || props.basin_code || props.sample_id || '预测堵江点',
+            thumb: riskSourceThumbnailUrl(imageRelative),
+            full: riskSourceImageUrl(imageRelative),
+          }]
+        : []
+      const predictedRows = [
+        ['统一编号', props.basin_code || props.sample_id || '—'],
+        ['沟谷名称', props.dis_name || '—'],
+        ['受纳主河', props.receiver || '—'],
+        ['危险等级', [props.haz_lvl, props.haz_cn].filter(Boolean).join(' ') || '—'],
+        ['堵江判据 CF', fmtWmsValue(props.CF)],
+        ['临界流量比 K', fmtWmsValue(props.K_ratio)],
+        ['入汇角 θ', props.theta_deg === null || props.theta_deg === undefined || props.theta_deg === ''
+          ? '—'
+          : `${fmtWmsValue(props.theta_deg)}°`],
+        ['可能堵江', props.cf_stat || '—'],
+      ]
+      const rows = isPredictedDujiang
+        ? predictedRows
+        : Object.keys(props).length
+          ? Object.entries(props).map(([k, v]) => [
+              k === 'GRAY_INDEX' ? '像元值' : k,
+              fmtWmsValue(v),
+            ])
+          : [['要素编号', feature.id || '—']]
+      const gradeColors = { I: '#ff4d4f', II: '#ff9f43', III: '#f3d34a', IV: '#27c9a5' }
       showPointInfoPopup({
-        title: riskConfig?.name || WMS_LAYER_LABELS[layerName] || layerName,
-        badge: riskConfig ? '风险源要素' : '图层要素',
+        title: isPredictedDujiang
+          ? (props.dis_name || props.basin_code || props.sample_id || '预测堵江点')
+          : (riskConfig?.name || WMS_LAYER_LABELS[layerName] || layerName),
+        badge: isPredictedDujiang ? '预测堵江点' : (riskConfig ? '风险源要素' : '图层要素'),
+        badgeColor: isPredictedDujiang ? (gradeColors[props.haz_lvl] || '#38e1ff') : '',
         rows,
         images,
-        hint: images.length ? '点击图片可查看堵江概念示意图原图。' : '',
+        hint: images.length ? '点击概念图可查看高清原图。' : '',
       })
       return
     }
