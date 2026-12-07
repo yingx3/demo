@@ -566,7 +566,7 @@
       <div class="legend-title">{{ lg.title }}<span class="legend-unit" v-if="lg.unit">（{{ lg.unit }}）</span></div>
       <div v-if="lg.items?.length" class="legend-discrete">
         <div v-for="item in lg.items" :key="item.label" class="legend-discrete-row">
-          <span class="legend-discrete-swatch" :style="{ background: item.color }"></span>
+          <span class="legend-discrete-swatch" :class="'legend-discrete-swatch--' + (item.shape || 'square')" :style="{ background: item.color, color: item.color }"></span>
           <span>{{ item.label }}</span>
         </div>
       </div>
@@ -824,6 +824,7 @@ import {
   RISK_SOURCE_LAYER_MAP,
   RISK_SOURCE_LAYER_BY_WMS_NAME,
   RISK_SOURCE_LAYER_IDS,
+  RISK_SOURCE_LEGENDS,
   RISK_SOURCE_PARENT_CHILDREN,
   RISK_SOURCE_RULE_MAP,
   riskSourceImageUrl,
@@ -4613,47 +4614,6 @@ const setLegend = (key, visible) => {
     legendLayers.value = legendLayers.value.filter(l => l.id !== key)
   }
 }
-const RISK_SOURCE_LEGENDS = {
-  damming_assessment_601: {
-    title: '堵江危险等级',
-    items: [
-      { label: 'Ⅰ级 高', color: '#ff4d4f' },
-      { label: 'Ⅱ级 较高', color: '#ff9f43' },
-      { label: 'Ⅲ级 中', color: '#f3d34a' },
-      { label: 'Ⅳ级 低', color: '#27c9a5' },
-      { label: '未参与评价', color: '#7c93a8' },
-    ],
-  },
-  predicted_damming_points_44: {
-    title: '预测堵江点等级',
-    items: [
-      { label: 'Ⅰ级 高', color: '#ff4d4f' },
-      { label: 'Ⅱ级 较高', color: '#ff9f43' },
-      { label: 'Ⅲ级 中', color: '#f3d34a' },
-      { label: 'Ⅳ级 低', color: '#27c9a5' },
-    ],
-  },
-  landslide_susceptibility_5class: {
-    title: '滑坡易发性',
-    items: [
-      { label: '低', color: '#2c7bb6' },
-      { label: '较低', color: '#77bfd8' },
-      { label: '中', color: '#f3d34a' },
-      { label: '较高', color: '#ff9f43' },
-      { label: '高', color: '#ff4d4f' },
-    ],
-  },
-  tectonic_fault_zoning_4lvl: {
-    title: '构造—断裂靶区等级',
-    items: [
-      { label: '1级 低', color: '#2c7bb6' },
-      { label: '2级 中', color: '#f3d34a' },
-      { label: '3级 较高', color: '#ff9f43' },
-      { label: '4级 极高', color: '#ff4d4f' },
-    ],
-  },
-}
-
 const setRiskSourceLegend = (layerName, visible) => {
   const preset = RISK_SOURCE_LEGENDS[layerName]
   if (!preset) return
@@ -9842,11 +9802,14 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 10px;
   min-width: 190px;
+  max-height: 54vh;
+  overflow-y: auto;
   padding: 12px 14px;
-  background: rgba(8, 24, 46, 0.78);
+  background: rgba(8, 24, 46, 0.82);
   border: 1px solid rgba(96, 156, 224, 0.45);
   border-radius: 8px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  scrollbar-width: thin;
 }
 .map-legend .legend-title {
   color: #e8f1fb;
@@ -9890,6 +9853,24 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 2px;
+}
+.map-legend .legend-discrete-swatch--point {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  box-shadow: 0 0 5px currentColor;
+}
+.map-legend .legend-discrete-swatch--line {
+  width: 18px;
+  height: 3px;
+  border: 0;
+  border-radius: 3px;
+}
+.map-legend .legend-discrete-swatch--polygon {
+  width: 15px;
+  height: 11px;
+  border-radius: 3px;
+  opacity: 0.85;
 }
 
 .flex-container {
