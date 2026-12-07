@@ -205,6 +205,15 @@ export const RISK_SOURCE_FIELD_LABELS = {
     name: '水系名称',
     len_km: '长度（km）',
   },
+  SETP_Glacial_Lake_Inventory_2023_v1: {
+    GL_ID: '冰湖编号',
+    Area_sqkm: '冰湖面积（km²）',
+    Perimeter: '冰湖周长（m）',
+    Elev_Mean: '平均高程（m）',
+    Slope_Mean: '平均坡度（°）',
+    Longitude: '中心经度（°）',
+    Latitude: '中心纬度（°）',
+  },
   major_rivers: {
     river_name: '河流名称',
   },

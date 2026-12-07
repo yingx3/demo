@@ -6189,7 +6189,10 @@ const ensureWmsFeatureClickHandler = () => {
     const visibleLayers = wmsVisibleLayersTopDown()
     const candidates = [
       ...visibleLayers.filter(name => name.endsWith(':predicted_damming_points_44')),
-      ...visibleLayers.filter(name => !name.endsWith(':predicted_damming_points_44')),
+      ...visibleLayers.filter(name => name.endsWith(':SETP_Glacial_Lake_Inventory_2023_v1')),
+      ...visibleLayers.filter(name =>
+        !name.endsWith(':predicted_damming_points_44') &&
+        !name.endsWith(':SETP_Glacial_Lake_Inventory_2023_v1')),
     ].slice(0, 8)
     for (const layerName of candidates) {
       let feature = null
@@ -6202,6 +6205,7 @@ const ensureWmsFeatureClickHandler = () => {
       const props = feature.properties || {}
       const riskConfig = RISK_SOURCE_LAYER_BY_WMS_NAME.get(layerName)
       const isPredictedDujiang = riskConfig?.layerName === 'predicted_damming_points_44'
+      const isGlacialLake = riskConfig?.layerName === 'SETP_Glacial_Lake_Inventory_2023_v1'
       const imageRelative = props.img_rel || props.IMG_REL || props.image || props.IMAGE
       const images = riskConfig && imageRelative
         ? [{
@@ -6223,9 +6227,20 @@ const ensureWmsFeatureClickHandler = () => {
         ['可能堵江', props.cf_stat || '—'],
       ]
       const fieldLabels = RISK_SOURCE_FIELD_LABELS[riskConfig?.layerName] || {}
+      const glacialLakeRows = [
+        ['冰湖编号', props.GL_ID || '—'],
+        ['冰湖面积（km²）', fmtWmsValue(props.Area_sqkm)],
+        ['冰湖周长（m）', fmtWmsValue(props.Perimeter)],
+        ['平均高程（m）', fmtWmsValue(props.Elev_Mean)],
+        ['平均坡度（°）', fmtWmsValue(props.Slope_Mean)],
+        ['中心经度（°）', fmtWmsValue(props.Longitude)],
+        ['中心纬度（°）', fmtWmsValue(props.Latitude)],
+      ]
       const rows = isPredictedDujiang
         ? predictedRows
-        : Object.keys(props).length
+        : isGlacialLake
+          ? glacialLakeRows
+          : Object.keys(props).length
           ? Object.entries(props)
               .filter(([key, value]) =>
                 !['img_rel', 'IMG_REL', 'image', 'IMAGE'].includes(key) &&
@@ -6239,12 +6254,18 @@ const ensureWmsFeatureClickHandler = () => {
       showPointInfoPopup({
         title: isPredictedDujiang
           ? (props.dis_name || props.basin_code || props.sample_id || '预测堵江点')
-          : (riskConfig?.name || WMS_LAYER_LABELS[layerName] || layerName),
-        badge: isPredictedDujiang ? '预测堵江点' : (riskConfig ? '风险源要素' : '图层要素'),
-        badgeColor: isPredictedDujiang ? (gradeColors[props.haz_lvl] || '#38e1ff') : '',
+          : isGlacialLake
+            ? `冰湖 ${props.GL_ID || ''}`.trim()
+            : (riskConfig?.name || WMS_LAYER_LABELS[layerName] || layerName),
+        badge: isPredictedDujiang ? '预测堵江点' : isGlacialLake ? '冰湖编目' : (riskConfig ? '风险源要素' : '图层要素'),
+        badgeColor: isPredictedDujiang
+          ? (gradeColors[props.haz_lvl] || '#38e1ff')
+          : isGlacialLake ? '#36d6e7' : '',
         rows,
         images,
-        hint: images.length ? '点击概念图可查看高清原图。' : '',
+        hint: images.length
+          ? '点击概念图可查看高清原图。'
+          : isGlacialLake ? '数据来源：2023年藏东南地区冰湖编目（GCE-Net 解译）' : '',
       })
       return
     }
