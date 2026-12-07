@@ -24,6 +24,7 @@ export function createGullyDamResultLayerManager({
   showPopup,
   formatValue,
   onLegendChange,
+  onResultClick,
 }) {
   let dataSource = null
   let clickHandler = null
@@ -165,12 +166,14 @@ export function createGullyDamResultLayerManager({
       const entity = Cesium.defined(picked) && picked.id ? picked.id : null
       if (entity?.gullyDamTag) {
         const feature = entity.gullyDamFeature || entity.gullyDamProps
+        onResultClick?.()
         highlightFeature(feature)
         showResultPopup(entity)
         return
       }
       const feature = featureAtPosition(movement.position)
       if (feature) {
+        onResultClick?.()
         highlightFeature(feature)
         showResultPopup(feature)
         return
@@ -214,5 +217,5 @@ export function createGullyDamResultLayerManager({
     return { dataSource, summary }
   }
 
-  return { load, remove, showResultPopup, containsPosition }
+  return { load, remove, showResultPopup, containsPosition, isActive: () => Boolean(dataSource) }
 }

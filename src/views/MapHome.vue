@@ -6093,6 +6093,9 @@ const gullyDamResultManager = createGullyDamResultLayerManager({
   getViewer: () => viewer.value,
   showPopup: options => showPointInfoPopup(options),
   formatValue: fmtWmsValue,
+  onResultClick: () => {
+    gullyDamPopupGuardUntil = performance.now() + 2000
+  },
   onLegendChange: visible => {
     legendLayers.value = legendLayers.value.filter(item => item.id !== GULLY_DAM_RESULT_LEGEND_ID)
     if (!visible) return
@@ -6220,12 +6223,14 @@ const queryWmsFeatureInfo = async (layerName, bbox) => {
 const WMS_FEATURE_POPUP_ENABLED = true
 
 let wmsFeatureClickHandler = null
+let gullyDamPopupGuardUntil = 0
 const ensureWmsFeatureClickHandler = () => {
   if (wmsFeatureClickHandler || !viewer.value?.scene) return
   wmsFeatureClickHandler = new Cesium.ScreenSpaceEventHandler(
     viewer.value.scene.canvas,
   )
   wmsFeatureClickHandler.setInputAction(async movement => {
+    if (performance.now() < gullyDamPopupGuardUntil) return
     if (gullyDamResultManager.containsPosition(movement.position)) return
     // ① 关掉 Cesium 自带 InfoBox（点 WMS 影像时会选中图层对象）
     viewer.value.selectedEntity = undefined
@@ -6267,6 +6272,7 @@ const ensureWmsFeatureClickHandler = () => {
         !name.endsWith(':SETP_Glacial_Lake_Inventory_2023_v1')),
     ].slice(0, 8)
     for (const layerName of candidates) {
+      if (gullyDamResultManager.isActive() && layerName.endsWith(':damming_assessment_601')) continue
       let feature = null
       try {
         if (layerName.endsWith(`:${RISK_SOURCE_ICE_LAKE_LAYER}`)) {
@@ -6279,6 +6285,7 @@ const ensureWmsFeatureClickHandler = () => {
         feature = null
       }
       if (!feature) continue
+      if (performance.now() < gullyDamPopupGuardUntil) return
       const props = feature.properties || {}
       const riskConfig = RISK_SOURCE_LAYER_BY_WMS_NAME.get(layerName)
       const isPredictedDujiang = riskConfig?.layerName === 'predicted_damming_points_44'
@@ -6346,12 +6353,14 @@ const ensureWmsFeatureClickHandler = () => {
       })
       return
     }
+    if (performance.now() < gullyDamPopupGuardUntil) return
     closeDujiangImagePopup()
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
 }
 
 // 点位点击：历史堵江点（带现场图片）与历史未堵江点共用同一套弹窗样式
 const handleDujiangClick = movement => {
+  if (performance.now() < gullyDamPopupGuardUntil) return
   if (gullyDamResultManager.containsPosition(movement.position)) return
   const picked = viewer.value.scene.pick(movement.position)
   const entity = Cesium.defined(picked) && picked.id ? picked.id : null
