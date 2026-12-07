@@ -441,10 +441,6 @@
                 </el-input>
               </el-form-item>
 
-              <div class="gully-dam-case-row">
-                <el-button link type="primary" @click="loadGullyDamCase">使用案例数据</el-button>
-                <span>damming_assessment_601.shp</span>
-              </div>
 
               <div class="gbm-param-row">
                 <el-form-item label="CF阈值情景">
@@ -5308,25 +5304,6 @@ const resetGullyDamInputs = () => {
   uploadRefGullyDam.value?.clearFiles?.()
 }
 
-const loadGullyDamCase = async () => {
-  try {
-    const stem = 'damming_assessment_601'
-    const files = await Promise.all(
-      ['.shp', '.dbf', '.shx', '.prj', '.cpg'].map(async ext => {
-        const url = `${ASSET_BASE}case_data/${stem}/${stem}${ext}`
-        const response = await fetch(url)
-        if (!response.ok) throw new Error(`${ext} 案例文件加载失败`)
-        return new File([await response.blob()], `${stem}${ext}`)
-      }),
-    )
-    fileGullyDam.value = files
-    fileNameGullyDam.value = `${stem}（内置案例）`
-    ElMessage.success('案例数据已加载，可点击“计算并加载结果”')
-  } catch (error) {
-    ElMessage.error('案例数据加载失败：' + (error?.message || error))
-  }
-}
-
 const parseGullyDamShapefile = async files => {
   const shpFile = files.find(file => /\.shp$/i.test(file?.name || ''))
   if (!shpFile) throw new Error('请选择 .shp 文件')
@@ -8030,15 +8007,7 @@ const resetSeismicInputs = () => {
   }
 }
 /* 沟谷堵江预测模型 */
-.gully-dam-case-row {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 22px;
-  color: #8fb6d3;
-  font-size: 12px;
-}
+
 .gully-dam-wide-field {
   grid-column: 1 / -1;
 }
