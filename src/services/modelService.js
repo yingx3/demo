@@ -80,6 +80,12 @@ const modelService = {
       { timeout: 300000 },
     )
   },
+  runGullyDamming(formData) {
+    return axios.post('/testapi/admin/user/gully_damming', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+    })
+  },
   postSeismic(savedFile, params) {
     // 机器学习识别在后端跑脚本（大文件可能数分钟），超时与后端 process-timeout(600s) 对齐并留余量
     return axios

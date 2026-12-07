@@ -1,5 +1,4 @@
 import * as Cesium from 'cesium'
-import { riskSourceImageUrl, riskSourceThumbnailUrl } from '../config/riskSourceCatalog'
 
 export const GULLY_DAM_RESULT_SOURCE = 'GullyDamPredictionResult'
 export const GULLY_DAM_RESULT_LEGEND_ID = 'gully-dam-prediction-result'
@@ -10,6 +9,14 @@ const HAZ_COLORS = {
   II: '#ff9f43',
   III: '#f3d34a',
   IV: '#27c9a5',
+}
+const hazardKey = label => {
+  const value = String(label || '')
+  if (value.includes('Ⅰ')) return 'I'
+  if (value.includes('Ⅱ')) return 'II'
+  if (value.includes('Ⅲ')) return 'III'
+  if (value.includes('Ⅳ')) return 'IV'
+  return ''
 }
 
 export function createGullyDamResultLayerManager({
@@ -135,30 +142,19 @@ export function createGullyDamResultLayerManager({
   const showResultPopup = source => {
     const viewer = getViewer()
     const props = source?.gullyDamProps || source?.properties || source || {}
-    const imageRelative = props.img_rel || props.IMG_REL || props.image || props.IMAGE
-    const images = imageRelative
-      ? [{
-          name: props.dis_name || props.basin_code || '堵江预测结果',
-          thumb: riskSourceThumbnailUrl(imageRelative),
-          full: riskSourceImageUrl(imageRelative),
-        }]
-      : []
-    const rows = [
-      ['堵江危险等级', [props.haz_lvl, props.haz_cn].filter(Boolean).join(' ') || '—'],
-      ['计算结论', props.cf_stat || '—'],
-      ['CF阈值', formatValue(props.cf_threshold)],
-    ]
+    const hazLabel = props.haz_label || '—'
     showPopup({
-      title: [props.basin_code, props.dis_name].filter(Boolean).join(' · ') || '堵江预测结果',
+      title: '堵江预测结果',
       badge: '堵江预测',
-      badgeColor: HAZ_COLORS[props.haz_lvl] || '#38e1ff',
-      rows,
-      images,
-      hint: images.length ? '点击概念图可查看高清原图。' : '本结果由沟谷堵江预测模型计算生成。',
+      badgeColor: HAZ_COLORS[hazardKey(hazLabel)] || '#38e1ff',
+      rows: [
+        ['堵江危险等级', hazLabel],
+        ['计算结论', props.cf_stat || '—'],
+        ['CF阈值', formatValue(props.cf_threshold)],
+      ],
     })
     if (viewer) viewer.selectedEntity = undefined
   }
-
   const ensureClickHandler = () => {
     if (clickHandler) return
     const viewer = getViewer()
@@ -193,19 +189,21 @@ export function createGullyDamResultLayerManager({
       strict: false,
     })
     resultFeatures = geojson.features
-    const featureByCode = new Map(resultFeatures.map(feature => [feature.properties?.basin_code, feature]))
     highlightDataSource = new Cesium.CustomDataSource(GULLY_DAM_HIGHLIGHT_SOURCE)
     viewer.dataSources.add(highlightDataSource)
     dataSource.name = GULLY_DAM_RESULT_SOURCE
     viewer.dataSources.add(dataSource)
     const now = viewer.clock.currentTime
-    for (const entity of dataSource.entities.values) {
+    for (let index = 0; index < dataSource.entities.values.length; index++) {
+      const entity = dataSource.entities.values[index]
       const props = entity.properties?.getValue?.(now) || {}
       entity.gullyDamTag = true
       entity.gullyDamProps = props
+      entity.gullyDamFeature = resultFeatures[index]
       if (!entity.polygon) continue
-      const color = Cesium.Color.fromCssColorString(HAZ_COLORS[props.haz_lvl] || '#6f8fa8')
-      entity.polygon.material = color.withAlpha(props.haz_lvl ? 0.55 : 0.16)
+      const level = hazardKey(props.haz_label)
+      const color = Cesium.Color.fromCssColorString(HAZ_COLORS[level] || '#6f8fa8')
+      entity.polygon.material = color.withAlpha(level ? 0.55 : 0.16)
       entity.polygon.outline = true
       entity.polygon.outlineColor = color.withAlpha(0.95)
       entity.polygon.outlineWidth = 1

@@ -2604,7 +2604,6 @@ import { ElMessage } from 'element-plus'
 import { computed, inject, ref } from 'vue'
 import { reactive } from 'vue'
 import axios from 'axios'
-import shp from 'shpjs'
 import modelService from '../services/modelService'
 import {
   AVAINIT_MODE_LABELS,
@@ -5243,46 +5242,6 @@ const resetGbmInputs = () => {
 }
 
 // ========== 沟谷堵江预测模型 ==========
-const GULLY_DAM_MATRIX = {
-  B1: { A1: 'I', A2: 'I', A3: 'II' },
-  B2: { A1: 'I', A2: 'II', A3: 'II' },
-  B3: { A1: 'II', A2: 'II', A3: 'II' },
-  B4: { A1: 'III', A2: 'III', A3: 'IV' },
-  B5: { A1: 'IV', A2: 'IV', A3: 'IV' },
-}
-const GULLY_DAM_HAZ_CN = { I: '高', II: '较高', III: '中', IV: '低' }
-
-const gullyDamNumber = (props, keys, fallback = NaN) => {
-  for (const key of keys) {
-    const value = props?.[key]
-    if (value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value))) {
-      return Number(value)
-    }
-  }
-  return fallback
-}
-
-const gullyDamALevel = props => {
-  let level = props?.grade_A || props?.['准则层A级_发生条件'] || ''
-  if (!level) {
-    if (props?.src_level === '极高') level = 'A1'
-    else if (props?.src_level === '高') level = 'A2'
-    else level = 'A3'
-  }
-  return level === 'A1*' || level === 'A0' ? 'A1' : level
-}
-
-const gullyDamBLevel = (cf, threshold) => {
-  const b1 = Number((threshold + threshold * 0.10).toFixed(4))
-  const b2 = Number((threshold + threshold * 0.05).toFixed(4))
-  const b4 = Number((threshold - threshold * 0.10).toFixed(4))
-  if (cf < b1) return 'B1'
-  if (cf < b2) return 'B2'
-  if (cf < threshold) return 'B3'
-  if (cf < b4) return 'B4'
-  return 'B5'
-}
-
 const currentGullyDamThreshold = () =>
   gullyDamThresholdMode.value === 'custom'
     ? Number(gullyDamCustomThreshold.value)
@@ -5299,19 +5258,6 @@ const handleFileChangeGullyDam = (uploadFile, uploadFiles) => {
   fileNameGullyDam.value = files.length > 1 ? `${names}（共${files.length}个）` : names
 }
 
-const gullyDamMissingFields = geojson => {
-  const firstProps = geojson?.features?.[0]?.properties || {}
-  const fields = new Set(Object.keys(firstProps))
-  const groups = [
-    { label: 'Qm', keys: ['Qm', '主河流量Qm_m3s', 'qm'] },
-    { label: 'Bm', keys: ['Bm', '主河宽度Bm_m', 'bm'] },
-    { label: 'Qb', keys: ['Qb', '泥石流流量Qb_m3s', 'qb'] },
-    { label: 'Bb', keys: ['Bb', '泥石流沟宽Bb_m', 'bb'] },
-    { label: 'theta_deg', keys: ['theta_deg', '入汇角theta_度', 'theta', 'th'] },
-  ]
-  return groups.filter(group => !group.keys.some(key => fields.has(key))).map(group => group.label)
-}
-
 const resetGullyDamInputs = () => {
   fileNameGullyDam.value = ''
   fileGullyDam.value = []
@@ -5320,118 +5266,6 @@ const resetGullyDamInputs = () => {
   gullyDamDefaultGammaB.value = 2.1
   gullyDamDefaultGammaM.value = 1.0
   uploadRefGullyDam.value?.clearFiles?.()
-}
-
-const parseGullyDamShapefile = async files => {
-  const zipFile = files.find(file => /\.zip$/i.test(file?.name || ''))
-  if (zipFile) {
-    const parsed = await shp(await zipFile.arrayBuffer())
-    const geojson = Array.isArray(parsed) ? parsed[0] : parsed
-    if (!geojson?.features?.length) throw new Error('ZIP 中未解析到有效 Shapefile')
-    return geojson
-  }
-  const shpFile = files.find(file => /\.shp$/i.test(file?.name || ''))
-  if (!shpFile) throw new Error('请选择 .shp 文件')
-  const stem = shpFile.name.replace(/\.shp$/i, '').toLowerCase()
-  const companion = ext =>
-    files.find(file => String(file?.name || '').toLowerCase() === `${stem}${ext}`)
-  const dbfFile = companion('.dbf')
-  if (!dbfFile) {
-    throw new Error('缺少 .dbf 属性表，无法读取 Qm/Bm/Qb/Bb 等计算字段。请同时选择 .dbf，或上传完整 ZIP')
-  }
-  const toBytes = async file => new Uint8Array(await file.arrayBuffer())
-  const payload = { shp: await toBytes(shpFile), dbf: await toBytes(dbfFile) }
-  const prj = companion('.prj')
-  const cpg = companion('.cpg')
-  if (prj) payload.prj = await toBytes(prj)
-  if (cpg) payload.cpg = await toBytes(cpg)
-  const parsed = await shp(payload)
-  const geojson = Array.isArray(parsed) ? parsed[0] : parsed
-  if (!geojson?.features?.length) throw new Error('Shapefile 未解析到有效要素')
-  return geojson
-}
-
-const computeGullyDamResult = (geojson, threshold) => {
-  const summary = {
-    total: geojson.features.length,
-    computed: 0,
-    excluded: 0,
-    dam: 0,
-    threshold,
-    levels: { I: 0, II: 0, III: 0, IV: 0 },
-  }
-  for (const feature of geojson.features) {
-    const props = feature.properties || (feature.properties = {})
-    props.cf_threshold = threshold
-    const qm = gullyDamNumber(props, ['Qm', '主河流量Qm_m3s', 'qm'])
-    const bm = gullyDamNumber(props, ['Bm', '主河宽度Bm_m', 'bm'])
-    const qb = gullyDamNumber(props, ['Qb', '泥石流流量Qb_m3s', 'qb'])
-    const bb = gullyDamNumber(props, ['Bb', '泥石流沟宽Bb_m', 'bb'])
-    const theta = gullyDamNumber(props, ['theta_deg', '入汇角theta_度', 'theta', 'th'])
-    const gammaB = gullyDamNumber(
-      props,
-      ['gamma_b', '泥石流密度gamma_b_gcm3', 'gb'],
-      Number(gullyDamDefaultGammaB.value),
-    )
-    const gammaM = gullyDamNumber(
-      props,
-      ['gamma_m', '主河水密度gamma_m_gcm3', 'gm'],
-      Number(gullyDamDefaultGammaM.value),
-    )
-    const valid =
-      qm > 0 && bm > 0 && qb > 0 && bb > 0 &&
-      Number.isFinite(theta) && gammaB > 0 && gammaM > 0 && Number.isFinite(threshold)
-    if (!valid) {
-      summary.excluded += 1
-      for (const key of ['Qm', 'Bm', 'Qb', 'Bb', 'gamma_b', 'gamma_m', 'theta_deg', 'FR', 'CF', 'K_ratio', 'Qb_crit']) {
-        if (!Number.isFinite(Number(props[key]))) props[key] = null
-      }
-      props.grade_B = ''
-      props.haz_lvl = ''
-      props.haz_cn = ''
-      props.is_dam = '未纳入计算'
-      props.cf_stat = props.excl_rsn || '参数不完整（存在非正或缺失值）'
-      continue
-    }
-
-    const qmUnit = qm / bm
-    const qbUnit = qb / bb
-    const fr = qmUnit / qbUnit
-    const angleTerm = -0.883 * Math.pow(1 - Math.cos(theta * Math.PI / 180), 2)
-    const densityTerm = -2.587 * (gammaB / gammaM)
-    const cf = Math.log(fr) + angleTerm + densityTerm
-    const kRatio = Math.exp(threshold - cf)
-    const qbCrit = qmUnit * bb * Math.exp(-threshold + angleTerm + densityTerm)
-    const bLevel = gullyDamBLevel(cf, threshold)
-    const aLevel = gullyDamALevel(props)
-    const haz = GULLY_DAM_MATRIX[bLevel]?.[aLevel] || 'IV'
-    const isDam = cf < threshold
-
-    props.Qm = qm
-    props.Bm = bm
-    props.Qb = qb
-    props.Bb = bb
-    props.gamma_b = gammaB
-    props.gamma_m = gammaM
-    props.theta_deg = theta
-    props.FR = fr
-    props.CF = cf
-    props.K_ratio = kRatio
-    props.Qb_crit = qbCrit
-    props.grade_A = aLevel
-    props.grade_B = bLevel
-    props.haz_lvl = haz
-    props.haz_cn = GULLY_DAM_HAZ_CN[haz] || ''
-    props.is_dam = isDam ? '是' : '否'
-    props.cf_stat = isDam ? '可能堵江' : '未达堵江阈值'
-    props.cf_threshold = threshold
-    props.corr_tag = '沟谷堵江预测模型'
-
-    summary.computed += 1
-    if (isDam) summary.dam += 1
-    summary.levels[haz] += 1
-  }
-  return summary
 }
 
 const submitGullyDam = async () => {
@@ -5452,26 +5286,32 @@ const submitGullyDam = async () => {
     return
   }
   gullyDamSubmitting.value = true
-  ElMessage({ message: '正在解析 SHP 并计算堵江结果...', type: 'info', duration: 0 })
+  ElMessage({ message: '正在上传并计算堵江结果...', type: 'info', duration: 0 })
   try {
-    const geojson = await parseGullyDamShapefile(files)
-    const missingFields = gullyDamMissingFields(geojson)
-    if (missingFields.length) {
-      throw new Error(`SHP 属性字段不完整，缺少 ${missingFields.join('、')}。请确认已同时选择 .dbf`)
-    }
-    const summary = computeGullyDamResult(geojson, threshold)
-    ElMessage.closeAll()
-    if (!summary.computed) {
-      throw new Error('属性字段已读取，但所有记录都存在参数缺失或非正数，无法计算 CF')
-    }
+    const formData = new FormData()
+    files.forEach(file => formData.append('files', file, file.name))
+    formData.append('cfThreshold', String(threshold))
+    formData.append('gammaB', String(gullyDamDefaultGammaB.value))
+    formData.append('gammaM', String(gullyDamDefaultGammaM.value))
+    const response = await modelService.runGullyDamming(formData)
+    const data = response?.data || response || {}
+    if (data.status && data.status !== 'ok') throw new Error(data.message || '后端计算失败')
+    const geojson = typeof data.geojson === 'string' ? JSON.parse(data.geojson) : data.geojson
+    if (!geojson?.features?.length) throw new Error('后端未返回有效 GeoJSON')
     dialogVisibleGullyDam.value = false
-    $emit('openLayers', { gullyDamResult: geojson, gullyDamSummary: summary })
+    $emit('openLayers', {
+      gullyDamResult: geojson,
+      gullyDamSummary: data.summary || {},
+    })
+    const summary = data.summary || {}
+    ElMessage.closeAll()
     ElMessage.success(
-      `计算完成：${summary.computed} 条参与计算，${summary.dam} 条可能堵江，${summary.excluded} 条参数为空`,
+      `计算完成：${summary.computed || 0} 条参与计算，${summary.dam || 0} 条可能堵江，${summary.excluded || 0} 条参数为空`,
     )
   } catch (error) {
     ElMessage.closeAll()
-    ElMessage.error('堵江计算失败：' + (error?.message || error))
+    const detail = error?.response?.data?.message || error?.message || error
+    ElMessage.error('堵江计算失败：' + detail)
     console.error('沟谷堵江预测模型失败:', error)
   } finally {
     gullyDamSubmitting.value = false
