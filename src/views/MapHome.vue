@@ -712,49 +712,6 @@
     </template>
   </el-dialog>
 
-  <!-- 2.4 堰塞溃决致灾：44 处模拟堵江概念示意图 -->
-  <el-dialog
-    v-model="riskSourceGalleryVisible"
-    width="min(1240px, 92vw)"
-    top="5vh"
-    append-to-body
-    class="risk-source-gallery-dialog"
-  >
-    <template #header>
-      <div class="risk-source-dialog-head">
-        <span class="risk-source-dialog-title">44处模拟堵江概念示意图</span>
-        <span class="risk-source-dialog-subtitle">点击缩略图查看高清原图</span>
-      </div>
-    </template>
-    <div v-loading="riskSourceGalleryLoading" class="risk-source-gallery-wrap">
-      <div v-if="riskSourceGalleryError" class="risk-source-error">{{ riskSourceGalleryError }}</div>
-      <div v-else class="risk-source-gallery-grid">
-        <article
-          v-for="(item, index) in riskSourceGalleryItems"
-          :key="item.key"
-          class="risk-source-gallery-card"
-        >
-          <el-image
-            :src="item.thumbnailUrl"
-            :preview-src-list="riskSourceGalleryPreviewUrls"
-            :initial-index="index"
-            fit="cover"
-            lazy
-            preview-teleported
-            class="risk-source-gallery-image"
-          />
-          <div class="risk-source-gallery-body">
-            <div class="risk-source-gallery-title">{{ item.title }}</div>
-            <div class="risk-source-gallery-meta">
-              <span>{{ item.river }}</span>
-              <span class="risk-source-grade">{{ item.grade }}</span>
-            </div>
-            <div class="risk-source-gallery-cf">CF {{ item.cf }}</div>
-          </div>
-        </article>
-      </div>
-    </div>
-  </el-dialog>
 </template>
 <script setup>
 // import wkb from 'wkb'
@@ -5496,15 +5453,6 @@ const riskSourceRuleType = ref('summary')
 const riskSourceRuleColumns = ref([])
 const riskSourceRuleRows = ref([])
 
-// 2.4 堰塞溃决致灾：44 处模拟堵江概念图
-const riskSourceGalleryVisible = ref(false)
-const riskSourceGalleryLoading = ref(false)
-const riskSourceGalleryError = ref('')
-const riskSourceGalleryItems = ref([])
-const riskSourceGalleryPreviewUrls = computed(() =>
-  riskSourceGalleryItems.value.map(item => item.imageUrl),
-)
-
 const parseRiskSourceCsv = text => {
   const source = String(text || '').replace(/^\uFEFF/, '')
   const rows = []
@@ -5569,60 +5517,9 @@ const openRiskSourceRule = async ruleId => {
   }
 }
 
-const openRiskSourceGallery = async layerName => {
-  riskSourceGalleryVisible.value = true
-  if (riskSourceGalleryItems.value.length) return
-  riskSourceGalleryLoading.value = true
-  riskSourceGalleryError.value = ''
-  try {
-    const resp = await axios.get(RISK_SOURCE_WFS_URL, {
-      params: {
-        service: 'WFS',
-        version: '1.0.0',
-        request: 'GetFeature',
-        typeName: `ZHLXT_RISK:${layerName || 'predicted_damming_points_44'}`,
-        outputFormat: 'application/json',
-        maxFeatures: 100,
-      },
-      timeout: 30000,
-    })
-    const features = resp?.data?.features || []
-    const gradeOrder = { I: 1, II: 2, III: 3, IV: 4 }
-    riskSourceGalleryItems.value = features
-      .map(feature => {
-        const props = feature.properties || {}
-        const imgRel = props.img_rel || props.IMG_REL || props.image || props.IMAGE
-        return {
-          key: props.sample_id || props.basin_code || feature.id,
-          title: props.dis_name || props.basin_code || props.sample_id || '模拟堵江点',
-          river: props.receiver || '—',
-          grade: props.haz_cn || props.haz_lvl || '—',
-          gradeCode: props.haz_lvl || '',
-          cf: Number.isFinite(Number(props.CF)) ? Number(props.CF).toFixed(4) : '—',
-          imageUrl: imgRel ? riskSourceImageUrl(imgRel) : '',
-          thumbnailUrl: imgRel ? riskSourceThumbnailUrl(imgRel) : '',
-        }
-      })
-      .filter(item => item.thumbnailUrl)
-      .sort((a, b) =>
-        (gradeOrder[a.gradeCode] || 9) - (gradeOrder[b.gradeCode] || 9) ||
-        String(a.key).localeCompare(String(b.key), 'zh-CN'),
-      )
-    if (!riskSourceGalleryItems.value.length) {
-      riskSourceGalleryError.value = '未读取到概念示意图索引'
-    }
-  } catch (error) {
-    console.error('[riskSource] 概念图集合加载失败:', error)
-    riskSourceGalleryError.value = '概念图集合加载失败：' + (error?.message || error)
-  } finally {
-    riskSourceGalleryLoading.value = false
-  }
-}
-
 const handleRiskSourceAction = action => {
   if (!action) return
   if (action.type === 'rule') openRiskSourceRule(action.ruleId)
-  if (action.type === 'gallery') openRiskSourceGallery(action.layer)
 }
 //添加建筑数据（GeoServer WMS）
 const addLayer_building = () => {
@@ -10426,31 +10323,27 @@ onBeforeUnmount(() => {
 .chart-close-btn:hover {
   color: #38e1ff;
 }
-/* 灾害链风险源判识：规则表与 44 处概念图弹窗 */
-:global(.el-dialog.risk-source-rule-dialog),
-:global(.el-dialog.risk-source-gallery-dialog) {
+/* 灾害链风险源判识：模型规则表弹窗 */
+:global(.el-dialog.risk-source-rule-dialog) {
   background: linear-gradient(180deg, rgba(7, 28, 56, 0.98), rgba(4, 16, 34, 0.98));
   border: 1px solid rgba(56, 225, 255, 0.55);
   border-radius: 10px;
   box-shadow: 0 0 24px rgba(56, 225, 255, 0.25);
 }
 
-:global(.el-dialog.risk-source-rule-dialog .el-dialog__header),
-:global(.el-dialog.risk-source-gallery-dialog .el-dialog__header) {
+:global(.el-dialog.risk-source-rule-dialog .el-dialog__header) {
   margin: 0;
   padding: 12px 16px;
   border-bottom: 1px solid rgba(56, 225, 255, 0.25);
 }
 
-:global(.el-dialog.risk-source-rule-dialog .el-dialog__body),
-:global(.el-dialog.risk-source-gallery-dialog .el-dialog__body) {
+:global(.el-dialog.risk-source-rule-dialog .el-dialog__body) {
   padding: 14px 16px 16px;
   max-height: 76vh;
   overflow: auto;
 }
 
-:global(.el-dialog.risk-source-rule-dialog .el-dialog__headerbtn .el-dialog__close),
-:global(.el-dialog.risk-source-gallery-dialog .el-dialog__headerbtn .el-dialog__close) {
+:global(.el-dialog.risk-source-rule-dialog .el-dialog__headerbtn .el-dialog__close) {
   color: #9fc6e6;
 }
 
@@ -10576,68 +10469,6 @@ onBeforeUnmount(() => {
   --el-table-text-color: #d8edff;
   --el-table-header-text-color: #38e1ff;
   background: transparent;
-}
-
-.risk-source-gallery-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-}
-
-.risk-source-gallery-card {
-  overflow: hidden;
-  border: 1px solid rgba(56, 225, 255, 0.25);
-  border-radius: 8px;
-  background: rgba(8, 33, 61, 0.78);
-  transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
-}
-
-.risk-source-gallery-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(56, 225, 255, 0.7);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), 0 0 14px rgba(56, 225, 255, 0.15);
-}
-
-.risk-source-gallery-image {
-  display: block;
-  width: 100%;
-  height: 138px;
-  cursor: zoom-in;
-}
-
-.risk-source-gallery-body {
-  padding: 9px 10px 10px;
-}
-
-.risk-source-gallery-title {
-  overflow: hidden;
-  color: #e8f7ff;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 20px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.risk-source-gallery-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 4px;
-  color: #8fb6d3;
-  font-size: 12px;
-}
-
-.risk-source-grade {
-  color: #7fe7ff;
-  font-weight: 600;
-}
-
-.risk-source-gallery-cf {
-  margin-top: 4px;
-  color: #7ee0b0;
-  font-family: Consolas, Monaco, monospace;
-  font-size: 12px;
 }
 
 @media (max-width: 1100px) {

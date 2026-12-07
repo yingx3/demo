@@ -159,7 +159,6 @@ export const RISK_SOURCE_RULE_DEFS = [
 ]
 
 export const RISK_SOURCE_RULE_MAP = new Map(RISK_SOURCE_RULE_DEFS.map(item => [item.id, item]))
-export const RISK_SOURCE_GALLERY_NODE_ID = 62041
 
 export const riskSourceImageUrl = relativePath => {
   const clean = String(relativePath || '')
@@ -201,60 +200,50 @@ export const RISK_SOURCE_TREE_NODE = {
   children: [
     {
       id: 61,
-      name: '1. 区域灾害本底数据点位',
+      name: '区域灾害本底数据点位',
       children: [
-        { id: 6101, name: '1.1 孕灾背景', children: treeLayers(61011, 61020) },
+        { id: 6101, name: '孕灾背景', children: treeLayers(61011, 61020) },
         {
           id: 6102,
-          name: '1.2 风险源点',
+          name: '风险源点',
           children: [
             { id: 611, name: '灾害危险区划' },
             { id: 612, name: '历史灾害点' },
             ...treeLayers(61021, 61023),
           ],
         },
-        { id: 6103, name: '1.3 输移沟道与范围', children: treeLayers(61031, 61033) },
-        { id: 6104, name: '1.4 堵江与古灾害链事件', children: [{ id: 613, name: '古灾害链' }] },
+        { id: 6103, name: '输移沟道与范围', children: treeLayers(61031, 61033) },
+        { id: 6104, name: '堵江与古灾害链事件', children: [{ id: 613, name: '古灾害链' }] },
       ],
     },
     {
       id: 62,
-      name: '2. 冰川泥石流灾害链风险源',
+      name: '冰川泥石流灾害链风险源',
       children: [
-        { id: 6201, name: '2.1 发生条件', children: [{ id: 621, name: '历史数据模拟' }] },
-        { id: 6202, name: '2.2 沟道输移与汇入主河', children: treeLayers(62011, 62014) },
+        { id: 6201, name: '发生条件', children: [{ id: 621, name: '历史数据模拟' }] },
+        { id: 6202, name: '沟道输移与汇入主河', children: treeLayers(62011, 62014) },
         {
           id: 6203,
-          name: '2.3 堆积堵塞主河',
+          name: '堆积堵塞主河',
           children: [
             { id: 622, name: '历史未堵江点（对照，默认关闭）' },
             { id: 623, name: '历史堵江点' },
             ...treeLayers(62021, 62022),
           ],
         },
-        {
-          id: 6204,
-          name: '2.4 堰塞溃决致灾',
-          children: [{
-            id: RISK_SOURCE_GALLERY_NODE_ID,
-            name: '44处模拟堵江概念示意图',
-            disabled: true,
-            riskSourceAction: { type: 'gallery', layer: 'predicted_damming_points_44' },
-          }],
-        },
       ],
     },
     {
       id: 63,
-      name: '3. 冰川泥石流风险源判识模型',
+      name: '冰川泥石流风险源判识模型',
       children: ruleTreeNodes,
     },
     {
       id: 64,
-      name: '4. 冰岩崩—滑坡灾害链风险源判识模型',
+      name: '冰岩崩—滑坡灾害链风险源判识模型',
       children: [
-        { id: 6401, name: '4.1 区域孕灾筛查', children: treeLayers(64011, 64013) },
-        { id: 6402, name: '4.2 单体隐伏风险源', children: treeLayers(64021, 64023) },
+        { id: 6401, name: '区域孕灾筛查', children: treeLayers(64011, 64013) },
+        { id: 6402, name: '单体隐伏风险源', children: treeLayers(64021, 64023) },
       ],
     },
   ],
