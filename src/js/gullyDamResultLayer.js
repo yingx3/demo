@@ -19,6 +19,7 @@ export function createGullyDamResultLayerManager({
 }) {
   let dataSource = null
   let clickHandler = null
+  let resultFeatures = []
 
   const remove = () => {
     const viewer = getViewer()
@@ -33,6 +34,7 @@ export function createGullyDamResultLayerManager({
       clickHandler = null
     }
     dataSource = null
+    resultFeatures = []
     onLegendChange?.(false)
   }
 
