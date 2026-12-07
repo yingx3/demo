@@ -234,11 +234,6 @@ export const RISK_SOURCE_TREE_NODE = {
       ],
     },
     {
-      id: 63,
-      name: '冰川泥石流风险源判识模型',
-      children: ruleTreeNodes,
-    },
-    {
       id: 64,
       name: '冰岩崩—滑坡灾害链风险源判识模型',
       children: [
