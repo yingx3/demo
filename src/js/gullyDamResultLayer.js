@@ -119,26 +119,37 @@ export function createGullyDamResultLayerManager({
     return []
   }
 
-  const highlightFeature = feature => {
-    clearSelectionHighlight()
-    if (!highlightDataSource || !feature) return
-    for (const ring of featureRings(feature)) {
-      if (!Array.isArray(ring) || ring.length < 2) continue
-      const positions = ring.flatMap(point => [Number(point[0]), Number(point[1])])
-      highlightedDataSourceAddTag(highlightDataSource, positions)
-    }
-  }
-
-  const highlightedDataSourceAddTag = (source, positions) => {
-    source.entities.add({
+  const addHighlightPositions = positions => {
+    if (!Array.isArray(positions) || positions.length < 2) return
+    highlightDataSource?.entities.add({
       gullyDamHighlightTag: true,
       polyline: {
-        positions: Cesium.Cartesian3.fromDegreesArray(positions),
+        positions,
         width: 5,
         material: Cesium.Color.fromCssColorString('#ffe066'),
         clampToGround: true,
       },
     })
+  }
+
+  const highlightFeature = feature => {
+    clearSelectionHighlight()
+    if (!feature) return
+    for (const ring of featureRings(feature)) {
+      if (!Array.isArray(ring) || ring.length < 2) continue
+      const degrees = ring.flatMap(point => [Number(point[0]), Number(point[1])])
+      addHighlightPositions(Cesium.Cartesian3.fromDegreesArray(degrees))
+    }
+  }
+
+  const highlightEntity = entity => {
+    clearSelectionHighlight()
+    const hierarchy = entity?.polygon?.hierarchy?.getValue?.(getViewer()?.clock?.currentTime)
+    if (!hierarchy) return
+    addHighlightPositions(hierarchy.positions)
+    for (const hole of hierarchy.holes || []) {
+      addHighlightPositions(hole.positions)
+    }
   }
   const showResultPopup = source => {
     const viewer = getViewer()
@@ -165,9 +176,8 @@ export function createGullyDamResultLayerManager({
       const picked = viewer.scene.pick(movement.position)
       const entity = Cesium.defined(picked) && picked.id ? picked.id : null
       if (entity?.gullyDamTag) {
-        const feature = entity.gullyDamFeature || entity.gullyDamProps
         onResultClick?.()
-        highlightFeature(feature)
+        highlightEntity(entity)
         showResultPopup(entity)
         return
       }
@@ -202,7 +212,6 @@ export function createGullyDamResultLayerManager({
       const props = entity.properties?.getValue?.(now) || {}
       entity.gullyDamTag = true
       entity.gullyDamProps = props
-      entity.gullyDamFeature = resultFeatures[index]
       if (!entity.polygon) continue
       const level = hazardKey(props.haz_label)
       const color = Cesium.Color.fromCssColorString(HAZ_COLORS[level] || '#6f8fa8')
