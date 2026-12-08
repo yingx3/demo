@@ -9441,6 +9441,7 @@ const cleanentity = () => {
   removeAllStations()
   removeLayer_DZDdevice()
   // 5. 移除所有模拟相关的 DataSource
+  gullyDamResultManager.remove()
   removeAllSimulationDataSources()
   // 6. 清空所有实体
   viewer.value.entities.removeAll()
