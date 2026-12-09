@@ -33,6 +33,7 @@
     <zh-jc></zh-jc>
     <le-th
       ref="leThRef"
+      :generate-cesium-terrain-fallback="generateCesiumTerrainFallback"
       @openLayers="openLayers"
       @timeSelected="handleTimeSelected"
       @yjLayers="yjLayers"
@@ -734,6 +735,12 @@ import { reactive } from 'vue'
 import { getGeojson } from '../common/api/api.js'
 import { isForecastEntity } from './mapPickGuards.js'
 import { buildAvainitFrames } from '../utils/avainitFrames.js'
+import {
+  computeCesiumFallbackPlan,
+  fillMissingHeights,
+  serializeAsciiGrid,
+} from '../utils/cesiumFallbackTerrain.js'
+import proj4 from 'proj4'
 import Dialog from '../js/dialog.js'
 import { createGullyDamResultLayerManager, GULLY_DAM_RESULT_LEGEND_ID } from '../js/gullyDamResultLayer.js'
 import {
@@ -3900,6 +3907,100 @@ const pointInPolygon = (x, y, ring) => {
   return inside
 }
 
+const cesiumFallbackDemCache = new Map()
+
+/**
+ * Sample a regular UTM DEM from the active Cesium terrain provider.
+ * The browser writes an ASC fallback; the backend merges it with the local
+ * high-resolution DEM and only uses Cesium outside the local DEM coverage.
+ */
+async function generateCesiumTerrainFallback(payload = {}) {
+  const v = viewer.value
+  if (!v?.terrainProvider) throw new Error('Cesium 地形服务尚未初始化')
+  const providerName = v.terrainProvider?.constructor?.name || ''
+  if (providerName === 'EllipsoidTerrainProvider') {
+    throw new Error('当前球体使用椭球地形，请先配置 Cesium 地形服务')
+  }
+
+  const sourceField = payload.sourceField || {}
+  let ascText = sourceField.ascText || ''
+  if (!ascText) {
+    const url = sourceField.ascUrl || sourceField.url
+    if (!url) throw new Error('缺少源区 ASC，无法计算 Cesium 补全范围')
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`源区 ASC 读取失败 (${response.status})`)
+    ascText = await response.text()
+  }
+
+  const sourceCrs = String(payload.sourceCrs || sourceField.crs || 'EPSG:32646').trim()
+  const plan = computeCesiumFallbackPlan(ascText, {
+    flowAzimuth: payload.flowAzimuth,
+    downstreamExtensionM: payload.downstreamExtensionM,
+    maxDomainCells: payload.maxDomainCells,
+    cellSize: payload.cellSize,
+  })
+  const level = Math.max(1, Math.floor(Number(payload.level) || 13))
+  const cacheKey = [
+    sourceField.id || sourceField.jobId || sourceField.url || sourceField.ascUrl || '',
+    sourceCrs,
+    plan.xllcorner,
+    plan.yllcorner,
+    plan.ncols,
+    plan.nrows,
+    plan.cellsize,
+    level,
+  ].join('|')
+  if (cesiumFallbackDemCache.has(cacheKey)) {
+    payload.onProgress?.({ completed: plan.cellCount, total: plan.cellCount, percent: 100, cached: true })
+    const cached = cesiumFallbackDemCache.get(cacheKey)
+    return new File([cached], `cesium_fallback_${Date.now()}.asc`, { type: 'text/plain' })
+  }
+
+  const provider = v.terrainProvider
+  if (provider?.readyPromise) await provider.readyPromise
+  const values = new Float64Array(plan.ncols * plan.nrows)
+  const batchSize = 2500
+  const total = values.length
+  for (let start = 0; start < total; start += batchSize) {
+    const end = Math.min(total, start + batchSize)
+    const cartographics = new Array(end - start)
+    for (let index = start; index < end; index++) {
+      const row = Math.floor(index / plan.ncols)
+      const col = index % plan.ncols
+      const x = plan.xllcorner + (col + 0.5) * plan.cellsize
+      const y = plan.yllcorner + (plan.nrows - row - 0.5) * plan.cellsize
+      let lonLat
+      try {
+        lonLat = proj4(sourceCrs, 'EPSG:4326', [x, y])
+      } catch (error) {
+        throw new Error(`地形坐标转换失败（${sourceCrs}）：${error?.message || error}`)
+      }
+      cartographics[index - start] = Cesium.Cartographic.fromDegrees(lonLat[0], lonLat[1])
+    }
+    const sampled = await Cesium.sampleTerrain(provider, level, cartographics)
+    for (let offset = 0; offset < sampled.length; offset++) {
+      const height = Number(sampled[offset]?.height)
+      values[start + offset] = Number.isFinite(height) ? height : NaN
+    }
+    payload.onProgress?.({
+      completed: end,
+      total,
+      percent: Math.round((end / total) * 100),
+    })
+  }
+
+  const filled = fillMissingHeights(values, plan.nrows, plan.ncols)
+  const text = serializeAsciiGrid({
+    ncols: plan.ncols,
+    nrows: plan.nrows,
+    xllcorner: plan.xllcorner,
+    yllcorner: plan.yllcorner,
+    cellsize: plan.cellsize,
+    values: filled,
+  })
+  cesiumFallbackDemCache.set(cacheKey, text)
+  return new File([text], `cesium_fallback_${Date.now()}.asc`, { type: 'text/plain' })
+}
 const sampleDownslopeInfo = async points => {
   const v = viewer.value
   const ring = Array.isArray(points) ? points : []

@@ -1166,7 +1166,23 @@
                     </el-upload>
                   </template>
                 </el-input>
-                <span class="avainit-region-summary">{{ avainitDemHint }}</span>
+                <div
+                  style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 4px;color:#bfd8f7;font-size:12px"
+                >
+                  <span>外围计算域补全</span>
+                  <el-switch v-model="avainitCesiumFill" inline-prompt active-text="Cesium" inactive-text="关闭" />
+                  <template v-if="avainitCesiumFill">
+                    <span>下游扩展</span>
+                    <el-input v-model="avainitDownstreamExtensionM" style="width:104px" size="small" />
+                    <span>m</span>
+                  </template>
+                </div>
+                <div
+                  v-if="avainitCesiumFill && avainitCesiumProgress"
+                  style="color:#8fc8ff;font-size:12px;margin-bottom:4px"
+                >
+                  Cesium 地形采样 {{ avainitCesiumProgress.cached ? '已命中缓存' : avainitCesiumProgress.percent + '%' }}
+                </div>                <span class="avainit-region-summary">{{ avainitDemHint }}</span>
               </div>
             </div>
 <el-form
@@ -2623,6 +2639,7 @@ const props = defineProps({
   dataLayerChecked: { type: Array, default: () => [] },
   dangerLevelFiles: { type: Array, default: () => [] },
   dangerLevelSelected: { type: String, default: '' },
+  generateCesiumTerrainFallback: { type: Function, default: null },
 })
 // import { exec } from 'child_process'
 const dialogVisible = ref(false)
@@ -3001,6 +3018,10 @@ const lastProInputJobId = ref('')
 const avainitChainRunning = ref(false)
 // 由 MapHome 采样 Cesium 地形得到的真实坡向/坡度
 const avainitTerrainInfo = ref(null)
+const avainitCesiumFill = ref(true)
+const avainitDownstreamExtensionM = ref('12000')
+const avainitMaxDomainCells = ref('150000')
+const avainitCesiumProgress = ref(null)
 const avainitSourceRatio = ref('100')
 const avainitPolygonArea = computed(() => {
   const ring = avainitPolygon.value
@@ -3035,7 +3056,11 @@ const avainitRegionSummary = computed(() => {
   return text
 })
 const avainitDemHint = computed(() => {
-  if (avainitDemFile.value) return '将使用上传的 DEM 完成起动判稳与动力学全过程模拟'
+  if (avainitDemFile.value) {
+    return avainitCesiumFill.value
+      ? '本地高精度 DEM 保留源区地形，Cesium 地形补全外围计算域'
+      : '将使用上传的 DEM 完成起动判稳与动力学全过程模拟'
+  }
   if (lastProInputJobId.value) {
     return '未上传 DEM，将复用动力学模型任务的灾后地形 zL（' + lastProInputJobId.value + '）'
   }
@@ -3310,6 +3335,7 @@ const proSourceCrs = ref('EPSG:32646')
 const proInputSource = ref('files')
 const proAvainitJobId = ref('')
 const proAvainitLabel = ref('')
+const proAvainitSourceItem = ref(null)
 const proAvainitDemFile = ref(null)
 const proAvainitDemName = ref('')
 const proAvainitDemUploadRef = ref(null)
@@ -3352,6 +3378,7 @@ const chooseAvainitSource = item => {
   const id = item ? item.id || item.jobId : ''
   if (!id) return
   proAvainitJobId.value = id
+  proAvainitSourceItem.value = item || null
   const when = item.createdAtText ? item.createdAtText + " · " : ""
   const peak = Number(item.maxValue || 0).toFixed(2)
   proAvainitLabel.value = when + id + " · max " + peak + " m"
@@ -3660,10 +3687,40 @@ async function runAvainitChain(mode, form, emitName) {
       duration: 5000,
     })
 
+    let terrainFallbackFile = null
+    if (avainitCesiumFill.value) {
+      if (typeof props.generateCesiumTerrainFallback !== 'function') {
+        throw new Error('Cesium 地形补全功能未初始化')
+      }
+      const extensionM = Number(avainitDownstreamExtensionM.value)
+      const maxCells = Number(avainitMaxDomainCells.value)
+      avainitCesiumProgress.value = { completed: 0, total: 0, percent: 0 }
+      ElMessage.closeAll()
+      ElMessage({ message: '正在采样 Cesium 外围地形...', type: 'info', duration: 0 })
+      terrainFallbackFile = await props.generateCesiumTerrainFallback({
+        sourceField: sourceResult?.sourceField,
+        sourceCrs: String(sourceResult?.sourceField?.crs || 'EPSG:32646'),
+        flowAzimuth: avainitTerrainInfo.value?.azimuth,
+        downstreamExtensionM: Number.isFinite(extensionM) && extensionM > 0 ? extensionM : 12000,
+        maxDomainCells: Number.isFinite(maxCells) && maxCells >= 10000 ? maxCells : 150000,
+        cellSize: Math.max(30, Number(sourceResult?.sourceField?.cellsize) || 30),
+        level: 13,
+        onProgress: progress => {
+          avainitCesiumProgress.value = progress
+        },
+      })
+    }
+
     const fd = new FormData()
     fd.append('avainitJobId', String(sourceResult?.jobId || ''))
     fd.append('sourceCrs', String(sourceResult?.sourceField?.crs || 'EPSG:32646'))
     fd.append('record', '1')
+    if (avainitCesiumFill.value) {
+      const extensionM = Number(avainitDownstreamExtensionM.value)
+      const maxCells = Number(avainitMaxDomainCells.value)
+      fd.append('downstreamExtensionM', String(Number.isFinite(extensionM) && extensionM > 0 ? extensionM : 12000))
+      fd.append('maxDomainCells', String(Number.isFinite(maxCells) && maxCells >= 10000 ? maxCells : 150000))
+    }
     const terrainInfo = avainitTerrainInfo.value
     if (terrainInfo && Number.isFinite(Number(terrainInfo.azimuth))) {
       fd.append('flowAzimuth', String(Number(terrainInfo.azimuth)))
@@ -3674,11 +3731,17 @@ async function runAvainitChain(mode, form, emitName) {
     } else {
       fd.append('reuseProJobId', String(lastProInputJobId.value || '').trim())
     }
+    if (terrainFallbackFile) {
+      fd.append('terrainFallback', terrainFallbackFile, terrainFallbackFile.name || 'cesium_fallback.asc')
+    }
 
     const prep = await modelService.prepareAvainitPro(fd)
+    ElMessage.closeAll()
     if (prep?.stats?.domainClippedByDem) {
       ElMessage({
-        message: '计算域已按 DEM 有效范围裁剪；如结果再次触边，请增加下游 DEM 覆盖',
+        message: prep?.stats?.fallbackProvided
+          ? 'Cesium 补全后计算域仍受可用范围裁剪，请检查下游扩展距离或网络地形覆盖'
+          : '计算域已按 DEM 有效范围裁剪；如结果再次触边，请开启 Cesium 外围补全或增加下游 DEM 覆盖',
         type: 'warning',
         duration: 7000,
       })
@@ -4634,6 +4697,17 @@ const runProJob = async (config, extra = {}) => {
           type: 'success',
           duration: 2500,
         })
+        if (st?.meta?.boundaryReached) {
+          const sides = Array.isArray(st.meta.boundarySides) ? st.meta.boundarySides.join('、') : ''
+          ElMessage({
+            message:
+              '警告：末帧流体到达计算域边界' + (sides ? '（' + sides + '）' : '') +
+              '，结果可能仍被截断；请增大下游扩展距离后重算',
+            type: 'warning',
+            duration: 10000,
+            showClose: true,
+          })
+        }
         if (regulation) notifyTerrainEdits(st?.meta?.terrainEdits, '拦挡范围', st?.meta)
         $emit('proLayers', {
           result: buildDynamicsRenderResult(st),
@@ -4711,15 +4785,45 @@ const runProFromAvainit = async (extra = {}) => {
   }
   ElMessage({ message: '正在生成动力学模型输入...', type: 'info', duration: 0 })
   try {
+    let terrainFallbackFile = null
+    if (avainitCesiumFill.value) {
+      if (typeof props.generateCesiumTerrainFallback !== 'function') {
+        throw new Error('Cesium 地形补全功能未初始化')
+      }
+      const extensionM = Number(avainitDownstreamExtensionM.value)
+      const maxCells = Number(avainitMaxDomainCells.value)
+      avainitCesiumProgress.value = { completed: 0, total: 0, percent: 0 }
+      terrainFallbackFile = await props.generateCesiumTerrainFallback({
+        sourceField: proAvainitSourceItem.value,
+        sourceCrs: proSourceCrs.value || 'EPSG:32646',
+        downstreamExtensionM: Number.isFinite(extensionM) && extensionM > 0 ? extensionM : 12000,
+        maxDomainCells: Number.isFinite(maxCells) && maxCells >= 10000 ? maxCells : 150000,
+        cellSize: Math.max(30, Number(proAvainitSourceItem.value?.cellsize) || 30),
+        level: 13,
+        onProgress: progress => {
+          avainitCesiumProgress.value = progress
+        },
+      })
+    }
+
     const fd = new FormData()
     fd.append('avainitJobId', proAvainitJobId.value)
     fd.append('sourceCrs', proSourceCrs.value || 'EPSG:32646')
     fd.append('record', '1')
+    if (avainitCesiumFill.value) {
+      const extensionM = Number(avainitDownstreamExtensionM.value)
+      const maxCells = Number(avainitMaxDomainCells.value)
+      fd.append('downstreamExtensionM', String(Number.isFinite(extensionM) && extensionM > 0 ? extensionM : 12000))
+      fd.append('maxDomainCells', String(Number.isFinite(maxCells) && maxCells >= 10000 ? maxCells : 150000))
+    }
     if (proAvainitDemFile.value) {
       const f = proAvainitDemFile.value
       fd.append('dem', f, f.name || 'dem.tif')
     } else {
       fd.append('reuseProJobId', String(lastProInputJobId.value).trim())
+    }
+    if (terrainFallbackFile) {
+      fd.append('terrainFallback', terrainFallbackFile, terrainFallbackFile.name || 'cesium_fallback.asc')
     }
     const prep = await modelService.prepareAvainitPro(fd)
     ElMessage.closeAll()
@@ -5377,9 +5481,14 @@ const resetFloodProInputs = () => {
   proSimName.value = ''
   proInputSource.value = 'files'
   proAvainitJobId.value = ''
+  proAvainitSourceItem.value = null
   proAvainitLabel.value = ''
   proAvainitDemFile.value = null
   proAvainitDemName.value = ''
+  avainitCesiumFill.value = true
+  avainitDownstreamExtensionM.value = '12000'
+  avainitMaxDomainCells.value = '150000'
+  avainitCesiumProgress.value = null
   Object.assign(form2, {
     bed: '0.05',
     nn: '0.0125',
@@ -5430,6 +5539,10 @@ const resetAvainitInputs = () => {
   avainitDrawing.value = false
   avainitDemFile.value = null
   avainitDemName.value = ''
+  avainitCesiumFill.value = true
+  avainitDownstreamExtensionM.value = '12000'
+  avainitMaxDomainCells.value = '150000'
+  avainitCesiumProgress.value = null
   avainitDemUploadRef.value?.clearFiles?.()
   avainitSourceRatio.value = '100'
   Object.assign(form_avainit, {
