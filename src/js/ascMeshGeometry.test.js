@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-import { buildAscMeshGeometry } from './ascMeshGeometry.js'
+import { buildAscMeshGeometry, localNorthSouthCoordinate } from './ascMeshGeometry.js'
 
 const geometry = buildAscMeshGeometry({
   terrain: new Float32Array([0, 0, 0, 0]),
@@ -31,3 +31,6 @@ assert.equal(hasTop, true)
 assert.equal(hasBottom, true)
 assert.equal(hasSideNormal, true)
 console.log('PASS: ASC mesh contains terrain-aligned top faces and vertical sidewalls')
+assert.equal(localNorthSouthCoordinate(0, 10, 2), -10)
+assert.equal(localNorthSouthCoordinate(2, 10, 2), 10)
+console.log('PASS: ASC row 0 maps to local north (-Z)')

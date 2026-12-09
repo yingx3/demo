@@ -1,3 +1,6 @@
+export function localNorthSouthCoordinate(row, cellsize, nrows) {
+  return row * cellsize - (nrows * cellsize) / 2
+}
 function cornerValue(cells, row, col, ncols, nrows) {
   let sum = 0
   let count = 0
@@ -75,7 +78,7 @@ export function buildAscMeshGeometry({
       const index = r * (ncols + 1) + c
       corners[index] = {
         x: c * cellsize - width / 2,
-        z: -(r * cellsize - height / 2),
+        z: localNorthSouthCoordinate(r, cellsize, nrows),
         bottomY: terrainY - terrainMin,
         topY: terrainY - terrainMin + depthValue * verticalScale,
         depthNorm: Math.min(1, Math.max(0, depthValue / safeMax)),
@@ -116,8 +119,8 @@ export function buildAscMeshGeometry({
       addTriangle(topPoint(a), topPoint(c1), topPoint(d), [0, 1, 0])
 
       const neighbors = [
-        { dr: -1, dc: 0, edge: [a, b], hint: [0, 0, 1] },
-        { dr: 1, dc: 0, edge: [d, c1], hint: [0, 0, -1] },
+        { dr: -1, dc: 0, edge: [a, b], hint: [0, 0, -1] },
+        { dr: 1, dc: 0, edge: [d, c1], hint: [0, 0, 1] },
         { dr: 0, dc: -1, edge: [a, d], hint: [-1, 0, 0] },
         { dr: 0, dc: 1, edge: [b, c1], hint: [1, 0, 0] },
       ]
