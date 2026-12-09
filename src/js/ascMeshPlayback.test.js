@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-import { interpolateDepthFrames, resolveAscMeshFrame } from './ascMeshPlayback.js'
+import { interpolateDepthFrames, resolveAscMeshFrame, resolveAscMeshPlayback } from './ascMeshPlayback.js'
 
 assert.deepEqual(resolveAscMeshFrame(0, 4, 400), {
   currentIndex: 0,
@@ -30,3 +30,24 @@ const midpoint = interpolateDepthFrames(
 )
 assert.deepEqual(Array.from(midpoint), [5, 15, 25, 35])
 console.log('PASS: ASC mesh playback precomposes physical depth transitions')
+assert.deepEqual(resolveAscMeshPlayback(0, 4, 100), {
+  currentIndex: 0,
+  finished: false,
+  ambientTime: 0,
+})
+assert.deepEqual(resolveAscMeshPlayback(250, 4, 100), {
+  currentIndex: 2,
+  finished: false,
+  ambientTime: 0,
+})
+assert.deepEqual(resolveAscMeshPlayback(300, 4, 100), {
+  currentIndex: 3,
+  finished: true,
+  ambientTime: 0,
+})
+assert.deepEqual(resolveAscMeshPlayback(450, 4, 100), {
+  currentIndex: 3,
+  finished: true,
+  ambientTime: 150,
+})
+console.log('PASS: ASC mesh playback holds the last frame and starts ambient flow')

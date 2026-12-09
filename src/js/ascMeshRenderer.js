@@ -9,7 +9,7 @@ import { buildAscVolumeModel } from './ascVolumeModel.js'
 import { buildAscMeshGeometry } from './ascMeshGeometry.js'
 import { applySampledTerrainCells, buildWetSampleMask } from './ascTerrainSampling.js'
 import { buildAscMeshTransform } from './ascMeshTransform.js'
-import { interpolateDepthFrames, resolveAscMeshFrame } from './ascMeshPlayback.js'
+import { interpolateDepthFrames, resolveAscMeshPlayback } from './ascMeshPlayback.js'
 
 export class AscMeshRenderer {
   constructor({ viewer, result, options = {} }) {
@@ -205,6 +205,7 @@ export class AscMeshRenderer {
     )
     const modelMatrix = generateModelMatrix(transform.position, transform.rotation, transform.scale)
 
+    const state = { primitive: null, flowActive: 0, time: 0 }
     const primitive = new CustomPrimitive({
       commandType: 'Draw',
       geometry,
@@ -213,6 +214,8 @@ export class AscMeshRenderer {
       pass: Cesium.Pass.OPAQUE,
       uniformMap: {
         uOpacity: () => 1.0,
+        uTime: () => state.time,
+        uFlowActive: () => state.flowActive,
       },
       vertexShaderSource: new Cesium.ShaderSource({
         sources: [meshVertexShader],
@@ -228,16 +231,26 @@ export class AscMeshRenderer {
     })
 
     primitive.show = false
+    state.primitive = primitive
     this.viewer.scene.primitives.add(primitive)
-    return primitive
+    return state
   }
 
   setFrameVisual(index) {
     for (let frameIndex = 0; frameIndex < this.frameStates.length; frameIndex++) {
-      const primitive = this.frameStates[frameIndex]
-      if (primitive) primitive.show = frameIndex === index
+      const state = this.frameStates[frameIndex]
+      if (state) state.primitive.show = frameIndex === index
     }
     this.currentIndex = index
+  }
+
+  setAmbientFlow(index, ambientTimeMs) {
+    for (let frameIndex = 0; frameIndex < this.frameStates.length; frameIndex++) {
+      const state = this.frameStates[frameIndex]
+      if (!state) continue
+      state.flowActive = frameIndex === index ? 1 : 0
+      state.time = frameIndex === index ? Math.max(0, ambientTimeMs) / 1000 : 0
+    }
   }
 
   setFrame(index) {
@@ -245,6 +258,8 @@ export class AscMeshRenderer {
     const count = this.frameStates.length
     const safeIndex = Math.max(0, Math.min(count - 1, Math.floor(Number(index) || 0)))
     this.setFrameVisual(safeIndex)
+    if (safeIndex === count - 1) this.setAmbientFlow(safeIndex, 0)
+    else this.setAmbientFlow(-1, 0)
     this.onDataUpdate?.({ index: safeIndex, frameCount: count })
   }
 
@@ -257,12 +272,14 @@ export class AscMeshRenderer {
     const effectiveFrameDuration = this.frameDurationMs / (this.transitionSteps + 1)
     const tick = now => {
       if (!this.playing || token !== this.playToken) return
-      const frame = resolveAscMeshFrame(
+      const frame = resolveAscMeshPlayback(
         now - this.playStartedAt,
         this.frameStates.length,
         effectiveFrameDuration,
       )
       this.setFrameVisual(frame.currentIndex)
+      if (frame.finished) this.setAmbientFlow(frame.currentIndex, frame.ambientTime)
+      else this.setAmbientFlow(-1, 0)
       this.onDataUpdate?.({ index: frame.currentIndex, frameCount: this.frameStates.length })
       this.rafId = requestAnimationFrame(tick)
     }
@@ -280,10 +297,10 @@ export class AscMeshRenderer {
 
   destroy() {
     this.pause()
-    for (const primitive of this.frameStates) {
-      if (!primitive) continue
+    for (const state of this.frameStates) {
+      if (!state?.primitive) continue
       try {
-        this.viewer.scene.primitives.remove(primitive)
+        this.viewer.scene.primitives.remove(state.primitive)
       } catch (error) {}
     }
     this.frameStates = []
