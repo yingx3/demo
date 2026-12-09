@@ -64,26 +64,24 @@ export const RISK_SOURCE_LAYER_DEFS = [
   makeLayer(61020, '2023年藏东南冰湖编目', 'SETP_Glacial_Lake_Inventory_2023_v1', 'vector', {
     legend: itemLegend('冰湖编目', [{ label: '冰湖多边形', color: '#36d6e7', shape: 'polygon' }]),
   }),
-  makeLayer(61021, '合作组历史滑坡 116 点', 'landslides_116', 'point', {
+  makeLayer(61021, '历史滑坡点', 'landslides_116', 'point', {
     legend: itemLegend('历史滑坡', [{ label: '历史滑坡点', color: '#f15bb5', shape: 'point' }]),
   }),
-  makeLayer(61022, '合作组历史崩塌 149 点', 'rockfalls_149', 'point', {
+  makeLayer(61022, '历史崩塌点', 'rockfalls_149', 'point', {
     legend: itemLegend('历史崩塌', [{ label: '历史崩塌点', color: '#ff9f1c', shape: 'point' }]),
   }),
-  makeLayer(61023, '历史泥石流 170 点（重合参考）', 'debris_flows_170_ref', 'point', {
+  makeLayer(61023, '历史泥石流点', 'debris_flows_170_ref', 'point', {
     defaultVisible: false,
     legend: itemLegend('历史泥石流', [{ label: '历史泥石流点', color: '#9b5de5', shape: 'point' }]),
   }),
-  makeLayer(61031, '三大受纳干流 197 段', 'major_rivers', 'vector', {
+  makeLayer(61031, '三大受纳干流', 'major_rivers', 'vector', {
     legend: itemLegend('受纳干流', [{ label: '三大受纳干流', color: '#25c9d0', shape: 'line' }]),
   }),
-  makeLayer(61032, '合作组区域水系 68 条', 'river_network_68', 'vector', {
+  makeLayer(61032, '区域水系', 'river_network_68', 'vector', {
     legend: itemLegend('区域水系', [{ label: '区域水系', color: '#4cc9f0', shape: 'line' }]),
   }),
-  makeLayer(61033, '合作组研究区边界', 'study_area_boundary', 'vector', {
-    legend: itemLegend('研究区边界', [{ label: '研究区边界', color: '#f9c74f', shape: 'line' }]),
-  }),
-  makeLayer(62011, '601条沟谷细化流域', 'gully_catchments_601', 'vector', {
+
+  makeLayer(62011, '沟谷细化流域', 'gully_catchments_601', 'vector', {
     legend: itemLegend('沟谷易发性', [
       { label: '极高', color: '#ef476f', shape: 'polygon' },
       { label: '高', color: '#f9844a', shape: 'polygon' },
@@ -92,16 +90,16 @@ export const RISK_SOURCE_LAYER_DEFS = [
       { label: '低', color: '#2ec4b6', shape: 'polygon' },
     ]),
   }),
-  makeLayer(62012, '601条主沟道', 'gully_main_channels_601', 'vector', {
+  makeLayer(62012, '主沟道', 'gully_main_channels_601', 'vector', {
     legend: itemLegend('主沟道', [{ label: '601条主沟道', color: '#2ec4b6', shape: 'line' }]),
   }),
-  makeLayer(62013, '601个沟口点', 'gully_outlets_601', 'point', {
+  makeLayer(62013, '沟口点', 'gully_outlets_601', 'point', {
     legend: itemLegend('沟口点', [{ label: '601个沟口点', color: '#f9c74f', shape: 'point' }]),
   }),
-  makeLayer(62014, '515个正式汇入口', 'river_confluences_515', 'point', {
+  makeLayer(62014, '正式汇入口', 'river_confluences_515', 'point', {
     legend: itemLegend('正式汇入口', [{ label: '515个正式汇入口', color: '#7bdff2', shape: 'point' }]),
   }),
-  makeLayer(62021, '601条沟谷堵江评价与分级', 'damming_assessment_601', 'vector', {
+  makeLayer(62021, '沟谷堵江评价与分级', 'damming_assessment_601', 'vector', {
     legend: itemLegend('堵江危险等级', [
       { label: 'Ⅰ级 高', color: '#ff4d4f', shape: 'polygon' },
       { label: 'Ⅱ级 较高', color: '#ff9f43', shape: 'polygon' },
@@ -110,7 +108,7 @@ export const RISK_SOURCE_LAYER_DEFS = [
       { label: '未参与评价', color: '#7c93a8', shape: 'polygon' },
     ]),
   }),
-  makeLayer(62022, '44处预测堵江点', 'predicted_damming_points_44', 'point', {
+  makeLayer(62022, '预测堵江点', 'predicted_damming_points_44', 'point', {
     legend: itemLegend('预测堵江点等级', [
       { label: 'Ⅰ级 高', color: '#ff4d4f', shape: 'point' },
       { label: 'Ⅱ级 较高', color: '#ff9f43', shape: 'point' },
@@ -118,7 +116,7 @@ export const RISK_SOURCE_LAYER_DEFS = [
       { label: 'Ⅳ级 低', color: '#27c9a5', shape: 'point' },
     ]),
   }),
-  makeLayer(64011, '区域滑坡易发性 5 级', 'landslide_susceptibility_5class', 'raster', {
+  makeLayer(64011, '区域滑坡易发性', 'landslide_susceptibility_5class', 'raster', {
     legend: itemLegend('滑坡易发性', [
       { label: '低', color: '#2c7bb6' },
       { label: '较低', color: '#77bfd8' },
@@ -138,13 +136,13 @@ export const RISK_SOURCE_LAYER_DEFS = [
       { label: '4级 极高', color: '#ff4d4f', shape: 'polygon' },
     ]),
   }),
-  makeLayer(64021, '7处隐伏型堵江滑坡/崩塌点', 'hidden_damming_landslides_pts_7', 'point', {
+  makeLayer(64021, '隐伏型堵江滑坡/崩塌点', 'hidden_damming_landslides_pts_7', 'point', {
     legend: itemLegend('隐伏型滑坡/崩塌', [{ label: '隐伏风险源点', color: '#f15bb5', shape: 'point' }]),
   }),
-  makeLayer(64022, '7处隐伏型滑坡轮廓线', 'hidden_damming_landslides_lines_7', 'vector', {
+  makeLayer(64022, '隐伏型滑坡轮廓线', 'hidden_damming_landslides_lines_7', 'vector', {
     legend: itemLegend('隐伏型滑坡轮廓', [{ label: '隐伏型滑坡轮廓线', color: '#ff8a65', shape: 'line' }]),
   }),
-  makeLayer(64023, '2处隐伏型堵江冰川泥石流轮廓线', 'hidden_damming_debris_flows_lines_2', 'vector', {
+  makeLayer(64023, '隐伏型堵江冰川泥石流轮廓线', 'hidden_damming_debris_flows_lines_2', 'vector', {
     legend: itemLegend('隐伏型冰川泥石流轮廓', [{ label: '隐伏型冰川泥石流轮廓线', color: '#36d6e7', shape: 'line' }]),
   }),
 ]
@@ -271,7 +269,7 @@ export const RISK_SOURCE_TREE_NODE = {
             ...treeLayers(61021, 61023),
           ],
         },
-        { id: 6103, name: '输移沟道与范围', children: treeLayers(61031, 61033) },
+        { id: 6103, name: '输移沟道与范围', children: treeLayers(61031, 61032) },
         { id: 6104, name: '堵江与古灾害链事件', children: [{ id: 613, name: '古灾害链' }] },
       ],
     },
