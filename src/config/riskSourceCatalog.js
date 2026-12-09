@@ -49,19 +49,19 @@ export const RISK_SOURCE_LAYER_DEFS = [
   makeLayer(61017, '植被覆盖度 FVC', 'fvc', 'raster', {
     legend: gradientLegend('植被覆盖度', ['#6a4c93', '#4361ee', '#4cc9f0', '#2ec4b6', '#b8f2e6'], ['0', '0.5', '1.0']),
   }),
-  makeLayer(61018, '岩体类型编码', 'rock_type_code', 'raster', {
+  makeLayer(61018, '岩体类型', 'rock_type_code', 'raster', {
     legend: itemLegend('岩体类型', [
-      { label: '类型 1', color: '#4cc9f0' },
-      { label: '类型 2', color: '#4361ee' },
-      { label: '类型 3', color: '#9b5de5' },
-      { label: '类型 4', color: '#f15bb5' },
-      { label: '类型 5', color: '#f9c74f' },
+      { label: '硬岩', color: '#4cc9f0' },
+      { label: '较硬岩', color: '#4361ee' },
+      { label: '较软岩', color: '#9b5de5' },
+      { label: '软岩', color: '#f15bb5' },
+      { label: '极软岩', color: '#f9c74f' },
     ]),
   }),
   makeLayer(61019, '年降水量分级', 'annual_precip_mm', 'raster', {
     legend: gradientLegend('年降水量', ['#5e548e', '#4361ee', '#4cc9f0', '#2ec4b6', '#b8f2e6'], ['300', '1400', '2500+'], 'mm'),
   }),
-  makeLayer(61020, '2023年藏东南冰湖编目', 'SETP_Glacial_Lake_Inventory_2023_v1', 'vector', {
+  makeLayer(61020, '2023年藏东南冰湖', 'SETP_Glacial_Lake_Inventory_2023_v1', 'vector', {
     legend: itemLegend('冰湖编目', [{ label: '冰湖多边形', color: '#36d6e7', shape: 'polygon' }]),
   }),
   makeLayer(61021, '历史滑坡点', 'landslides_116', 'point', {
