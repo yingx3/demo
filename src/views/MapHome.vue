@@ -736,6 +736,13 @@ import { isForecastEntity } from './mapPickGuards.js'
 import { buildAvainitFrames } from '../utils/avainitFrames.js'
 import Dialog from '../js/dialog.js'
 import { createGullyDamResultLayerManager, GULLY_DAM_RESULT_LEGEND_ID } from '../js/gullyDamResultLayer.js'
+import {
+  attachDzdDevicePopup,
+  buildDzdCameraView,
+  disposeDzdDeviceOverlay,
+  removeDzdDevicePopup,
+  resolveDzdWaveFile,
+} from '../js/dzdDeviceLifecycle.js'
 import ZhJc from '../components/ZhJc.vue'
 import LeTh from '../components/LeTh.vue'
 import ZyMl from '../components/ZyMl.vue'
@@ -7518,6 +7525,7 @@ const DZD_SAMPLE_RATE = 250
 
 let dzdPickHandler = null
 let dzdWaveChart = null
+let dzdPanelRequestId = 0
 
 // 渲染波形（X 轴为相对秒数，Y 轴为电压 mV，与 CSV 的 Voltage_mV 对应）
 const renderDzdWaveChart = wave => {
@@ -7580,6 +7588,7 @@ const updateDzdPredictText = result => {
 
 // 打开地震动弹窗：波形 + 模型识别结果
 const openDzdPanel = async entity => {
+  const requestId = ++dzdPanelRequestId
   const device = entity?.dzdDevice || {}
   if (!popupPositioned) {
     popup.style.left = '24px'
@@ -7603,16 +7612,20 @@ const openDzdPanel = async entity => {
 
   try {
     const status = await fetchDzdStatus()
-    const latest = status?.latest
-    if (!latest) {
+    if (requestId !== dzdPanelRequestId) return
+    const waveFile = resolveDzdWaveFile(device, status)
+    if (!waveFile) {
       updateDzdPredictText({ probability: null, error: '无波形文件' })
       return
     }
-    const wave = await fetchDzdWave({ file: latest.name, max: 6000 })
+    const wave = await fetchDzdWave({ file: waveFile, max: 6000 })
+    if (requestId !== dzdPanelRequestId) return
     renderDzdWaveChart(wave)
-    const result = await predictDzd({ file: latest.name })
+    const result = await predictDzd({ file: waveFile })
+    if (requestId !== dzdPanelRequestId) return
     updateDzdPredictText(result)
   } catch (error) {
+    if (requestId !== dzdPanelRequestId) return
     console.error('地震动波形加载失败:', error)
     const msg = error?.response?.data?.error || error.message
     updateDzdPredictText({ probability: null, error: msg })
@@ -7687,20 +7700,22 @@ const addlayer_DZDdevice = async () => {
       })
     })
 
-    const first = devices[0]
-    // [修正] 竖直俯视：保证设备落在屏幕中央（斜视时设备会被投影到视口外）
-    viewer.value.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(
-        Number(first.lng),
-        Number(first.lat),
-        20000,
-      ),
-      orientation: {
-        heading: Cesium.Math.toRadians(0),
-        pitch: Cesium.Math.toRadians(-90),
-        roll: 0,
-      },
-    })
+    const cameraView = buildDzdCameraView(devices)
+    if (cameraView) {
+      // 竖直俯视并覆盖色东普、易贡两个设备片区
+      viewer.value.camera.flyTo({
+        destination: Cesium.Cartesian3.fromDegrees(
+          cameraView.longitude,
+          cameraView.latitude,
+          cameraView.height,
+        ),
+        orientation: {
+          heading: Cesium.Math.toRadians(0),
+          pitch: Cesium.Math.toRadians(-90),
+          roll: 0,
+        },
+      })
+    }
 
     ensureDzdPickHandler()
     ElMessage({
@@ -7719,7 +7734,17 @@ const addlayer_DZDdevice = async () => {
 }
 
 const removeLayer_DZDdevice = () => {
-  removeLayerDZDdevice(viewer.value, layer17_guid)
+  if (viewer.value?.dataSources) {
+    removeLayerDZDdevice(viewer.value, layer17_guid)
+  }
+  dzdPanelRequestId += 1
+  const nextState = disposeDzdDeviceOverlay({
+    popup,
+    chart: dzdWaveChart,
+    pickHandler: dzdPickHandler,
+  })
+  dzdWaveChart = nextState.chart
+  dzdPickHandler = nextState.pickHandler
 }
 
 let popupPositioned = false
@@ -7784,7 +7809,7 @@ popup.style.backgroundColor = 'white'
 popup.style.border = '1px solid #ccc'
 popup.style.padding = '10px'
 popup.style.zIndex = '1000'
-document.body.appendChild(popup)
+attachDzdDevicePopup(popup)
 makeDraggable(popup)
 if (window.ResizeObserver) {
   dzdPopupResizeObserver = new ResizeObserver(() => {
@@ -9888,6 +9913,8 @@ onBeforeUnmount(() => {
   }
   weatherDialogResizeObserver?.disconnect()
   weatherDialogResizeObserver = null
+  removeLayer_DZDdevice()
+  removeDzdDevicePopup(popup)
   dzdPopupResizeObserver?.disconnect()
   dzdPopupResizeObserver = null
   clearTerrainFeatureFootprints()

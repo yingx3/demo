@@ -35,12 +35,21 @@ set TCP_WAVE_OUTPUT_DIR=E:\Projects\ZHLXT\backend\hd-mao_0322\suanfa\dzd\data
 
 ## 3. 设备与坐标
 
-TCPClient 的 CSV 不含设备坐标，地图位置在 `src/node/dzd-devices.json` 维护，
-`deviceId` 默认与 `TCPClient.DEFAULT_DEVICE_ID`（5200369）一致：
+TCPClient 的 CSV 不含设备坐标，地图位置在 `src/node/dzd-devices.json` 维护。
+每个设备可配置独立 `waveFile`，点击设备时优先展示该文件；未配置时回退到全局最新波形：
 
 ```json
-{ "deviceId": 5200369, "name": "地震动监测站", "lng": 102.092337, "lat": 30.054334 }
+{
+  "deviceId": 5200370,
+  "name": "色东普源区监测站",
+  "site": "sedongpu",
+  "lng": 94.8935,
+  "lat": 29.7429,
+  "waveFile": "wave_Z_20261209_080100.csv"
+}
 ```
+
+演示配置包含色东普 3 个站点和易贡 2 个站点，各站点均有独立的 250 Hz、30000 点环境振动波形。
 
 ## 4. 接口
 

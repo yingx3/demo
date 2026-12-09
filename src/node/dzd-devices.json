@@ -1,13 +1,54 @@
 {
-  "_comment": "地震动设备配置：TCPClient.java 采集程序只输出波形 CSV（无坐标），设备在地图上的位置需在此维护；deviceId 默认与 TCPClient.DEFAULT_DEVICE_ID 保持一致",
+  "_comment": "地震动设备配置：TCPClient.java 采集程序只输出波形 CSV（无坐标），设备在地图上的位置和演示波形需在此维护；waveFile 可指定每个设备独立使用的波形文件。",
   "devices": [
     {
       "deviceId": 5200369,
-      "name": "地震动监测站",
+      "name": "地震动监测站-69",
       "lng": 94.9278,
       "lat": 29.7499,
       "height": 0,
-      "directions": ["X", "Y", "Z"]
+      "directions": ["X", "Y", "Z"],
+      "waveFile": "wave_Z.csv"
+    },
+    {
+      "deviceId": 5200370,
+      "name": "地震动监测站-70",
+      "site": "sedongpu",
+      "lng": 94.9478121,
+      "lat": 29.7569823,
+      "height": 0,
+      "directions": ["Z"],
+      "waveFile": "wave_Z_20261209_080100.csv"
+    },
+    {
+      "deviceId": 5200371,
+      "name": "地震动监测站-71",
+      "site": "sedongpu",
+      "lng": 94.9381024,
+      "lat": 29.7281681,
+      "height": 0,
+      "directions": ["Z"],
+      "waveFile": "wave_Z_20261209_080200.csv"
+    },
+    {
+      "deviceId": 5200372,
+      "name": "地震动监测站-72",
+      "site": "yigong",
+      "lng": 94.9700774,
+      "lat": 30.17325,
+      "height": 0,
+      "directions": ["Z"],
+      "waveFile": "wave_Z_20261209_080300.csv"
+    },
+    {
+      "deviceId": 5200373,
+      "name": "地震动监测站-73",
+      "site": "yigong",
+      "lng": 94.926811,
+      "lat": 30.1900368,
+      "height": 0,
+      "directions": ["Z"],
+      "waveFile": "wave_Z_20261209_080400.csv"
     }
   ]
 }
