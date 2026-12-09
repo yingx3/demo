@@ -3210,7 +3210,7 @@ const PRO_FIELD_META = {
 }
 const proFieldMeta = field => PRO_FIELD_META[String(field || 'solid').toLowerCase()] || PRO_FIELD_META.solid
 
-async function tryRenderAscVolume3D(result, options = {}) {
+async function tryRenderAscVolume3D(result, label, options = {}) {
   const meta = result?.meta || {}
   const bbox = Array.isArray(result?.bbox) ? result.bbox.map(Number) : []
   if (
@@ -3297,7 +3297,7 @@ const betaLayers = async (payload, label = '冰川泥石流动力学模型', opt
   const globalMax = Math.max(Number(meta.globalMax) || 0, 1e-6)
 
   if (!providedFrames && options.use3D !== false) {
-    const rendered3D = await tryRenderAscVolume3D(result, options)
+    const rendered3D = await tryRenderAscVolume3D(result, label, options)
     if (rendered3D) return
   }
 
