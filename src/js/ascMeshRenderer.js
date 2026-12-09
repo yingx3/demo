@@ -9,7 +9,7 @@ import { buildAscVolumeModel } from './ascVolumeModel.js'
 import { buildAscMeshGeometry } from './ascMeshGeometry.js'
 import { applySampledTerrainCells, buildWetSampleMask } from './ascTerrainSampling.js'
 import { buildAscMeshTransform } from './ascMeshTransform.js'
-import { interpolateDepthFrames, resolveAscMeshPlayback } from './ascMeshPlayback.js'
+import { buildAscMeshDisplayGrids, resolveAscMeshPlayback } from './ascMeshPlayback.js'
 
 export class AscMeshRenderer {
   constructor({ viewer, result, options = {} }) {
@@ -44,7 +44,7 @@ export class AscMeshRenderer {
     this.terrainGrid = parseASC(terrainText)
     const sourceGrids = frameTexts.map(parseASC)
     await this.alignTerrainToViewer(this.terrainGrid, sourceGrids)
-    const displayGrids = this.buildTransitionGrids(sourceGrids)
+    const displayGrids = buildAscMeshDisplayGrids(sourceGrids, this.transitionSteps)
     for (let index = 0; index < displayGrids.length; index++) {
       const geometry = await this.buildFrameGeometry(displayGrids[index])
       const state = geometry ? this.createPrimitive(geometry) : null
@@ -57,27 +57,6 @@ export class AscMeshRenderer {
     }
     this.setFrameVisual(0)
     return this
-  }
-
-  buildTransitionGrids(grids) {
-    if (!grids.length) return []
-    const output = [grids[0]]
-    for (let index = 0; index < grids.length; index++) {
-      const first = grids[index]
-      const second = grids[(index + 1) % grids.length]
-      if (this.transitionSteps > 0 && grids.length > 1) {
-        for (let step = 1; step <= this.transitionSteps; step++) {
-          const ratio = step / (this.transitionSteps + 1)
-          output.push({
-            ncols: first.ncols,
-            nrows: first.nrows,
-            values: interpolateDepthFrames(first.values, second.values, ratio),
-          })
-        }
-      }
-      if (index < grids.length - 1) output.push(second)
-    }
-    return output
   }
 
   async fetchText(url) {

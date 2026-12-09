@@ -27,6 +27,26 @@ export function interpolateDepthFrames(first, second, ratio) {
   }
   return output
 }
+
+export function buildAscMeshDisplayGrids(grids, transitionSteps = 0) {
+  if (!Array.isArray(grids) || !grids.length) return []
+  const steps = Math.max(0, Math.min(2, Math.floor(Number(transitionSteps) || 0)))
+  const output = [grids[0]]
+  for (let index = 0; index < grids.length - 1; index++) {
+    const first = grids[index]
+    const second = grids[index + 1]
+    for (let step = 1; step <= steps; step++) {
+      const ratio = step / (steps + 1)
+      output.push({
+        ncols: first.ncols,
+        nrows: first.nrows,
+        values: interpolateDepthFrames(first.values, second.values, ratio),
+      })
+    }
+    output.push(second)
+  }
+  return output
+}
 export function resolveAscMeshFrame(elapsedMs, frameCount, frameDurationMs) {
   const count = Math.max(0, Math.floor(Number(frameCount) || 0))
   if (!count) return { currentIndex: -1, nextIndex: -1, blend: 0 }

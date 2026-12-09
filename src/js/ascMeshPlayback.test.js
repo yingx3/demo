@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 
-import { interpolateDepthFrames, resolveAscMeshFrame, resolveAscMeshPlayback } from './ascMeshPlayback.js'
+import {
+  buildAscMeshDisplayGrids,
+  interpolateDepthFrames,
+  resolveAscMeshFrame,
+  resolveAscMeshPlayback,
+} from './ascMeshPlayback.js'
 
 assert.deepEqual(resolveAscMeshFrame(0, 4, 400), {
   currentIndex: 0,
@@ -30,6 +35,17 @@ const midpoint = interpolateDepthFrames(
 )
 assert.deepEqual(Array.from(midpoint), [5, 15, 25, 35])
 console.log('PASS: ASC mesh playback precomposes physical depth transitions')
+const sourceGrids = [
+  { ncols: 2, nrows: 1, values: new Float32Array([0, 1]) },
+  { ncols: 2, nrows: 1, values: new Float32Array([2, 3]) },
+  { ncols: 2, nrows: 1, values: new Float32Array([4, 5]) },
+]
+const displayGrids = buildAscMeshDisplayGrids(sourceGrids, 1)
+assert.equal(displayGrids.length, sourceGrids.length * 2 - 1)
+assert.equal(displayGrids[displayGrids.length - 1], sourceGrids[sourceGrids.length - 1])
+assert.deepEqual(Array.from(displayGrids[1].values), [1, 2])
+assert.deepEqual(Array.from(displayGrids[3].values), [3, 4])
+console.log('PASS: ASC mesh display sequence ends on the original last frame without wrapping')
 assert.deepEqual(resolveAscMeshPlayback(0, 4, 100), {
   currentIndex: 0,
   finished: false,
