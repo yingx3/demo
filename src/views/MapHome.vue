@@ -2759,6 +2759,7 @@ let sdpSim = null
 let sdpLegendEl = null
 
 let betaSim = null
+let ascVolumeRenderer = null
 let betaFrameTimer = null
 // 每次 beta 渲染的序号：转换/采样是异步的，用序号丢弃过期的调用
 let betaRunId = 0
@@ -2900,6 +2901,14 @@ function drawRegulationZones(edits) {
 function cleanupBetaRenderer() {
   clearBetaDrape()
   clearRegulationZones()
+  if (ascVolumeRenderer) {
+    try {
+      ascVolumeRenderer.destroy()
+    } catch (e) {
+      console.warn('[betaLayers] 三维体积渲染器清理失败:', e)
+    }
+    ascVolumeRenderer = null
+  }
   if (betaFrameTimer) {
     clearTimeout(betaFrameTimer)
     betaFrameTimer = null
@@ -3201,6 +3210,71 @@ const PRO_FIELD_META = {
 }
 const proFieldMeta = field => PRO_FIELD_META[String(field || 'solid').toLowerCase()] || PRO_FIELD_META.solid
 
+async function tryRenderAscVolume3D(result, options = {}) {
+  const meta = result?.meta || {}
+  const bbox = Array.isArray(result?.bbox) ? result.bbox.map(Number) : []
+  if (
+    !viewer.value ||
+    !result?.terrainAsc ||
+    !(Number(meta.ncols) > 0) ||
+    !(Number(meta.nrows) > 0) ||
+    !(Number(meta.cellsize) > 0) ||
+    !Number.isFinite(Number(meta.terrainMin)) ||
+    !Number.isFinite(Number(meta.terrainMax)) ||
+    bbox.length !== 4 ||
+    !bbox.every(Number.isFinite)
+  ) {
+    return false
+  }
+
+  const runId = ++betaRunId
+  cleanupBetaRenderer()
+  clearHeatmapPrimitive()
+  stopHeatmapCycle()
+
+  let renderer = null
+  try {
+    const { AscVolumeRenderer } = await import('../js/ascVolumeRenderer.js')
+    renderer = new AscVolumeRenderer({
+      viewer: viewer.value,
+      result,
+      options: {
+        mode: options.volumeMode === 'volume' ? 'volume' : 'surface',
+        opacity: options.opacity,
+        maxSteps: options.maxSteps,
+        maxDimension: options.maxDimension,
+        frameDurationMs: options.frameDurationMs,
+      },
+    })
+    await renderer.load()
+    if (runId !== betaRunId) {
+      renderer.destroy()
+      return true
+    }
+
+    ascVolumeRenderer = renderer
+    renderer.play(options.frameDurationMs || 240)
+    flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]))
+
+    const fmeta = proFieldMeta(meta.field)
+    const flowLegend = {
+      title: fmeta.title,
+      unit: fmeta.unit,
+      stops: [0, 0.25, 0.5, 0.75, 1],
+      colors: fmeta.colors,
+      ticks: ['0', (Number(meta.globalMax) / 2).toFixed(1), Number(meta.globalMax).toFixed(1)],
+    }
+    legendLayers.value = legendLayers.value.filter(l => l.id !== BETA_FLOW_LEGEND_ID)
+    legendLayers.value.push({ id: BETA_FLOW_LEGEND_ID, ...flowLegend, gradient: legendGradient(flowLegend) })
+    ElMessage.closeAll()
+    ElMessage({ message: label + ' 三维渲染完成', type: 'success', duration: 2000 })
+    return true
+  } catch (error) {
+    renderer?.destroy?.()
+    console.warn('[betaLayers] ASC 三维渲染失败，回退贴地渲染:', error)
+    return false
+  }
+}
 const betaLayers = async (payload, label = '冰川泥石流动力学模型', options = {}) => {
   const useDrape = options.drape !== false
   // 内存帧（冰岩崩启动动画）：跳过 ASC 拉取，直接走同一套贴地渲染
@@ -3221,6 +3295,11 @@ const betaLayers = async (payload, label = '冰川泥石流动力学模型', opt
   const centerLon = Number(meta.centerLon)
   const centerLat = Number(meta.centerLat)
   const globalMax = Math.max(Number(meta.globalMax) || 0, 1e-6)
+
+  if (!providedFrames && options.use3D !== false) {
+    const rendered3D = await tryRenderAscVolume3D(result, options)
+    if (rendered3D) return
+  }
 
   // 兼容旧任务：没有 ASC 元数据时仍使用原来的 GeoJSON heatmap 链路
   if (
@@ -3533,10 +3612,22 @@ const betaLayers = async (payload, label = '冰川泥石流动力学模型', opt
 }
 // 冰川泥石流动力学模型 复用 beta 的 ASC 贴地逐帧渲染链路
 const alphaLayers = payload =>
-  betaLayers(payload, payload?.label || '冰川泥石流动力学模型')
+  betaLayers(payload, payload?.label || '冰川泥石流动力学模型', {
+    use3D: payload?.use3D !== false,
+    volumeMode: payload?.volumeMode,
+    opacity: payload?.opacity,
+  })
 // 冰岩崩动力学模型（python_port）复用 beta 的 ASC 帧渲染链路
-const proLayers = payload => betaLayers(payload, '冰岩崩动力学模型')
-const kuijueLayers = payload => betaLayers(payload, '溃决洪水计算模型')
+const proLayers = payload => betaLayers(payload, '冰岩崩动力学模型', {
+  use3D: payload?.use3D !== false,
+  volumeMode: payload?.volumeMode,
+  opacity: payload?.opacity,
+})
+const kuijueLayers = payload => betaLayers(payload, '溃决洪水计算模型', {
+  use3D: payload?.use3D !== false,
+  volumeMode: payload?.volumeMode,
+  opacity: payload?.opacity,
+})
 
 // ===== 断链 / 沿程调控：地图手绘封闭范围 =====
 // LeTh 面板点「在地图上绘制」后进入绘制模式：左键逐点、右键结束、Esc 取消；

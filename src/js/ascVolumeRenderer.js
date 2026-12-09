@@ -1,0 +1,280 @@
+import * as Cesium from 'cesium'
+
+import { CustomPrimitive, RenderUtil, generateModelMatrix } from '../../Simulation-extracted/Util.js'
+import CommandShader from '../../Simulation-extracted/DebrisFlow/shaders/Command.glsl?raw'
+import volumeVertexShader from './shaders/ascVolume.vert.glsl?raw'
+import volumeFragmentShader from './shaders/ascVolume.frag.glsl?raw'
+import { parseASC, resampleASCToSize } from '../utils/ascConverter.js'
+import { buildAscVolumeModel, normalizeRasterValues } from './ascVolumeModel.js'
+
+function assertGridMatches(source, expected, label) {
+  if (
+    source.ncols !== expected.ncols ||
+    source.nrows !== expected.nrows ||
+    Math.abs(Number(source.cellsize) - Number(expected.cellsize)) > 1e-6
+  ) {
+    throw new Error(`${label} grid does not match the ASC result grid`)
+  }
+}
+
+export class AscVolumeRenderer {
+  constructor({ viewer, result, options = {} }) {
+    if (!viewer?.scene?.context) {
+      throw new Error('Cesium viewer context is required for ASC volume rendering')
+    }
+    this.viewer = viewer
+    this.result = result
+    this.options = options
+    this.model = null
+    this.mode = options.mode === 'volume' ? 'volume' : 'surface'
+    this.opacity = Number.isFinite(Number(options.opacity)) ? Number(options.opacity) : 0.86
+    this.density = Number.isFinite(Number(options.density)) ? Number(options.density) : 0.008
+    this.maxSteps = Math.max(16, Math.min(128, Number(options.maxSteps) || 72))
+    this.frameDurationMs = Math.max(60, Number(options.frameDurationMs) || 240)
+    this.frameBlend = 0
+    this.currentIndex = 0
+    this.nextIndex = 0
+    this.currentTexture = null
+    this.nextTexture = null
+    this.terrainTexture = null
+    this.primitive = null
+    this.playing = false
+    this.rafId = 0
+    this.playStartedAt = 0
+    this.frameLoadGeneration = 0
+  }
+
+  async load() {
+    this.model = buildAscVolumeModel(this.result, {
+      maxDimension: this.options.maxDimension || 512,
+    })
+    const urls = [this.model.terrainUrl, this.model.frameUrls[0], this.model.frameUrls[1] || this.model.frameUrls[0]]
+    const [terrainText, firstFrameText, secondFrameText] = await Promise.all(
+      urls.map(url => this.fetchText(url)),
+    )
+    const terrainGrid = parseASC(terrainText)
+    const firstFrameGrid = parseASC(firstFrameText)
+    const secondFrameGrid = parseASC(secondFrameText)
+    assertGridMatches(terrainGrid, firstFrameGrid, 'terrain')
+    assertGridMatches(secondFrameGrid, firstFrameGrid, 'next flow frame')
+
+    this.terrainTexture = this.createFloatTexture(
+      this.normalizeGrid(terrainGrid, this.model.terrainMin, this.model.terrainMax),
+    )
+    this.currentTexture = this.createFloatTexture(this.normalizeGrid(firstFrameGrid, 0, this.model.globalMax))
+    this.nextTexture = this.createFloatTexture(this.normalizeGrid(secondFrameGrid, 0, this.model.globalMax))
+    this.currentIndex = 0
+    this.nextIndex = this.model.frameUrls.length > 1 ? 1 : 0
+    this.buildPrimitive()
+    return this
+  }
+
+  async fetchText(url) {
+    const response = await fetch(url)
+    if (!response.ok) {
+      throw new Error(`ASC volume frame load failed (${response.status}): ${url}`)
+    }
+    return response.text()
+  }
+
+  normalizeGrid(grid, min, max) {
+    const resampled = resampleASCToSize(
+      grid.values,
+      grid.ncols,
+      grid.nrows,
+      this.model.width,
+      this.model.height,
+      false,
+    )
+    return normalizeRasterValues(resampled, min, max)
+  }
+
+  createFloatTexture(data) {
+    return RenderUtil.createTexture({
+      context: this.viewer.scene.context,
+      width: this.model.width,
+      height: this.model.height,
+      pixelFormat: Cesium.PixelFormat.RED,
+      pixelDatatype: Cesium.PixelDatatype.FLOAT,
+      sampler: new Cesium.Sampler({
+        minificationFilter: Cesium.TextureMinificationFilter.LINEAR,
+        magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
+        wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
+        wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
+      }),
+      source: { arrayBufferView: data },
+      flipY: false,
+    })
+  }
+
+  buildPrimitive() {
+    const model = this.model
+    const modelMatrix = generateModelMatrix(
+      [model.centerLon, model.centerLat, model.volumeMin + model.verticalSpan / 2],
+      [90, 0, 0],
+      [model.widthMeters, model.verticalSpan, model.heightMeters],
+    )
+    const boxGeometry = Cesium.BoxGeometry.fromDimensions({
+      vertexFormat: Cesium.VertexFormat.POSITION_AND_ST,
+      dimensions: new Cesium.Cartesian3(1, 1, 1),
+    })
+    const geometry = Cesium.BoxGeometry.createGeometry(boxGeometry)
+    const attributeLocations = Cesium.GeometryPipeline.createAttributeLocations(geometry)
+
+    this.primitive = new CustomPrimitive({
+      commandType: 'Draw',
+      geometry,
+      attributeLocations,
+      modelMatrix,
+      pass: Cesium.Pass.TRANSLUCENT,
+      uniformMap: {
+        terrainTexture: () => this.terrainTexture,
+        depthCurrentTexture: () => this.currentTexture,
+        depthNextTexture: () => this.nextTexture,
+        uGridSize: () => new Cesium.Cartesian2(model.width, model.height),
+        uTerrainMin: () => model.terrainMin,
+        uTerrainMax: () => model.terrainMax,
+        uGlobalMax: () => model.globalMax,
+        uViewMinHeight: () => model.volumeMin,
+        uViewMaxHeight: () => model.volumeMax,
+        uVerticalSpan: () => model.verticalSpan,
+        uWorldWidth: () => model.widthMeters,
+        uWorldHeight: () => model.heightMeters,
+        uFrameBlend: () => this.frameBlend,
+        uOpacity: () => this.opacity,
+        uDensity: () => this.density,
+        uMode: () => (this.mode === 'surface' ? 0 : 1),
+        uMaxSteps: () => this.maxSteps,
+      },
+      vertexShaderSource: new Cesium.ShaderSource({
+        sources: [volumeVertexShader],
+      }),
+      fragmentShaderSource: new Cesium.ShaderSource({
+        sources: [CommandShader, volumeFragmentShader],
+      }),
+      rawRenderState: {
+        depthTest: { enabled: true },
+        depthMask: false,
+        cull: { enabled: false },
+        blending: Cesium.BlendingState.ALPHA_BLEND,
+      },
+    })
+
+    this.viewer.scene.primitives.add(this.primitive)
+  }
+
+  setMode(mode) {
+    this.mode = mode === 'volume' ? 'volume' : 'surface'
+  }
+
+  setOpacity(opacity) {
+    const value = Number(opacity)
+    if (Number.isFinite(value)) this.opacity = Math.min(1, Math.max(0, value))
+  }
+
+  setDensity(density) {
+    const value = Number(density)
+    if (Number.isFinite(value)) this.density = Math.max(0.0001, value)
+  }
+
+  async setFrame(index) {
+    this.pause()
+    const count = this.model.frameUrls.length
+    const safeIndex = Math.max(0, Math.min(count - 1, Math.floor(Number(index) || 0)))
+    const nextIndex = (safeIndex + 1) % count
+    const [currentGrid, nextGrid] = await Promise.all([
+      this.fetchText(this.model.frameUrls[safeIndex]),
+      this.fetchText(this.model.frameUrls[nextIndex]),
+    ])
+    const current = this.createFloatTexture(this.normalizeGrid(parseASC(currentGrid), 0, this.model.globalMax))
+    const next = this.createFloatTexture(this.normalizeGrid(parseASC(nextGrid), 0, this.model.globalMax))
+    this.replaceFrameTextures(current, next, safeIndex, nextIndex)
+    this.frameBlend = 0
+  }
+
+  replaceFrameTextures(current, next, currentIndex, nextIndex) {
+    const oldCurrent = this.currentTexture
+    const oldNext = this.nextTexture
+    this.currentTexture = current
+    this.nextTexture = next
+    this.currentIndex = currentIndex
+    this.nextIndex = nextIndex
+    if (oldCurrent && oldCurrent !== this.currentTexture) oldCurrent.destroy()
+    if (oldNext && oldNext !== this.nextTexture && oldNext !== this.currentTexture) oldNext.destroy()
+  }
+
+  async loadNextTexture(index) {
+    const generation = ++this.frameLoadGeneration
+    const text = await this.fetchText(this.model.frameUrls[index])
+    if (generation !== this.frameLoadGeneration) return
+    const texture = this.createFloatTexture(this.normalizeGrid(parseASC(text), 0, this.model.globalMax))
+    const previous = this.nextTexture
+    this.nextTexture = texture
+    this.nextIndex = index
+    if (previous && previous !== this.currentTexture && previous !== this.nextTexture) {
+      previous.destroy()
+    }
+  }
+
+  advanceTo(index) {
+    if (index === this.currentIndex) return
+    const previousCurrent = this.currentTexture
+    this.currentTexture = this.nextTexture
+    this.currentIndex = index
+    if (previousCurrent && previousCurrent !== this.currentTexture) previousCurrent.destroy()
+    this.nextIndex = index
+    const nextIndex = (index + 1) % this.model.frameUrls.length
+    this.loadNextTexture(nextIndex).catch(error => {
+      console.warn('[AscVolumeRenderer] next frame load failed:', error)
+    })
+  }
+
+  play(frameDurationMs = this.frameDurationMs) {
+    this.pause()
+    this.frameDurationMs = Math.max(60, Number(frameDurationMs) || this.frameDurationMs)
+    this.playing = true
+    this.playStartedAt = performance.now()
+    const tick = now => {
+      if (!this.playing || !this.model) return
+      const count = this.model.frameUrls.length
+      const framePosition = ((now - this.playStartedAt) / this.frameDurationMs) % count
+      const index = Math.floor(framePosition)
+      this.frameBlend = framePosition - index
+      this.advanceTo(index)
+      this.rafId = requestAnimationFrame(tick)
+    }
+    this.rafId = requestAnimationFrame(tick)
+  }
+
+  pause() {
+    this.playing = false
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId)
+      this.rafId = 0
+    }
+  }
+
+  destroy() {
+    this.pause()
+    if (this.primitive && this.viewer?.scene?.primitives) {
+      try {
+        this.viewer.scene.primitives.remove(this.primitive)
+      } catch (error) {
+        console.warn('[AscVolumeRenderer] primitive remove failed:', error)
+      }
+    }
+    this.primitive = null
+    for (const texture of [this.terrainTexture, this.currentTexture, this.nextTexture]) {
+      try {
+        texture?.destroy?.()
+      } catch (error) {
+        console.warn('[AscVolumeRenderer] texture destroy failed:', error)
+      }
+    }
+    this.terrainTexture = null
+    this.currentTexture = null
+    this.nextTexture = null
+  }
+}
+
+export default AscVolumeRenderer
