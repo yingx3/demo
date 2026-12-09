@@ -54,34 +54,65 @@ vec3 surfaceNormal(vec2 uv) {
 }
 
 vec4 renderSurface(vec3 rayOrigin, vec3 rayDirection, float tNear, float tFar) {
-  int steps = max(24, min(uMaxSteps, 128));
-  float stepLength = max((tFar - tNear) / float(steps), 0.000001);
+  int steps = max(48, min(uMaxSteps * 3, 256));
+  float minStep = max((tFar - tNear) / float(steps), 0.000001);
   vec3 lightDir = normalize(vec3(-0.35, 0.82, 0.45));
+  float t = tNear;
+  float previousT = tNear;
 
-  for (int i = 0; i < 128; i++) {
-    if (i >= steps) break;
-    float t = tNear + (float(i) + 0.5) * stepLength;
+  for (int i = 0; i < 256; i++) {
+    if (i >= steps || t > tFar) break;
+
     vec3 p = rayOrigin + rayDirection * t;
-    if (p.y < -0.5 || p.y > 0.5) continue;
-
     vec2 uv = clamp(p.xz + 0.5, vec2(0.0), vec2(1.0));
     float depthNorm = sampleDepth(uv);
-    if (depthNorm < 0.0005) continue;
-
     float terrainY = localTerrainHeight(uv);
     float topY = localTopHeight(uv);
-    if (p.y < terrainY || p.y > topY) continue;
 
-    vec3 normal = surfaceNormal(uv);
-    float diffuse = max(dot(normal, lightDir), 0.0);
-    float rim = pow(1.0 - max(dot(normal, -rayDirection), 0.0), 2.0);
-    vec3 baseColor = getColorByValue(depthNorm);
-    vec3 shaded = baseColor * (0.48 + 0.52 * diffuse) + rim * vec3(0.10, 0.07, 0.03);
-    return vec4(shaded, uOpacity);
+    bool hasFlow = depthNorm >= 0.00005;
+    bool insideFlow = hasFlow && p.y >= terrainY && p.y <= topY;
+
+    if (insideFlow) {
+      float lowT = previousT;
+      float highT = t;
+      for (int refine = 0; refine < 10; refine++) {
+        float midT = 0.5 * (lowT + highT);
+        vec3 midP = rayOrigin + rayDirection * midT;
+        vec2 midUv = clamp(midP.xz + 0.5, vec2(0.0), vec2(1.0));
+        float midDepth = sampleDepth(midUv);
+        float midTerrain = localTerrainHeight(midUv);
+        float midTop = localTopHeight(midUv);
+        bool midInside = midDepth >= 0.00005 && midP.y >= midTerrain && midP.y <= midTop;
+        if (midInside) {
+          highT = midT;
+        } else {
+          lowT = midT;
+        }
+      }
+
+      vec3 hitP = rayOrigin + rayDirection * highT;
+      vec2 hitUv = clamp(hitP.xz + 0.5, vec2(0.0), vec2(1.0));
+      float hitDepthNorm = sampleDepth(hitUv);
+      vec3 normal = surfaceNormal(hitUv);
+      float diffuse = max(dot(normal, lightDir), 0.0);
+      float rim = pow(1.0 - max(dot(normal, -rayDirection), 0.0), 2.0);
+      vec3 baseColor = getColorByValue(hitDepthNorm);
+      vec3 shaded = baseColor * (0.48 + 0.52 * diffuse) + rim * vec3(0.10, 0.07, 0.03);
+      return vec4(shaded, uOpacity);
+    }
+
+    previousT = t;
+    if (hasFlow && p.y > topY && rayDirection.y < -0.001) {
+      float verticalGap = p.y - topY;
+      float advance = verticalGap / max(-rayDirection.y, 0.05) * 0.8;
+      t += max(minStep, min(advance, (tFar - tNear) * 0.20));
+    } else {
+      t += minStep;
+    }
   }
+
   discard;
 }
-
 vec4 renderVolume(vec3 rayOrigin, vec3 rayDirection, float tNear, float tFar) {
   int steps = max(16, min(uMaxSteps, 128));
   float stepLength = max((tFar - tNear) / float(steps), 0.000001);
