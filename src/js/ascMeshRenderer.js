@@ -7,7 +7,7 @@ import meshFragmentShader from './shaders/ascMesh.frag.glsl?raw'
 import { parseASC, resampleASCToSize } from '../utils/ascConverter.js'
 import { buildAscVolumeModel } from './ascVolumeModel.js'
 import { buildAscMeshGeometry } from './ascMeshGeometry.js'
-import { applyBilinearCorrection } from './ascTerrainAlignment.js'
+import { applySampledTerrainCells, buildWetSampleMask } from './ascTerrainSampling.js'
 import { buildAscMeshTransform } from './ascMeshTransform.js'
 import { interpolateDepthFrames, resolveAscMeshFrame } from './ascMeshPlayback.js'
 
@@ -42,9 +42,8 @@ export class AscMeshRenderer {
       ...this.model.frameUrls.map(url => this.fetchText(url)),
     ])
     this.terrainGrid = parseASC(terrainText)
-    await this.alignTerrainToViewer(this.terrainGrid)
-
     const sourceGrids = frameTexts.map(parseASC)
+    await this.alignTerrainToViewer(this.terrainGrid, sourceGrids)
     const displayGrids = this.buildTransitionGrids(sourceGrids)
     for (let index = 0; index < displayGrids.length; index++) {
       const geometry = await this.buildFrameGeometry(displayGrids[index])
@@ -89,55 +88,47 @@ export class AscMeshRenderer {
     return response.text()
   }
 
-  async alignTerrainToViewer(terrainGrid) {
+  async alignTerrainToViewer(terrainGrid, sourceGrids) {
     if (this.options.alignToCesiumTerrain === false || !this.viewer.terrainProvider) return
-    const sampleCols = 17
-    const sampleRows = 17
-    const samples = []
-    const sourceHeights = []
-    const [west, south, east, north] = this.model.bbox
+    const padding = Math.max(0, Number(this.options.terrainSamplePaddingCells ?? 3))
+    const { mask, indices, count } = buildWetSampleMask(
+      sourceGrids.map(grid => grid.values),
+      terrainGrid.ncols,
+      terrainGrid.nrows,
+      this.threshold,
+      padding,
+    )
+    if (!count) return
 
-    for (let r = 0; r < sampleRows; r++) {
-      const row = Math.round((r / (sampleRows - 1)) * (terrainGrid.nrows - 1))
-      const lat = north - (r / (sampleRows - 1)) * (north - south)
-      for (let c = 0; c < sampleCols; c++) {
-        const col = Math.round((c / (sampleCols - 1)) * (terrainGrid.ncols - 1))
-        const lon = west + (c / (sampleCols - 1)) * (east - west)
-        sourceHeights.push(terrainGrid.values[row * terrainGrid.ncols + col])
-        samples.push(Cesium.Cartographic.fromDegrees(lon, lat))
-      }
-    }
+    const [west, south, east, north] = this.model.bbox
+    const cartographics = indices.map(index => {
+      const row = Math.floor(index / terrainGrid.ncols)
+      const col = index % terrainGrid.ncols
+      const lon = west + (col / Math.max(1, terrainGrid.ncols - 1)) * (east - west)
+      const lat = north - (row / Math.max(1, terrainGrid.nrows - 1)) * (north - south)
+      return Cesium.Cartographic.fromDegrees(lon, lat)
+    })
 
     let sampled = []
     try {
-      sampled = await Cesium.sampleTerrainMostDetailed(
-        this.viewer.terrainProvider,
-        samples.map(point => Cesium.Cartographic.clone(point)),
-      )
+      const provider = this.viewer.terrainProvider
+      if (provider.readyPromise) await provider.readyPromise
+      const level = Math.max(1, Number(this.options.terrainSampleLevel) || 13)
+      sampled = await Cesium.sampleTerrain(provider, level, cartographics)
     } catch (error) {
-      console.warn('[AscMeshRenderer] Cesium terrain alignment failed:', error)
+      console.warn('[AscMeshRenderer] Cesium terrain sampling failed:', error)
       return
     }
 
-    const correction = new Float32Array(sampled.length)
-    let valid = 0
-    for (let i = 0; i < sampled.length; i++) {
-      const height = sampled[i]?.height
-      if (Number.isFinite(height)) {
-        correction[i] = height - sourceHeights[i]
-        valid += 1
-      }
+    const heights = sampled.map(point => point?.height)
+    const applied = applySampledTerrainCells(terrainGrid.values, mask, heights)
+    terrainGrid.values = applied.values
+    this.terrainSampleInfo = {
+      count,
+      missing: applied.missing,
+      level: Math.max(1, Number(this.options.terrainSampleLevel) || 13),
     }
-    if (valid < sampled.length * 0.5) return
 
-    terrainGrid.values = applyBilinearCorrection(
-      terrainGrid.values,
-      terrainGrid.ncols,
-      terrainGrid.nrows,
-      correction,
-      sampleCols,
-      sampleRows,
-    )
     let terrainMin = Infinity
     let terrainMax = -Infinity
     for (const value of terrainGrid.values) {
@@ -153,7 +144,6 @@ export class AscMeshRenderer {
       this.model.verticalSpan = this.model.volumeMax - this.model.volumeMin
     }
   }
-
   prepareGrid(grid) {
     return resampleASCToSize(
       grid.values,
