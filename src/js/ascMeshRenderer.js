@@ -9,6 +9,7 @@ import { buildAscVolumeModel } from './ascVolumeModel.js'
 import { buildAscMeshGeometry } from './ascMeshGeometry.js'
 import { applyBilinearCorrection } from './ascTerrainAlignment.js'
 import { buildAscMeshTransform } from './ascMeshTransform.js'
+import { resolveAscMeshFrame } from './ascMeshPlayback.js'
 
 export class AscMeshRenderer {
   constructor({ viewer, result, options = {} }) {
@@ -24,23 +25,35 @@ export class AscMeshRenderer {
     this.verticalExaggeration = Math.max(0.1, Number(options.verticalExaggeration) || 1)
     this.threshold = Math.max(0.001, Number(options.threshold) || 0.02)
     this.frameDurationMs = Math.max(80, Number(options.frameDurationMs) || 420)
+    this.onDataUpdate = options.onDataUpdate
+    this.terrainGrid = null
+    this.frameStates = []
     this.currentIndex = -1
-    this.primitive = null
     this.playing = false
     this.playToken = 0
-    this.frameLoadToken = 0
+    this.rafId = 0
+    this.playStartedAt = 0
   }
 
   async load() {
-    const [terrainText, firstFrameText] = await Promise.all([
+    const [terrainText, ...frameTexts] = await Promise.all([
       this.fetchText(this.model.terrainUrl),
-      this.fetchText(this.model.frameUrls[0]),
+      ...this.model.frameUrls.map(url => this.fetchText(url)),
     ])
     this.terrainGrid = parseASC(terrainText)
     await this.alignTerrainToViewer(this.terrainGrid)
-    const firstGeometry = await this.buildFrameGeometry(firstFrameText)
-    this.createPrimitive(firstGeometry)
-    this.currentIndex = 0
+
+    for (let index = 0; index < frameTexts.length; index++) {
+      const geometry = await this.buildFrameGeometry(frameTexts[index])
+      const state = geometry ? this.createPrimitive(geometry) : null
+      this.frameStates.push(state)
+      this.options.onLoadProgress?.(index + 1, frameTexts.length)
+    }
+
+    if (!this.frameStates.some(Boolean)) {
+      throw new Error('ASC mesh contains no renderable frames')
+    }
+    this.setFrameVisual(0, 0, 0)
     return this
   }
 
@@ -59,6 +72,7 @@ export class AscMeshRenderer {
     const samples = []
     const sourceHeights = []
     const [west, south, east, north] = this.model.bbox
+
     for (let r = 0; r < sampleRows; r++) {
       const row = Math.round((r / (sampleRows - 1)) * (terrainGrid.nrows - 1))
       const lat = north - (r / (sampleRows - 1)) * (north - south)
@@ -69,6 +83,7 @@ export class AscMeshRenderer {
         samples.push(Cesium.Cartographic.fromDegrees(lon, lat))
       }
     }
+
     let sampled = []
     try {
       sampled = await Cesium.sampleTerrainMostDetailed(
@@ -79,6 +94,7 @@ export class AscMeshRenderer {
       console.warn('[AscMeshRenderer] Cesium terrain alignment failed:', error)
       return
     }
+
     const correction = new Float32Array(sampled.length)
     let valid = 0
     for (let i = 0; i < sampled.length; i++) {
@@ -89,6 +105,7 @@ export class AscMeshRenderer {
       }
     }
     if (valid < sampled.length * 0.5) return
+
     terrainGrid.values = applyBilinearCorrection(
       terrainGrid.values,
       terrainGrid.ncols,
@@ -112,8 +129,9 @@ export class AscMeshRenderer {
       this.model.verticalSpan = this.model.volumeMax - this.model.volumeMin
     }
   }
-  prepareGrid(grid, min, max) {
-    const resampled = resampleASCToSize(
+
+  prepareGrid(grid) {
+    return resampleASCToSize(
       grid.values,
       grid.ncols,
       grid.nrows,
@@ -121,15 +139,11 @@ export class AscMeshRenderer {
       this.model.height,
       false,
     )
-    return resampled
   }
 
   async buildFrameGeometry(frameText) {
     const depthGrid = parseASC(frameText)
-    if (
-      depthGrid.ncols !== this.terrainGrid.ncols ||
-      depthGrid.nrows !== this.terrainGrid.nrows
-    ) {
+    if (depthGrid.ncols !== this.terrainGrid.ncols || depthGrid.nrows !== this.terrainGrid.nrows) {
       throw new Error('terrain and flow mesh grids do not match')
     }
     const terrainValues = this.prepareGrid(this.terrainGrid)
@@ -147,7 +161,7 @@ export class AscMeshRenderer {
     })
     if (!mesh.positions.length) return null
 
-    const geometry = new Cesium.Geometry({
+    return new Cesium.Geometry({
       attributes: {
         position: new Cesium.GeometryAttribute({
           componentDatatype: Cesium.ComponentDatatype.FLOAT,
@@ -168,8 +182,6 @@ export class AscMeshRenderer {
       primitiveType: Cesium.PrimitiveType.TRIANGLES,
       boundingSphere: Cesium.BoundingSphere.fromVertices(mesh.positions),
     })
-    geometry._meshStats = mesh
-    return geometry
   }
 
   createPrimitive(geometry) {
@@ -178,22 +190,17 @@ export class AscMeshRenderer {
       this.model.centerLat,
       this.model.terrainMin,
     )
-    const modelMatrix = generateModelMatrix(
-      transform.position,
-      transform.rotation,
-      transform.scale,
-    )
-    const attributeLocations = geometry
-      ? Cesium.GeometryPipeline.createAttributeLocations(geometry)
-      : {}
-    this.primitive = new CustomPrimitive({
+    const modelMatrix = generateModelMatrix(transform.position, transform.rotation, transform.scale)
+    const state = { opacity: 0, primitive: null }
+
+    const primitive = new CustomPrimitive({
       commandType: 'Draw',
       geometry,
-      attributeLocations,
+      attributeLocations: Cesium.GeometryPipeline.createAttributeLocations(geometry),
       modelMatrix,
-      pass: Cesium.Pass.OPAQUE,
+      pass: Cesium.Pass.TRANSLUCENT,
       uniformMap: {
-        uOpacity: () => 1.0,
+        uOpacity: () => state.opacity,
       },
       vertexShaderSource: new Cesium.ShaderSource({
         sources: [meshVertexShader],
@@ -203,81 +210,78 @@ export class AscMeshRenderer {
       }),
       rawRenderState: {
         depthTest: { enabled: true },
-        depthMask: true,
+        depthMask: false,
         cull: { enabled: false },
+        blending: Cesium.BlendingState.ALPHA_BLEND,
       },
     })
-    this.primitive.show = !!geometry
-    this.viewer.scene.primitives.add(this.primitive)
+
+    primitive.show = false
+    state.primitive = primitive
+    this.viewer.scene.primitives.add(primitive)
+    return state
   }
 
-  applyGeometry(geometry) {
-    if (!geometry) {
-      if (this.primitive) this.primitive.show = false
-      return
+  setFrameVisual(currentIndex, nextIndex, blend) {
+    const count = this.frameStates.length
+    for (let index = 0; index < count; index++) {
+      const state = this.frameStates[index]
+      if (!state) continue
+      const isCurrent = index === currentIndex
+      const isNext = index === nextIndex && nextIndex !== currentIndex
+      const opacity = isCurrent ? (isNext ? 1 - blend : 1) : isNext ? blend : 0
+      state.opacity = opacity
+      state.primitive.show = opacity > 0.001
     }
-    const command = this.primitive?.commandToExecute
-    if (command?.vertexArray) {
-      const oldVertexArray = command.vertexArray
-      this.primitive.geometry = geometry
-      this.primitive.attributeLocations = Cesium.GeometryPipeline.createAttributeLocations(geometry)
-      this.primitive.setGeometry(this.viewer.scene.context, geometry)
-      try { oldVertexArray.destroy() } catch (error) {}
-    } else if (this.primitive) {
-      this.primitive.geometry = geometry
-      this.primitive.attributeLocations = Cesium.GeometryPipeline.createAttributeLocations(geometry)
-    }
-    if (this.primitive) this.primitive.show = true
+    this.currentIndex = currentIndex
   }
 
-  async loadFrame(index) {
-    const token = ++this.frameLoadToken
-    const text = await this.fetchText(this.model.frameUrls[index])
-    if (token !== this.frameLoadToken) return
-    const geometry = await this.buildFrameGeometry(text)
-    if (token !== this.frameLoadToken) return
-    this.applyGeometry(geometry)
-    this.currentIndex = index
-  }
-
-  async setFrame(index) {
+  setFrame(index) {
     this.pause()
-    const count = this.model.frameUrls.length
+    const count = this.frameStates.length
     const safeIndex = Math.max(0, Math.min(count - 1, Math.floor(Number(index) || 0)))
-    await this.loadFrame(safeIndex)
+    this.setFrameVisual(safeIndex, safeIndex, 0)
+    this.onDataUpdate?.({ index: safeIndex, frameCount: count })
   }
 
   play(frameDurationMs = this.frameDurationMs) {
     this.pause()
     this.frameDurationMs = Math.max(80, Number(frameDurationMs) || this.frameDurationMs)
     this.playing = true
+    this.playStartedAt = performance.now()
     const token = ++this.playToken
-    const loop = async () => {
-      while (this.playing && token === this.playToken) {
-        const nextIndex = (this.currentIndex + 1) % this.model.frameUrls.length
-        try {
-          await this.loadFrame(nextIndex)
-        } catch (error) {
-          console.warn('[AscMeshRenderer] frame update failed:', error)
-        }
-        await new Promise(resolve => setTimeout(resolve, this.frameDurationMs))
-      }
+    const tick = now => {
+      if (!this.playing || token !== this.playToken) return
+      const frame = resolveAscMeshFrame(
+        now - this.playStartedAt,
+        this.frameStates.length,
+        this.frameDurationMs,
+      )
+      this.setFrameVisual(frame.currentIndex, frame.nextIndex, frame.blend)
+      this.onDataUpdate?.({ index: frame.currentIndex, frameCount: this.frameStates.length })
+      this.rafId = requestAnimationFrame(tick)
     }
-    loop()
+    this.rafId = requestAnimationFrame(tick)
   }
 
   pause() {
     this.playing = false
     this.playToken += 1
-    this.frameLoadToken += 1
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId)
+      this.rafId = 0
+    }
   }
 
   destroy() {
     this.pause()
-    if (this.primitive && this.viewer?.scene?.primitives) {
-      try { this.viewer.scene.primitives.remove(this.primitive) } catch (error) {}
+    for (const state of this.frameStates) {
+      if (!state?.primitive) continue
+      try {
+        this.viewer.scene.primitives.remove(state.primitive)
+      } catch (error) {}
     }
-    this.primitive = null
+    this.frameStates = []
   }
 }
 
