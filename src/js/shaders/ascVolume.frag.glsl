@@ -114,38 +114,58 @@ vec4 renderSurface(vec3 rayOrigin, vec3 rayDirection, float tNear, float tFar) {
   discard;
 }
 vec4 renderVolume(vec3 rayOrigin, vec3 rayDirection, float tNear, float tFar) {
-  int steps = max(16, min(uMaxSteps, 128));
-  float stepLength = max((tFar - tNear) / float(steps), 0.000001);
-  float stepWorld = stepLength * uVerticalSpan;
+  int steps = max(64, min(uMaxSteps * 4, 384));
+  float minStep = max((tFar - tNear) / float(steps), 0.0000005);
   vec3 accumulatedColor = vec3(0.0);
   float transmittance = 1.0;
+  float t = tNear;
 
-  for (int i = 0; i < 128; i++) {
-    if (i >= steps) break;
-    float t = tNear + (float(i) + 0.5) * stepLength;
+  for (int i = 0; i < 384; i++) {
+    if (i >= steps || t > tFar) break;
+
     vec3 p = rayOrigin + rayDirection * t;
-    if (p.y < -0.5 || p.y > 0.5) continue;
-
     vec2 uv = clamp(p.xz + 0.5, vec2(0.0), vec2(1.0));
     float depthNorm = sampleDepth(uv);
-    if (depthNorm < 0.0005) continue;
-
     float terrainY = localTerrainHeight(uv);
     float topY = localTopHeight(uv);
-    if (p.y < terrainY || p.y > topY) continue;
 
+    if (depthNorm < 0.00005) {
+      t += minStep;
+      continue;
+    }
+
+    if (p.y < terrainY) {
+      t += minStep;
+      continue;
+    }
+
+    if (p.y > topY) {
+      if (rayDirection.y < -0.001) {
+        float verticalGap = p.y - topY;
+        float advance = verticalGap / max(-rayDirection.y, 0.05) * 0.85;
+        t += max(minStep, min(advance, (tFar - tNear) * 0.20));
+      } else {
+        t += minStep;
+      }
+      continue;
+    }
+
+    float thicknessLocal = max(topY - terrainY, 0.0000005);
+    float acrossRay = thicknessLocal / max(abs(rayDirection.y), 0.05);
+    float localStep = max(minStep, acrossRay * 0.22);
+    float worldStep = localStep * uVerticalSpan;
     float sigma = uDensity * (0.35 + 0.65 * depthNorm);
-    float sampleAlpha = 1.0 - exp(-sigma * stepWorld);
+    float sampleAlpha = 1.0 - exp(-sigma * worldStep);
     vec3 sampleColor = getColorByValue(depthNorm);
     accumulatedColor += transmittance * sampleAlpha * sampleColor;
     transmittance *= 1.0 - sampleAlpha;
     if (transmittance < 0.01) break;
+    t += localStep;
   }
 
   if (transmittance >= 0.999) discard;
   return vec4(accumulatedColor, (1.0 - transmittance) * uOpacity);
 }
-
 void main() {
   vec3 rayDirection = normalize(vDirection);
   vec2 hit = hitBox(vOrigin, rayDirection);

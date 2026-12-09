@@ -3239,7 +3239,7 @@ async function tryRenderAscVolume3D(result, label, options = {}) {
       viewer: viewer.value,
       result,
       options: {
-        mode: options.volumeMode === 'volume' ? 'volume' : 'surface',
+        mode: options.volumeMode === 'surface' ? 'surface' : 'volume',
         opacity: options.opacity,
         maxSteps: options.maxSteps,
         maxDimension: options.maxDimension,

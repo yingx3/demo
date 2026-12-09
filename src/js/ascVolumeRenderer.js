@@ -26,10 +26,10 @@ export class AscVolumeRenderer {
     this.result = result
     this.options = options
     this.model = null
-    this.mode = options.mode === 'volume' ? 'volume' : 'surface'
+    this.mode = options.mode === 'surface' ? 'surface' : 'volume'
     this.opacity = Number.isFinite(Number(options.opacity)) ? Number(options.opacity) : 0.86
-    this.density = Number.isFinite(Number(options.density)) ? Number(options.density) : 0.008
-    this.maxSteps = Math.max(16, Math.min(128, Number(options.maxSteps) || 72))
+    this.density = Number.isFinite(Number(options.density)) ? Number(options.density) : 0.12
+    this.maxSteps = Math.max(32, Math.min(128, Number(options.maxSteps) || 96))
     this.frameDurationMs = Math.max(60, Number(options.frameDurationMs) || 240)
     this.frameBlend = 0
     this.currentIndex = 0
