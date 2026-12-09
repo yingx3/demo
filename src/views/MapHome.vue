@@ -3262,7 +3262,7 @@ async function tryRenderDynamics3D(result, label, options = {}) {
       viewer: viewer.value,
       result,
       options: {
-        verticalExaggeration: 1,
+        verticalExaggeration: options.verticalExaggeration ?? 2.5,
         maxDimension: options.maxDimension,
         frameDurationMs: options.frameDurationMs,
         threshold: options.threshold,
