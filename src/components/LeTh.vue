@@ -2616,6 +2616,7 @@ import {
   buildSdpAlphaSdpParams,
   validateSdpAlphaChainInputs,
 } from '../utils/sdpAlphaChain'
+import { buildDynamicsRenderResult } from '../utils/dynamicsResult'
 
 // 「数值计算模型集」里的静态数据卡片：勾选状态与可用时段由 MapHome（资源目录同一套管线）下传
 const props = defineProps({
@@ -4317,15 +4318,7 @@ const waitAvaflowAlphaResult = async (
       })
       $emit('alphaLayers', {
         label,
-        result: {
-          status: 'ok',
-          outputBase: status.outputBase,
-          ascBase: status.ascBase,
-          frameFiles: status.frameFiles,
-          frameCount: status.frameCount,
-          bbox: status.bbox,
-          meta: status.meta,
-        },
+        result: buildDynamicsRenderResult(status),
       })
       return true
     }
@@ -4643,15 +4636,7 @@ const runProJob = async (config, extra = {}) => {
         })
         if (regulation) notifyTerrainEdits(st?.meta?.terrainEdits, '拦挡范围', st?.meta)
         $emit('proLayers', {
-          result: {
-            status: 'ok',
-            outputBase: st.outputBase,
-            ascBase: st.ascBase,
-            frameFiles: st.frameFiles,
-            frameCount: st.frameCount,
-            bbox: st.bbox,
-            meta: st.meta,
-          },
+          result: buildDynamicsRenderResult(st),
         })
         return true
       }
