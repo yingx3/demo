@@ -8,6 +8,7 @@ import { parseASC, resampleASCToSize } from '../utils/ascConverter.js'
 import { buildAscVolumeModel } from './ascVolumeModel.js'
 import { buildAscMeshGeometry } from './ascMeshGeometry.js'
 import { applyBilinearCorrection } from './ascTerrainAlignment.js'
+import { buildAscMeshTransform } from './ascMeshTransform.js'
 
 export class AscMeshRenderer {
   constructor({ viewer, result, options = {} }) {
@@ -172,10 +173,15 @@ export class AscMeshRenderer {
   }
 
   createPrimitive(geometry) {
+    const transform = buildAscMeshTransform(
+      this.model.centerLon,
+      this.model.centerLat,
+      this.model.terrainMin,
+    )
     const modelMatrix = generateModelMatrix(
-      [this.model.centerLon, this.model.centerLat, this.model.terrainMin],
-      [0, 0, 0],
-      [1, 1, 1],
+      transform.position,
+      transform.rotation,
+      transform.scale,
     )
     const attributeLocations = geometry
       ? Cesium.GeometryPipeline.createAttributeLocations(geometry)
