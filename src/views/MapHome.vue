@@ -2759,7 +2759,7 @@ let sdpSim = null
 let sdpLegendEl = null
 
 let betaSim = null
-let ascVolumeRenderer = null
+let dynamics3DRenderer = null
 let betaFrameTimer = null
 // 每次 beta 渲染的序号：转换/采样是异步的，用序号丢弃过期的调用
 let betaRunId = 0
@@ -2901,13 +2901,13 @@ function drawRegulationZones(edits) {
 function cleanupBetaRenderer() {
   clearBetaDrape()
   clearRegulationZones()
-  if (ascVolumeRenderer) {
+  if (dynamics3DRenderer) {
     try {
-      ascVolumeRenderer.destroy()
+      dynamics3DRenderer.destroy()
     } catch (e) {
       console.warn('[betaLayers] 三维体积渲染器清理失败:', e)
     }
-    ascVolumeRenderer = null
+    dynamics3DRenderer = null
   }
   if (betaFrameTimer) {
     clearTimeout(betaFrameTimer)
@@ -3210,7 +3210,7 @@ const PRO_FIELD_META = {
 }
 const proFieldMeta = field => PRO_FIELD_META[String(field || 'solid').toLowerCase()] || PRO_FIELD_META.solid
 
-async function tryRenderAscVolume3D(result, label, options = {}) {
+async function tryRenderDynamics3D(result, label, options = {}) {
   const meta = result?.meta || {}
   const bbox = Array.isArray(result?.bbox) ? result.bbox.map(Number) : []
   if (
@@ -3232,30 +3232,14 @@ async function tryRenderAscVolume3D(result, label, options = {}) {
   clearHeatmapPrimitive()
   stopHeatmapCycle()
 
-  let renderer = null
-  try {
-    const { AscVolumeRenderer } = await import('../js/ascVolumeRenderer.js')
-    renderer = new AscVolumeRenderer({
-      viewer: viewer.value,
-      result,
-      options: {
-        mode: options.volumeMode === 'surface' ? 'surface' : 'volume',
-        opacity: options.opacity,
-        maxSteps: options.maxSteps,
-        maxDimension: options.maxDimension,
-        frameDurationMs: options.frameDurationMs,
-      },
-    })
-    await renderer.load()
+  const finish = renderer => {
     if (runId !== betaRunId) {
       renderer.destroy()
       return true
     }
-
-    ascVolumeRenderer = renderer
+    dynamics3DRenderer = renderer
     renderer.play(options.frameDurationMs || 240)
     flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]))
-
     const fmeta = proFieldMeta(meta.field)
     const flowLegend = {
       title: fmeta.title,
@@ -3269,9 +3253,46 @@ async function tryRenderAscVolume3D(result, label, options = {}) {
     ElMessage.closeAll()
     ElMessage({ message: label + ' 三维渲染完成', type: 'success', duration: 2000 })
     return true
-  } catch (error) {
+  }
+
+  let renderer = null
+  try {
+    const { AscMeshRenderer } = await import('../js/ascMeshRenderer.js')
+    renderer = new AscMeshRenderer({
+      viewer: viewer.value,
+      result,
+      options: {
+        verticalExaggeration: 1,
+        maxDimension: options.maxDimension,
+        frameDurationMs: options.frameDurationMs,
+        threshold: options.threshold,
+      },
+    })
+    await renderer.load()
+    return finish(renderer)
+  } catch (meshError) {
     renderer?.destroy?.()
-    console.warn('[betaLayers] ASC 三维渲染失败，回退贴地渲染:', error)
+    console.warn('[betaLayers] 网格三维渲染失败，切换体积射线:', meshError)
+  }
+
+  try {
+    const { AscVolumeRenderer } = await import('../js/ascVolumeRenderer.js')
+    renderer = new AscVolumeRenderer({
+      viewer: viewer.value,
+      result,
+      options: {
+        mode: 'volume',
+        opacity: options.opacity,
+        maxSteps: options.maxSteps,
+        maxDimension: options.maxDimension,
+        frameDurationMs: options.frameDurationMs,
+      },
+    })
+    await renderer.load()
+    return finish(renderer)
+  } catch (volumeError) {
+    renderer?.destroy?.()
+    console.warn('[betaLayers] 三维网格和体积射线均失败，回退贴地渲染:', volumeError)
     return false
   }
 }
@@ -3297,7 +3318,7 @@ const betaLayers = async (payload, label = '冰川泥石流动力学模型', opt
   const globalMax = Math.max(Number(meta.globalMax) || 0, 1e-6)
 
   if (!providedFrames && options.use3D !== false) {
-    const rendered3D = await tryRenderAscVolume3D(result, label, options)
+    const rendered3D = await tryRenderDynamics3D(result, label, options)
     if (rendered3D) return
   }
 
