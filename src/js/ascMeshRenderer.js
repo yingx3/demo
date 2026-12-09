@@ -9,7 +9,7 @@ import { buildAscVolumeModel } from './ascVolumeModel.js'
 import { buildAscMeshGeometry } from './ascMeshGeometry.js'
 import { applyBilinearCorrection } from './ascTerrainAlignment.js'
 import { buildAscMeshTransform } from './ascMeshTransform.js'
-import { resolveAscMeshFrame } from './ascMeshPlayback.js'
+import { interpolateDepthFrames, resolveAscMeshFrame } from './ascMeshPlayback.js'
 
 export class AscMeshRenderer {
   constructor({ viewer, result, options = {} }) {
@@ -25,6 +25,7 @@ export class AscMeshRenderer {
     this.verticalExaggeration = Math.max(0.1, Number(options.verticalExaggeration) || 1)
     this.threshold = Math.max(0.001, Number(options.threshold) || 0.02)
     this.frameDurationMs = Math.max(80, Number(options.frameDurationMs) || 420)
+    this.transitionSteps = Math.max(0, Math.min(2, Number(options.transitionSteps ?? 1)))
     this.onDataUpdate = options.onDataUpdate
     this.terrainGrid = null
     this.frameStates = []
@@ -43,18 +44,41 @@ export class AscMeshRenderer {
     this.terrainGrid = parseASC(terrainText)
     await this.alignTerrainToViewer(this.terrainGrid)
 
-    for (let index = 0; index < frameTexts.length; index++) {
-      const geometry = await this.buildFrameGeometry(frameTexts[index])
+    const sourceGrids = frameTexts.map(parseASC)
+    const displayGrids = this.buildTransitionGrids(sourceGrids)
+    for (let index = 0; index < displayGrids.length; index++) {
+      const geometry = await this.buildFrameGeometry(displayGrids[index])
       const state = geometry ? this.createPrimitive(geometry) : null
       this.frameStates.push(state)
-      this.options.onLoadProgress?.(index + 1, frameTexts.length)
+      this.options.onLoadProgress?.(index + 1, displayGrids.length)
     }
 
     if (!this.frameStates.some(Boolean)) {
       throw new Error('ASC mesh contains no renderable frames')
     }
-    this.setFrameVisual(0, 0, 0)
+    this.setFrameVisual(0)
     return this
+  }
+
+  buildTransitionGrids(grids) {
+    if (!grids.length) return []
+    const output = [grids[0]]
+    for (let index = 0; index < grids.length; index++) {
+      const first = grids[index]
+      const second = grids[(index + 1) % grids.length]
+      if (this.transitionSteps > 0 && grids.length > 1) {
+        for (let step = 1; step <= this.transitionSteps; step++) {
+          const ratio = step / (this.transitionSteps + 1)
+          output.push({
+            ncols: first.ncols,
+            nrows: first.nrows,
+            values: interpolateDepthFrames(first.values, second.values, ratio),
+          })
+        }
+      }
+      if (index < grids.length - 1) output.push(second)
+    }
+    return output
   }
 
   async fetchText(url) {
@@ -141,8 +165,7 @@ export class AscMeshRenderer {
     )
   }
 
-  async buildFrameGeometry(frameText) {
-    const depthGrid = parseASC(frameText)
+  async buildFrameGeometry(depthGrid) {
     if (depthGrid.ncols !== this.terrainGrid.ncols || depthGrid.nrows !== this.terrainGrid.nrows) {
       throw new Error('terrain and flow mesh grids do not match')
     }
@@ -191,16 +214,15 @@ export class AscMeshRenderer {
       this.model.terrainMin,
     )
     const modelMatrix = generateModelMatrix(transform.position, transform.rotation, transform.scale)
-    const state = { opacity: 0, primitive: null }
 
     const primitive = new CustomPrimitive({
       commandType: 'Draw',
       geometry,
       attributeLocations: Cesium.GeometryPipeline.createAttributeLocations(geometry),
       modelMatrix,
-      pass: Cesium.Pass.TRANSLUCENT,
+      pass: Cesium.Pass.OPAQUE,
       uniformMap: {
-        uOpacity: () => state.opacity,
+        uOpacity: () => 1.0,
       },
       vertexShaderSource: new Cesium.ShaderSource({
         sources: [meshVertexShader],
@@ -210,37 +232,29 @@ export class AscMeshRenderer {
       }),
       rawRenderState: {
         depthTest: { enabled: true },
-        depthMask: false,
+        depthMask: true,
         cull: { enabled: false },
-        blending: Cesium.BlendingState.ALPHA_BLEND,
       },
     })
 
     primitive.show = false
-    state.primitive = primitive
     this.viewer.scene.primitives.add(primitive)
-    return state
+    return primitive
   }
 
-  setFrameVisual(currentIndex, nextIndex, blend) {
-    const count = this.frameStates.length
-    for (let index = 0; index < count; index++) {
-      const state = this.frameStates[index]
-      if (!state) continue
-      const isCurrent = index === currentIndex
-      const isNext = index === nextIndex && nextIndex !== currentIndex
-      const opacity = isCurrent ? (isNext ? 1 - blend : 1) : isNext ? blend : 0
-      state.opacity = opacity
-      state.primitive.show = opacity > 0.001
+  setFrameVisual(index) {
+    for (let frameIndex = 0; frameIndex < this.frameStates.length; frameIndex++) {
+      const primitive = this.frameStates[frameIndex]
+      if (primitive) primitive.show = frameIndex === index
     }
-    this.currentIndex = currentIndex
+    this.currentIndex = index
   }
 
   setFrame(index) {
     this.pause()
     const count = this.frameStates.length
     const safeIndex = Math.max(0, Math.min(count - 1, Math.floor(Number(index) || 0)))
-    this.setFrameVisual(safeIndex, safeIndex, 0)
+    this.setFrameVisual(safeIndex)
     this.onDataUpdate?.({ index: safeIndex, frameCount: count })
   }
 
@@ -250,14 +264,15 @@ export class AscMeshRenderer {
     this.playing = true
     this.playStartedAt = performance.now()
     const token = ++this.playToken
+    const effectiveFrameDuration = this.frameDurationMs / (this.transitionSteps + 1)
     const tick = now => {
       if (!this.playing || token !== this.playToken) return
       const frame = resolveAscMeshFrame(
         now - this.playStartedAt,
         this.frameStates.length,
-        this.frameDurationMs,
+        effectiveFrameDuration,
       )
-      this.setFrameVisual(frame.currentIndex, frame.nextIndex, frame.blend)
+      this.setFrameVisual(frame.currentIndex)
       this.onDataUpdate?.({ index: frame.currentIndex, frameCount: this.frameStates.length })
       this.rafId = requestAnimationFrame(tick)
     }
@@ -275,10 +290,10 @@ export class AscMeshRenderer {
 
   destroy() {
     this.pause()
-    for (const state of this.frameStates) {
-      if (!state?.primitive) continue
+    for (const primitive of this.frameStates) {
+      if (!primitive) continue
       try {
-        this.viewer.scene.primitives.remove(state.primitive)
+        this.viewer.scene.primitives.remove(primitive)
       } catch (error) {}
     }
     this.frameStates = []

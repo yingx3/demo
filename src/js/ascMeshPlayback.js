@@ -1,3 +1,12 @@
+export function interpolateDepthFrames(first, second, ratio) {
+  const length = Math.min(first?.length || 0, second?.length || 0)
+  const p = Math.min(1, Math.max(0, Number(ratio) || 0))
+  const output = new Float32Array(length)
+  for (let index = 0; index < length; index++) {
+    output[index] = first[index] * (1 - p) + second[index] * p
+  }
+  return output
+}
 export function resolveAscMeshFrame(elapsedMs, frameCount, frameDurationMs) {
   const count = Math.max(0, Math.floor(Number(frameCount) || 0))
   if (!count) return { currentIndex: -1, nextIndex: -1, blend: 0 }

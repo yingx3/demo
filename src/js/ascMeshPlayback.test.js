@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-import { resolveAscMeshFrame } from './ascMeshPlayback.js'
+import { interpolateDepthFrames, resolveAscMeshFrame } from './ascMeshPlayback.js'
 
 assert.deepEqual(resolveAscMeshFrame(0, 4, 400), {
   currentIndex: 0,
@@ -23,3 +23,10 @@ assert.deepEqual(resolveAscMeshFrame(1400, 4, 400), {
   blend: 0.5,
 })
 console.log('PASS: ASC mesh playback resolves fixed-time frame blending')
+const midpoint = interpolateDepthFrames(
+  new Float32Array([0, 10, 20, 30]),
+  new Float32Array([10, 20, 30, 40]),
+  0.5,
+)
+assert.deepEqual(Array.from(midpoint), [5, 15, 25, 35])
+console.log('PASS: ASC mesh playback precomposes physical depth transitions')
