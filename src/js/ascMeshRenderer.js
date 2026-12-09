@@ -18,7 +18,7 @@ export class AscMeshRenderer {
     this.model = buildAscVolumeModel(result, {
       maxDimension: options.maxDimension || 512,
     })
-    this.verticalExaggeration = Math.max(1, Number(options.verticalExaggeration) || 4)
+    this.verticalExaggeration = Math.max(0.1, Number(options.verticalExaggeration) || 1)
     this.threshold = Math.max(0.001, Number(options.threshold) || 0.02)
     this.frameDurationMs = Math.max(80, Number(options.frameDurationMs) || 420)
     this.currentIndex = -1
