@@ -1157,6 +1157,7 @@ onMounted(() => {
 //选中与未选中图层
 const checkedLayers = (ps, node) => {
   console.log('[checkedLayers] ps:', ps, 'node:', node)
+  selectedIds.value = [...new Set(ps.filter(id => Number.isFinite(id) && id !== 0))]
   // 与「数值计算模型集」数据卡片同步：卡片只管这些叶子节点
   dataLayerIds.value = ps.filter(id => DATA_LAYER_IDS.includes(id))
   // 取消勾选：叶子节点直接卸载；父节点（如「灾害链风险源数据」「风险评估数据」）一并卸载其下所有子图层
@@ -1858,6 +1859,9 @@ const toggleDataLayer = ({ id, checked }) => {
     ? [...new Set([...dataLayerIds.value, id])]
     : dataLayerIds.value.filter(x => x !== id)
   dataLayerIds.value = next
+  selectedIds.value = checked
+    ? [...new Set([...selectedIds.value, id])]
+    : selectedIds.value.filter(x => x !== id)
   const ps = [...new Set([...selectedIds.value, ...next])]
   // ps 为空时补一个无意义 id，避免触发「清空全部图层」分支
   checkedLayers(ps.length ? ps : [0], checked ? null : id)

@@ -492,7 +492,7 @@
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-popover
-            width="290"
+            width="360"
             trigger="click"
             placement="right-start"
             popper-class="data-layer-popover"
@@ -501,8 +501,8 @@
             <template #reference>
               <el-button :plain="true"
                 ><span>区域灾害本底数据点位</span>
-                <span v-if="dataLayerCount([611, 612, 613])" class="data-layer-count"
-                  >{{ dataLayerCount([611, 612, 613]) }}/3</span
+                <span v-if="dataLayerCount(RISK_BASE_LEAF_IDS)" class="data-layer-count"
+                  >{{ dataLayerCount(RISK_BASE_LEAF_IDS) }}/{{ RISK_BASE_LEAF_IDS.length }}</span
                 ></el-button
               >
             </template>
@@ -510,20 +510,24 @@
               <div class="data-layer-panel-head">
                 <span>区域灾害本底数据点位</span>
                 <span class="data-layer-panel-actions">
-                  <a href="#" @click.prevent="selectAllDataLayers([611, 612, 613], true)">全选</a>
-                  <a href="#" @click.prevent="selectAllDataLayers([611, 612, 613], false)">清空</a>
+                  <a href="#" @click.prevent="selectAllDataLayers(RISK_BASE_LEAF_IDS, true)">全选</a>
+                  <a href="#" @click.prevent="selectAllDataLayers(RISK_BASE_LEAF_IDS, false)">清空</a>
                 </span>
               </div>
               <p class="data-layer-panel-hint">
-                勾选即在地图上加载，与「资源目录」勾选状态同步
+                按“孕灾背景—风险源点—输移沟道—堵江与古灾害链事件”浏览；勾选后与资源目录同步加载。
               </p>
-              <el-checkbox
-                v-for="item in dataLayerGroups.riskBase"
-                :key="item.id"
-                :model-value="isDataLayerChecked(item.id)"
-                @change="v => toggleDataLayerItem(item.id, v)"
-                >{{ item.label }}</el-checkbox
-              >
+              <el-tree
+                ref="riskBaseTreeRef"
+                class="data-layer-tree"
+                :data="riskBaseTreeData"
+                :props="{ label: 'name', children: 'children' }"
+                node-key="id"
+                show-checkbox
+                default-expand-all
+                :expand-on-click-node="false"
+                @check="handleRiskBaseTreeCheck"
+              />
               <div v-if="isDataLayerChecked(611)" class="data-layer-time">
                 <span>时间 / 降雨历时</span>
                 <el-select
@@ -556,7 +560,7 @@
           <el-popover width="290" trigger="click" placement="right-start" popper-class="data-layer-popover">
             <template #reference>
               <el-button :plain="true"
-                ><span>冰川泥石流风险源</span>
+                ><span>冰川泥石流灾害链风险源</span>
                 <span v-if="dataLayerCount([621, 622, 623])" class="data-layer-count"
                   >{{ dataLayerCount([621, 622, 623]) }}/3</span
                 ></el-button
@@ -2617,7 +2621,7 @@ import { QuestionFilled } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
 // import { UploadInstance } from 'element-plus'
 import { ElMessage } from 'element-plus'
-import { computed, inject, ref } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import { reactive } from 'vue'
 import axios from 'axios'
 import modelService from '../services/modelService'
@@ -2633,6 +2637,8 @@ import {
   validateSdpAlphaChainInputs,
 } from '../utils/sdpAlphaChain'
 import { buildDynamicsRenderResult } from '../utils/dynamicsResult'
+import { RISK_BASE_LEAF_IDS, RISK_BASE_TREE_NODE } from '../config/riskSourceCatalog'
+import { diffLayerSelection } from '../utils/layerTreeSelection'
 
 // 「数值计算模型集」里的静态数据卡片：勾选状态与可用时段由 MapHome（资源目录同一套管线）下传
 const props = defineProps({
@@ -3230,11 +3236,6 @@ let $emit = defineEmits([
 // ===== 模型集里的静态数据卡片（与资源目录同源）=====
 // 每个卡片对应资源目录里的一组叶子节点，勾选即调用资源目录同一条加载管线
 const dataLayerGroups = {
-  riskBase: [
-    { id: 611, label: '灾害危险区划' },
-    { id: 612, label: '历史灾害点' },
-    { id: 613, label: '古灾害链' },
-  ],
   glacierSource: [
     { id: 621, label: '历史数据模拟' },
     { id: 622, label: '历史未堵江点' },
@@ -3271,6 +3272,25 @@ const riskLayerIds = dataLayerGroups.risk.map(item => item.id)
 const isDataLayerChecked = id => (props.dataLayerChecked || []).includes(id)
 const dataLayerCount = ids => (ids || []).filter(id => isDataLayerChecked(id)).length
 const toggleDataLayerItem = (id, checked) => $emit('dataLayerToggle', { id, checked })
+const riskBaseTreeRef = ref(null)
+const riskBaseTreeData = RISK_BASE_TREE_NODE.children
+const selectedRiskBaseLeafIds = () => RISK_BASE_LEAF_IDS.filter(id => isDataLayerChecked(id))
+const syncRiskBaseTree = () => {
+  nextTick(() => {
+    riskBaseTreeRef.value?.setCheckedKeys(selectedRiskBaseLeafIds(), false)
+  })
+}
+const handleRiskBaseTreeCheck = () => {
+  nextTick(() => {
+    const checked = (riskBaseTreeRef.value?.getCheckedKeys(false) || [])
+      .map(Number)
+      .filter(id => RISK_BASE_LEAF_IDS.includes(id))
+    const { added, removed } = diffLayerSelection(selectedRiskBaseLeafIds(), checked)
+    removed.forEach(id => toggleDataLayerItem(id, false))
+    added.forEach(id => toggleDataLayerItem(id, true))
+  })
+}
+watch(() => props.dataLayerChecked, syncRiskBaseTree, { deep: true, immediate: true })
 const selectAllDataLayers = (ids, checked) => {
   ;(ids || []).forEach(id => {
     if (isDataLayerChecked(id) !== checked) toggleDataLayerItem(id, checked)
@@ -5869,6 +5889,27 @@ const resetSeismicInputs = () => {
   font-size: 12px;
   line-height: 16px;
   color: #9fc6e6;
+}
+:global(.data-layer-popover .data-layer-tree) {
+  max-height: 455px;
+  overflow: auto;
+  padding-right: 4px;
+  --el-tree-node-content-height: 27px;
+  --el-tree-text-color: #dceeff;
+  background: transparent;
+}
+:global(.data-layer-popover .data-layer-tree .el-tree-node__content) {
+  border-radius: 5px;
+}
+:global(.data-layer-popover .data-layer-tree .el-tree-node__content:hover) {
+  background: rgba(41, 119, 181, 0.22);
+}
+:global(.data-layer-popover .data-layer-tree .el-tree-node__label) {
+  color: #dceeff;
+  font-size: 13px;
+}
+:global(.data-layer-popover .data-layer-tree .el-tree-node.is-current > .el-tree-node__content) {
+  background: transparent;
 }
 .data-layer-time {
   display: flex;

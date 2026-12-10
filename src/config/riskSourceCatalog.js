@@ -269,8 +269,8 @@ export const RISK_SOURCE_TREE_NODE = {
             ...treeLayers(61021, 61023),
           ],
         },
-        { id: 6103, name: '输移沟道与范围', children: treeLayers(61031, 61032) },
-        { id: 6104, name: '堵江与古灾害链事件', children: [{ id: 613, name: '古灾害链' }] },
+        { id: 6103, name: '输移沟道', children: treeLayers(61031, 61032) },
+        { id: 6104, name: '堵江与古灾害链事件', children: [{ id: 613, name: '历史滑坡堵江与古堰塞—溃决灾害链' }] },
       ],
     },
     {
@@ -301,10 +301,14 @@ export const RISK_SOURCE_TREE_NODE = {
   ],
 }
 
+export const RISK_BASE_TREE_NODE = RISK_SOURCE_TREE_NODE.children.find(node => node.id === 61)
+
 const collectLeafIds = node => {
   if (!node?.children?.length) return [node?.id].filter(Number.isFinite)
   return node.children.flatMap(collectLeafIds)
 }
+
+export const RISK_BASE_LEAF_IDS = collectLeafIds(RISK_BASE_TREE_NODE)
 
 const collectParentChildren = nodes => Object.fromEntries(
   nodes.flatMap(node => {
