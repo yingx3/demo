@@ -397,7 +397,7 @@
           >
           <el-dialog
             v-model="dialogVisibleGullyDam"
-            width="520"
+            width="920"
             :close-on-click-modal="false"
             class="dialog_lightGBM gully-dam-dialog"
             @open="resetGullyDamInputs"
@@ -406,83 +406,198 @@
               <div class="model-dialog-header gbm-header">
                 <div class="model-dialog-heading">
                   <span class="model-dialog-title">冰川泥石流风险源判识模型</span>
-                  <span class="model-dialog-subtitle">CF判据与A×B分级</span>
+                  <span class="model-dialog-subtitle">易发性评估 · 沟谷细化 · CF判据 · 分级矩阵</span>
                 </div>
-                <el-tooltip content="输入需为面状 Shapefile，并包含 Qm、Bm、Qb、Bb、theta_deg、gamma_b、gamma_m 字段" placement="top">
+                <el-tooltip content="Shapefile 属性优先；缺失字段按界面补齐值处理。CF 阈值、γb/γm 参与现有计算" placement="top">
                   <el-icon class="help-icon"><QuestionFilled /></el-icon>
                 </el-tooltip>
               </div>
             </template>
 
             <p id="name_par_gully_dam" class="gbm-section-label">模型参数</p>
-            <el-form label-position="top" class="form_gbm gbm-form">
-              <el-form-item label="Shapefile" class="gbm-file-field">
-                <el-input
-                  v-model="fileNameGullyDam"
-                  placeholder="请多选 shp/dbf/shx/prj/cpg，或直接上传 zip"
-                  class="gbm-file-input"
-                >
-                  <template #append>
-                    <el-upload
-                      ref="uploadRefGullyDam"
-                      action="#"
-                      name="file"
-                      :auto-upload="false"
-                      :multiple="true"
-                      :show-file-list="false"
-                      accept=".shp,.dbf,.shx,.prj,.cpg,.zip"
-                      @change="handleFileChangeGullyDam"
-                    >
-                      <el-button class="gbm-upload-trigger" @click.stop="triggerUploadGullyDam">
-                        <i class="iconfont icon-daoru"></i>
-                      </el-button>
-                    </el-upload>
-                  </template>
-                </el-input>
-              </el-form-item>
-
-
-              <div class="gully-dam-file-hint">
-                需同时选择 <code>.shp</code> 和 <code>.dbf</code>；仅上传 .shp 无法读取堵江计算参数，也可直接上传完整 Shapefile ZIP。
-              </div>
-              <div class="gbm-param-row">
-                <el-form-item label="CF阈值情景">
-                  <el-select v-model="gullyDamThresholdMode">
-                    <el-option label="基准阈值：CF < -8.572" value="-8.572" />
-                    <el-option label="收紧5%：CF < -9.0006" value="-9.0006" />
-                    <el-option label="收紧10%：CF < -9.4292" value="-9.4292" />
-                    <el-option label="自定义阈值" value="custom" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="泥石流密度 γb">
-                  <el-input v-model="gullyDamDefaultGammaB" type="number" />
-                </el-form-item>
-                <el-form-item label="主河水密度 γm">
-                  <el-input v-model="gullyDamDefaultGammaM" type="number" />
-                </el-form-item>
+            <el-form :model="gullyDamScenario" label-position="top" class="form_gbm gbm-form gdm-route-form">
+              <div class="gdm-route-bar">
+                <div class="gdm-route-step"><b>01</b><span>易发性评估</span><small>筛查潜在源区</small></div>
+                <i></i>
+                <div class="gdm-route-step"><b>02</b><span>沟谷细化</span><small>沟谷与汇入口</small></div>
+                <i></i>
+                <div class="gdm-route-step"><b>03</b><span>CF 判据</span><small>校核堵江成链</small></div>
+                <i></i>
+                <div class="gdm-route-step"><b>04</b><span>分级矩阵</span><small>划定风险等级</small></div>
               </div>
 
-              <el-form-item
-                v-if="gullyDamThresholdMode === 'custom'"
-                label="自定义CF阈值"
-                class="gully-dam-wide-field"
-              >
-                <el-input v-model="gullyDamCustomThreshold" type="number" />
-              </el-form-item>
+              <section class="gdm-stage-card">
+                <div class="gdm-stage-heading">
+                  <b>01</b>
+                  <div>
+                    <strong>易发性评估</strong>
+                    <small>综合冰川气候、地形、地质物源与水文因子，筛查潜在风险源流域</small>
+                  </div>
+                  <span>输出：极高 / 高 / 中 / 低 / 极低</span>
+                </div>
 
-              <div class="gully-dam-formula-grid">
-                <div><span>单宽流量比</span><code>FR = (Qm/Bm) / (Qb/Bb)</code></div>
-                <div><span>堵江综合判据</span><code>CF = ln(FR) − 0.883(1−cosθ)² − 2.587(γb/γm)</code></div>
-                <div><span>临界流量比</span><code>K = exp(CF阈值 − CF)</code></div>
-              </div>
+                <el-form-item label="Shapefile 同名文件组" class="gbm-file-field">
+                  <el-input
+                    v-model="fileNameGullyDam"
+                    placeholder="请选择同名 .shp / .dbf / .shx / .prj 文件组"
+                    class="gbm-file-input"
+                  >
+                    <template #append>
+                      <el-upload
+                        ref="uploadRefGullyDam"
+                        action="#"
+                        name="file"
+                        :auto-upload="false"
+                        :multiple="true"
+                        :show-file-list="false"
+                        accept=".shp,.dbf,.shx,.prj,.cpg,.zip"
+                        @change="handleFileChangeGullyDam"
+                      >
+                        <el-button class="gbm-upload-trigger" @click.stop="triggerUploadGullyDam">
+                          <i class="iconfont icon-daoru"></i>
+                        </el-button>
+                      </el-upload>
+                    </template>
+                  </el-input>
+                </el-form-item>
+                <div class="gully-dam-file-hint">
+                  缺少坐标系时按默认坐标系处理；文件存在坡向、曲率、断层距离、NDVI、降雨量、起伏度等字段时优先使用文件属性，缺失时使用下方补齐值。
+                </div>
+
+                <p class="gdm-subtitle">主控指标</p>
+                <div class="gdm-grid gdm-grid-5">
+                  <el-form-item label="气温（°C）"><el-input v-model="gullyDamScenario.temperature" /></el-form-item>
+                  <el-form-item label="距断层距离（m）"><el-input v-model="gullyDamScenario.faultDistance" /></el-form-item>
+                  <el-form-item label="冰川面积比例（%）"><el-input v-model="gullyDamScenario.glacierRatio" /></el-form-item>
+                  <el-form-item label="降水量（mm）"><el-input v-model="gullyDamScenario.precipitation" /></el-form-item>
+                  <el-form-item label="距河流距离（m）"><el-input v-model="gullyDamScenario.riverDistance" /></el-form-item>
+                </div>
+
+                <p class="gdm-subtitle">缺失字段补齐</p>
+                <div class="gdm-grid gdm-grid-4">
+                  <el-form-item label="默认坐标系"><el-input v-model="gullyDamScenario.defaultCrs" /></el-form-item>
+                  <el-form-item label="坡向（°）"><el-input v-model="gullyDamScenario.slopeAspect" /></el-form-item>
+                  <el-form-item label="曲率"><el-input v-model="gullyDamScenario.curvature" /></el-form-item>
+                  <el-form-item label="断层距离（m）"><el-input v-model="gullyDamScenario.faultDistance" /></el-form-item>
+                  <el-form-item label="NDVI"><el-input v-model="gullyDamScenario.ndvi" /></el-form-item>
+                  <el-form-item label="降雨量（mm）"><el-input v-model="gullyDamScenario.precipitation" /></el-form-item>
+                  <el-form-item label="起伏度（m）"><el-input v-model="gullyDamScenario.relief" /></el-form-item>
+                </div>
+              </section>
+
+              <section class="gdm-stage-card">
+                <div class="gdm-stage-heading">
+                  <b>02</b>
+                  <div>
+                    <strong>沟谷细化</strong>
+                    <small>将高、极高易发风险源流域落实至细化沟谷、主沟道和主河汇入口</small>
+                  </div>
+                  <span>输出：沟谷—汇入口拓扑</span>
+                </div>
+                <div class="gdm-grid gdm-grid-4">
+                  <el-form-item label="纳入细化的易发等级">
+                    <el-select v-model="gullyDamScenario.sourceGrades" multiple collapse-tags>
+                      <el-option label="极高" value="极高" />
+                      <el-option label="高" value="高" />
+                      <el-option label="中" value="中" />
+                      <el-option label="低" value="低" />
+                      <el-option label="极低" value="极低" />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="最小子流域面积（km²）"><el-input v-model="gullyDamScenario.subBasinMinArea" /></el-form-item>
+                  <el-form-item label="主沟道最小长度（m）"><el-input v-model="gullyDamScenario.gullyMinLength" /></el-form-item>
+                  <el-form-item label="汇入口捕捉距离（m）"><el-input v-model="gullyDamScenario.confluenceSnap" /></el-form-item>
+                </div>
+                <el-form-item label="主支流拓扑校核">
+                  <el-switch v-model="gullyDamScenario.topologyCheck" active-text="启用" inactive-text="关闭" />
+                </el-form-item>
+              </section>
+
+              <section class="gdm-stage-card">
+                <div class="gdm-stage-heading">
+                  <b>03</b>
+                  <div>
+                    <strong>CF 判据</strong>
+                    <small>由分河水文比拟估算泥石流流量，结合 FR、入汇角 θ 与密度比计算堵江判据</small>
+                  </div>
+                  <span>输出：CF / K / 堵江成链潜势</span>
+                </div>
+
+                <div class="gbm-param-row">
+                  <el-form-item label="CF阈值情景">
+                    <el-select v-model="gullyDamThresholdMode">
+                      <el-option label="基准阈值：CF < -8.572" value="-8.572" />
+                      <el-option label="收紧5%：CF < -9.0006" value="-9.0006" />
+                      <el-option label="收紧10%：CF < -9.4292" value="-9.4292" />
+                      <el-option label="自定义阈值" value="custom" />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="泥石流密度 γb">
+                    <el-input v-model="gullyDamDefaultGammaB" type="number" />
+                  </el-form-item>
+                  <el-form-item label="主河水密度 γm">
+                    <el-input v-model="gullyDamDefaultGammaM" type="number" />
+                  </el-form-item>
+                </div>
+                <el-form-item v-if="gullyDamThresholdMode === 'custom'" label="自定义CF阈值" class="gully-dam-wide-field">
+                  <el-input v-model="gullyDamCustomThreshold" type="number" />
+                </el-form-item>
+
+                <div class="gdm-grid gdm-grid-4">
+                  <el-form-item label="入汇角取值方式">
+                    <el-select v-model="gullyDamScenario.flowAngleSource">
+                      <el-option label="优先读取 Shapefile 属性" value="attribute" />
+                      <el-option label="统一使用默认入汇角" value="default" />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="默认入汇角 θ（°）"><el-input v-model="gullyDamScenario.defaultTheta" /></el-form-item>
+                  <el-form-item label="主河单宽流量 Qm/Bm"><el-input v-model="gullyDamScenario.mainUnitFlow" /></el-form-item>
+                  <el-form-item label="支沟单宽流量 Qb/Bb"><el-input v-model="gullyDamScenario.tributaryUnitFlow" /></el-form-item>
+                </div>
+
+                <div class="gully-dam-formula-grid">
+                  <div><span>单宽流量比</span><code>FR = (Qm/Bm) / (Qb/Bb)</code></div>
+                  <div><span>堵江综合判据</span><code>CF = ln(FR) − 0.883(1−cosθ)² − 2.587(γb/γm)</code></div>
+                  <div><span>临界流量比</span><code>K = exp(CF阈值 − CF)</code></div>
+                </div>
+              </section>
+
+              <section class="gdm-stage-card">
+                <div class="gdm-stage-heading">
+                  <b>04</b>
+                  <div>
+                    <strong>分级矩阵</strong>
+                    <small>由“源区发生条件 × 链式堵江条件”划定冰川泥石流灾害链风险源等级</small>
+                  </div>
+                  <span>输出：Ⅰ—Ⅳ级风险源</span>
+                </div>
+
+                <div class="gdm-matrix">
+                  <div class="gdm-matrix-corner">发生条件 / 堵江条件</div>
+                  <div class="gdm-matrix-head">CF < -8.572</div>
+                  <div class="gdm-matrix-head">CF ≥ -8.572</div>
+                  <div class="gdm-matrix-rowhead">极高 / 高易发</div>
+                  <div class="gdm-grade gdm-grade-1">Ⅰ级</div>
+                  <div class="gdm-grade gdm-grade-3">Ⅲ级</div>
+                  <div class="gdm-matrix-rowhead">中 / 低 / 极低</div>
+                  <div class="gdm-grade gdm-grade-2">Ⅱ级</div>
+                  <div class="gdm-grade gdm-grade-4">Ⅳ级</div>
+                </div>
+
+                <div class="gdm-grid gdm-grid-3">
+                  <el-form-item label="Ⅰ级矩阵权重"><el-input v-model="gullyDamScenario.matrixIWeight" /></el-form-item>
+                  <el-form-item label="Ⅱ级矩阵权重"><el-input v-model="gullyDamScenario.matrixIIWeight" /></el-form-item>
+                  <el-form-item label="Ⅲ级矩阵权重"><el-input v-model="gullyDamScenario.matrixIIIWeight" /></el-form-item>
+                </div>
+                <p class="gdm-implementation-note">
+                  当前计算仍按 Shapefile 属性、CF 阈值和 γb/γm 执行；易发性主控指标、缺失字段补齐、沟谷细化和分级矩阵权重用于本轮判识配置展示。
+                </p>
+              </section>
+
               <el-form-item class="gbm-actions">
-                <el-button
-                  type="primary"
-                  class="gbm-submit"
-                  :loading="gullyDamSubmitting"
-                  @click="submitGullyDam"
-                  >计算并加载结果</el-button
-                >
+                <el-button type="primary" class="gbm-submit" :loading="gullyDamSubmitting" @click="submitGullyDam">
+                  执行判识并加载结果
+                </el-button>
                 <el-button class="gbm-cancel" @click="dialogVisibleGullyDam = false">取消</el-button>
               </el-form-item>
             </el-form>
@@ -2701,6 +2816,30 @@ const gullyDamThresholdMode = ref('-8.572')
 const gullyDamCustomThreshold = ref(-8.572)
 const gullyDamDefaultGammaB = ref(2.1)
 const gullyDamDefaultGammaM = ref(1.0)
+const gullyDamScenario = reactive({
+  defaultCrs: 'EPSG:32646',
+  temperature: '5.0',
+  faultDistance: '30000',
+  glacierRatio: '15',
+  precipitation: '700',
+  riverDistance: '500',
+  slopeAspect: '180',
+  curvature: '0.002',
+  ndvi: '0.001',
+  relief: '250',
+  sourceGrades: ['极高', '高'],
+  subBasinMinArea: '0.5',
+  gullyMinLength: '1000',
+  confluenceSnap: '60',
+  topologyCheck: true,
+  flowAngleSource: 'attribute',
+  defaultTheta: '45',
+  mainUnitFlow: '120',
+  tributaryUnitFlow: '20',
+  matrixIWeight: '1.0',
+  matrixIIWeight: '0.8',
+  matrixIIIWeight: '0.5',
+})
 
 // --- 全域风险分析 ---
 const dialogVisibleQuanYu = ref(false)
@@ -5392,6 +5531,30 @@ const resetGullyDamInputs = () => {
   gullyDamCustomThreshold.value = -8.572
   gullyDamDefaultGammaB.value = 2.1
   gullyDamDefaultGammaM.value = 1.0
+  Object.assign(gullyDamScenario, {
+    defaultCrs: 'EPSG:32646',
+    temperature: '5.0',
+    faultDistance: '30000',
+    glacierRatio: '15',
+    precipitation: '700',
+    riverDistance: '500',
+    slopeAspect: '180',
+    curvature: '0.002',
+    ndvi: '0.001',
+    relief: '250',
+    sourceGrades: ['极高', '高'],
+    subBasinMinArea: '0.5',
+    gullyMinLength: '1000',
+    confluenceSnap: '60',
+    topologyCheck: true,
+    flowAngleSource: 'attribute',
+    defaultTheta: '45',
+    mainUnitFlow: '120',
+    tributaryUnitFlow: '20',
+    matrixIWeight: '1.0',
+    matrixIIWeight: '0.8',
+    matrixIIIWeight: '0.5',
+  })
   uploadRefGullyDam.value?.clearFiles?.()
 }
 
@@ -8043,6 +8206,201 @@ const resetSeismicInputs = () => {
   }
 }
 /* 冰川泥石流风险源判识模型 */
+:deep(.el-dialog.gully-dam-dialog) {
+  width: min(920px, calc(100vw - 32px)) !important;
+}
+
+.gdm-route-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gdm-route-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(80, 184, 255, 0.24);
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(10, 44, 78, 0.72), rgba(7, 25, 45, 0.55));
+}
+
+.gdm-route-step {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.gdm-route-step b {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: #06192c;
+  font-size: 12px;
+  background: linear-gradient(135deg, #7fe7ff, #4b8fff);
+  box-shadow: 0 0 12px rgba(85, 190, 255, 0.38);
+}
+
+.gdm-route-step span {
+  color: #e5f5ff;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.gdm-route-step small {
+  color: #8eb8d7;
+  font-size: 11px;
+}
+
+.gdm-route-bar > i {
+  display: none;
+}
+
+.gdm-stage-card {
+  padding: 14px;
+  border: 1px solid rgba(97, 181, 255, 0.2);
+  border-radius: 10px;
+  background: rgba(4, 18, 33, 0.56);
+}
+
+.gdm-stage-heading {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(104, 181, 255, 0.14);
+}
+
+.gdm-stage-heading > b {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: #81e9ff;
+  border: 1px solid rgba(91, 208, 255, 0.48);
+  background: rgba(23, 99, 149, 0.2);
+}
+
+.gdm-stage-heading > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gdm-stage-heading strong {
+  color: #e6f6ff;
+  font-size: 15px;
+}
+
+.gdm-stage-heading small {
+  color: #8eb8d7;
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.gdm-stage-heading > span {
+  padding: 4px 9px;
+  border-radius: 999px;
+  color: #8ceaff;
+  font-size: 11px;
+  white-space: nowrap;
+  background: rgba(36, 143, 211, 0.14);
+  border: 1px solid rgba(80, 196, 255, 0.24);
+}
+
+.gdm-subtitle {
+  margin: 10px 0 6px;
+  color: #9fd4f5;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.gdm-grid {
+  display: grid;
+  gap: 10px 12px;
+}
+
+.gdm-grid-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.gdm-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.gdm-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.gdm-grid :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+
+.gdm-matrix {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  overflow: hidden;
+  border: 1px solid rgba(104, 181, 255, 0.22);
+  border-radius: 8px;
+}
+
+.gdm-matrix > div {
+  display: grid;
+  place-items: center;
+  min-height: 42px;
+  padding: 6px;
+  color: #dceeff;
+  font-size: 12px;
+  border-right: 1px solid rgba(104, 181, 255, 0.14);
+  border-bottom: 1px solid rgba(104, 181, 255, 0.14);
+}
+
+.gdm-matrix-corner,
+.gdm-matrix-head,
+.gdm-matrix-rowhead {
+  color: #9fc6e6 !important;
+  font-weight: 600;
+  background: rgba(18, 61, 94, 0.36);
+}
+
+.gdm-grade {
+  font-weight: 800;
+  font-size: 15px !important;
+}
+
+.gdm-grade-1 { color: #ff6464 !important; background: rgba(180, 34, 34, 0.2); }
+.gdm-grade-2 { color: #ffad42 !important; background: rgba(180, 105, 24, 0.18); }
+.gdm-grade-3 { color: #ffe36e !important; background: rgba(154, 130, 21, 0.18); }
+.gdm-grade-4 { color: #69e0bf !important; background: rgba(24, 137, 106, 0.16); }
+
+.gdm-implementation-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid rgba(92, 199, 255, 0.55);
+  color: #8fb6d3;
+  font-size: 11.5px;
+  line-height: 17px;
+  background: rgba(20, 69, 105, 0.18);
+}
+
+@media (max-width: 760px) {
+  .gdm-route-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gdm-grid-5, .gdm-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gdm-stage-heading { grid-template-columns: auto 1fr; }
+  .gdm-stage-heading > span { grid-column: 2; justify-self: start; }
+}
+
 .gully-dam-file-hint {
   grid-column: 1 / -1;
   margin-top: -5px;
