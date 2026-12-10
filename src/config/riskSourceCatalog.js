@@ -81,7 +81,7 @@ export const RISK_SOURCE_LAYER_DEFS = [
     legend: itemLegend('区域水系', [{ label: '区域水系', color: '#4cc9f0', shape: 'line' }]),
   }),
 
-  makeLayer(62011, '沟谷细化流域', 'gully_catchments_601', 'vector', {
+  makeLayer(62011, '细化沟谷流域与易发性分级', 'gully_catchments_601', 'vector', {
     legend: itemLegend('沟谷易发性', [
       { label: '极高', color: '#ef476f', shape: 'polygon' },
       { label: '高', color: '#f9844a', shape: 'polygon' },
@@ -90,16 +90,16 @@ export const RISK_SOURCE_LAYER_DEFS = [
       { label: '低', color: '#2ec4b6', shape: 'polygon' },
     ]),
   }),
-  makeLayer(62012, '主沟道', 'gully_main_channels_601', 'vector', {
+  makeLayer(62012, '主沟道与受纳河拓扑', 'gully_main_channels_601', 'vector', {
     legend: itemLegend('主沟道', [{ label: '601条主沟道', color: '#2ec4b6', shape: 'line' }]),
   }),
-  makeLayer(62013, '沟口点', 'gully_outlets_601', 'point', {
+  makeLayer(62013, '沟口堆积扇', 'gully_outlets_601', 'point', {
     legend: itemLegend('沟口点', [{ label: '601个沟口点', color: '#f9c74f', shape: 'point' }]),
   }),
   makeLayer(62014, '正式汇入口', 'river_confluences_515', 'point', {
     legend: itemLegend('正式汇入口', [{ label: '515个正式汇入口', color: '#7bdff2', shape: 'point' }]),
   }),
-  makeLayer(62021, '沟谷堵江评价与分级', 'damming_assessment_601', 'vector', {
+  makeLayer(62021, '堵江危险性评价与分级', 'damming_assessment_601', 'vector', {
     legend: itemLegend('堵江危险等级', [
       { label: 'Ⅰ级 高', color: '#ff4d4f', shape: 'polygon' },
       { label: 'Ⅱ级 较高', color: '#ff9f43', shape: 'polygon' },
@@ -215,6 +215,63 @@ export const RISK_SOURCE_FIELD_LABELS = {
   major_rivers: {
     river_name: '河流名称',
   },
+  gully_catchments_601: {
+    basin_code: '流域编号',
+    dis_name: '沟谷名称',
+    name: '沟谷名称',
+    receiver: '受纳主河',
+    sus_lvl: '易发性等级',
+    sus_cn: '易发性描述',
+    area_km2: '流域面积（km²）',
+  },
+  gully_main_channels_601: {
+    basin_code: '流域编号',
+    dis_name: '沟谷名称',
+    name: '沟谷名称',
+    receiver: '受纳主河',
+    length_km: '主沟道长度（km）',
+  },
+  gully_outlets_601: {
+    basin_code: '流域编号',
+    dis_name: '沟谷名称',
+    name: '沟谷名称',
+    receiver: '受纳主河',
+    fan_area_km2: '沟口堆积扇面积（km²）',
+  },
+  river_confluences_515: {
+    basin_code: '流域编号',
+    dis_name: '沟谷名称',
+    receiver: '受纳主河',
+    theta_deg: '入汇角（°）',
+    qm: '主河单宽流量',
+    qb: '支沟单宽流量',
+    bm: '主河宽度（m）',
+    bb: '支沟宽度（m）',
+  },
+  damming_assessment_601: {
+    basin_code: '流域编号',
+    dis_name: '沟谷名称',
+    receiver: '受纳主河',
+    haz_lvl: '堵江危险等级',
+    haz_cn: '堵江危险描述',
+    CF: '堵江综合判据 CF',
+    K_ratio: '临界流量比 K',
+    FR: '单宽流量比 FR',
+    theta_deg: '入汇角（°）',
+    cf_stat: '堵江判定',
+  },
+  predicted_damming_points_44: {
+    basin_code: '统一编号',
+    sample_id: '样本编号',
+    dis_name: '沟谷名称',
+    receiver: '受纳主河',
+    haz_lvl: '危险等级',
+    haz_cn: '危险描述',
+    CF: '堵江综合判据 CF',
+    K_ratio: '临界流量比 K',
+    theta_deg: '入汇角（°）',
+    cf_stat: '可能堵江',
+  },
 }
 
 export const riskSourceImageUrl = relativePath => {
@@ -277,15 +334,37 @@ export const RISK_SOURCE_TREE_NODE = {
       id: 62,
       name: '冰川泥石流灾害链风险源',
       children: [
-        { id: 6201, name: '发生条件', children: [{ id: 621, name: '历史数据模拟' }] },
-        { id: 6202, name: '沟道输移与汇入主河', children: treeLayers(62011, 62014) },
+        {
+          id: 6201,
+          name: '冰川泥石流发生',
+          children: [
+            { id: 621, name: '研究区流域尺度泥石流易发性模拟结果' },
+            { id: 62011, name: '细化沟谷流域与易发性分级' },
+          ],
+        },
+        {
+          id: 6202,
+          name: '沟道输移与汇入主河',
+          children: [
+            { id: 62012, name: '主沟道与受纳河拓扑' },
+            { id: 62013, name: '沟口堆积扇' },
+            { id: 62014, name: '正式汇入口' },
+          ],
+        },
         {
           id: 6203,
           name: '堆积堵塞主河',
           children: [
             { id: 622, name: '历史未堵江点（对照，默认关闭）' },
-            { id: 623, name: '历史堵江点' },
-            ...treeLayers(62021, 62022),
+            { id: 623, name: '历史堵江点（支持现场影像）' },
+          ],
+        },
+        {
+          id: 6204,
+          name: '堰塞溃决致灾',
+          children: [
+            { id: 62021, name: '堵江危险性评价与分级' },
+            { id: 62022, name: '预测堵江点（支持模拟示意图）' },
           ],
         },
       ],
@@ -302,6 +381,7 @@ export const RISK_SOURCE_TREE_NODE = {
 }
 
 export const RISK_BASE_TREE_NODE = RISK_SOURCE_TREE_NODE.children.find(node => node.id === 61)
+export const RISK_GLACIER_TREE_NODE = RISK_SOURCE_TREE_NODE.children.find(node => node.id === 62)
 
 const collectLeafIds = node => {
   if (!node?.children?.length) return [node?.id].filter(Number.isFinite)
@@ -309,6 +389,7 @@ const collectLeafIds = node => {
 }
 
 export const RISK_BASE_LEAF_IDS = collectLeafIds(RISK_BASE_TREE_NODE)
+export const RISK_GLACIER_LEAF_IDS = collectLeafIds(RISK_GLACIER_TREE_NODE)
 
 const collectParentChildren = nodes => Object.fromEntries(
   nodes.flatMap(node => {

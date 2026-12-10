@@ -557,12 +557,12 @@
         <!-- 静态数据卡片：冰川泥石流风险源（与资源目录勾选同源） -->
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
-          <el-popover width="290" trigger="click" placement="right-start" popper-class="data-layer-popover">
+          <el-popover width="360" trigger="click" placement="right-start" popper-class="data-layer-popover">
             <template #reference>
               <el-button :plain="true"
                 ><span>冰川泥石流灾害链风险源</span>
-                <span v-if="dataLayerCount([621, 622, 623])" class="data-layer-count"
-                  >{{ dataLayerCount([621, 622, 623]) }}/3</span
+                <span v-if="dataLayerCount(RISK_GLACIER_LEAF_IDS)" class="data-layer-count"
+                  >{{ dataLayerCount(RISK_GLACIER_LEAF_IDS) }}/{{ RISK_GLACIER_LEAF_IDS.length }}</span
                 ></el-button
               >
             </template>
@@ -570,20 +570,24 @@
               <div class="data-layer-panel-head">
                 <span>冰川泥石流风险源</span>
                 <span class="data-layer-panel-actions">
-                  <a href="#" @click.prevent="selectAllDataLayers([621, 622, 623], true)">全选</a>
-                  <a href="#" @click.prevent="selectAllDataLayers([621, 622, 623], false)">清空</a>
+                  <a href="#" @click.prevent="selectAllDataLayers(RISK_GLACIER_LEAF_IDS, true)">全选</a>
+                  <a href="#" @click.prevent="selectAllDataLayers(RISK_GLACIER_LEAF_IDS, false)">清空</a>
                 </span>
               </div>
               <p class="data-layer-panel-hint">
-                勾选即在地图上加载，与「资源目录」勾选状态同步
+                按“冰川泥石流发生—沟道输移·汇入主河—堆积堵塞主河—堰塞溃决致灾”浏览；勾选后与资源目录同步加载。
               </p>
-              <el-checkbox
-                v-for="item in dataLayerGroups.glacierSource"
-                :key="item.id"
-                :model-value="isDataLayerChecked(item.id)"
-                @change="v => toggleDataLayerItem(item.id, v)"
-                >{{ item.label }}</el-checkbox
-              >
+              <el-tree
+                ref="glacierRiskTreeRef"
+                class="data-layer-tree"
+                :data="glacierRiskTreeData"
+                :props="{ label: 'name', children: 'children' }"
+                node-key="id"
+                show-checkbox
+                default-expand-all
+                :expand-on-click-node="false"
+                @check="handleGlacierRiskTreeCheck"
+              />
             </div>
           </el-popover>
         </div>
@@ -2637,7 +2641,12 @@ import {
   validateSdpAlphaChainInputs,
 } from '../utils/sdpAlphaChain'
 import { buildDynamicsRenderResult } from '../utils/dynamicsResult'
-import { RISK_BASE_LEAF_IDS, RISK_BASE_TREE_NODE } from '../config/riskSourceCatalog'
+import {
+  RISK_BASE_LEAF_IDS,
+  RISK_BASE_TREE_NODE,
+  RISK_GLACIER_LEAF_IDS,
+  RISK_GLACIER_TREE_NODE,
+} from '../config/riskSourceCatalog'
 import { diffLayerSelection } from '../utils/layerTreeSelection'
 
 // 「数值计算模型集」里的静态数据卡片：勾选状态与可用时段由 MapHome（资源目录同一套管线）下传
@@ -3236,11 +3245,6 @@ let $emit = defineEmits([
 // ===== 模型集里的静态数据卡片（与资源目录同源）=====
 // 每个卡片对应资源目录里的一组叶子节点，勾选即调用资源目录同一条加载管线
 const dataLayerGroups = {
-  glacierSource: [
-    { id: 621, label: '历史数据模拟' },
-    { id: 622, label: '历史未堵江点' },
-    { id: 623, label: '历史堵江点' },
-  ],
   population: [{ id: 732, label: '人口提取' }],
   vulnerability: [
     { id: 741, label: '1 层建筑物脆弱性' },
@@ -3273,24 +3277,38 @@ const isDataLayerChecked = id => (props.dataLayerChecked || []).includes(id)
 const dataLayerCount = ids => (ids || []).filter(id => isDataLayerChecked(id)).length
 const toggleDataLayerItem = (id, checked) => $emit('dataLayerToggle', { id, checked })
 const riskBaseTreeRef = ref(null)
+const glacierRiskTreeRef = ref(null)
 const riskBaseTreeData = RISK_BASE_TREE_NODE.children
-const selectedRiskBaseLeafIds = () => RISK_BASE_LEAF_IDS.filter(id => isDataLayerChecked(id))
-const syncRiskBaseTree = () => {
+const glacierRiskTreeData = RISK_GLACIER_TREE_NODE.children
+const syncLayerTree = (treeRef, leafIds) => {
   nextTick(() => {
-    riskBaseTreeRef.value?.setCheckedKeys(selectedRiskBaseLeafIds(), false)
+    const checked = leafIds.filter(id => isDataLayerChecked(id))
+    treeRef.value?.setCheckedKeys(checked, false)
   })
 }
-const handleRiskBaseTreeCheck = () => {
+const handleLayerTreeCheck = (treeRef, leafIds) => {
   nextTick(() => {
-    const checked = (riskBaseTreeRef.value?.getCheckedKeys(false) || [])
+    const checked = (treeRef.value?.getCheckedKeys(false) || [])
       .map(Number)
-      .filter(id => RISK_BASE_LEAF_IDS.includes(id))
-    const { added, removed } = diffLayerSelection(selectedRiskBaseLeafIds(), checked)
+      .filter(id => leafIds.includes(id))
+    const previous = leafIds.filter(id => isDataLayerChecked(id))
+    const { added, removed } = diffLayerSelection(previous, checked)
     removed.forEach(id => toggleDataLayerItem(id, false))
     added.forEach(id => toggleDataLayerItem(id, true))
   })
 }
-watch(() => props.dataLayerChecked, syncRiskBaseTree, { deep: true, immediate: true })
+const syncRiskBaseTree = () => syncLayerTree(riskBaseTreeRef, RISK_BASE_LEAF_IDS)
+const syncGlacierRiskTree = () => syncLayerTree(glacierRiskTreeRef, RISK_GLACIER_LEAF_IDS)
+const handleRiskBaseTreeCheck = () => handleLayerTreeCheck(riskBaseTreeRef, RISK_BASE_LEAF_IDS)
+const handleGlacierRiskTreeCheck = () => handleLayerTreeCheck(glacierRiskTreeRef, RISK_GLACIER_LEAF_IDS)
+watch(
+  () => props.dataLayerChecked,
+  () => {
+    syncRiskBaseTree()
+    syncGlacierRiskTree()
+  },
+  { deep: true, immediate: true },
+)
 const selectAllDataLayers = (ids, checked) => {
   ;(ids || []).forEach(id => {
     if (isDataLayerChecked(id) !== checked) toggleDataLayerItem(id, checked)
