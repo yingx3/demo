@@ -2038,7 +2038,7 @@ function applySuscOverlayPresentation(enabled) {
     const style = entity.suscStyle
     if (!style || !entity.polygon) continue
     const levelColor = Cesium.Color.fromCssColorString(style.color)
-    const fillAlpha = enabled ? 0.22 : style.alpha
+    const fillAlpha = enabled ? 0.5 : style.alpha
     entity.polygon.fill = true
     entity.polygon.material = new Cesium.ColorMaterialProperty(levelColor.withAlpha(fillAlpha))
     entity.polygon.outline = true
@@ -2106,10 +2106,16 @@ function ensureSuscResultClickHandler() {
       badgeColor: String(level).includes('极高') || String(level).toLowerCase().includes('very high') ? '#d43030' : '#e68d1a',
       rows,
       hint: '可进入阶段二查看该流域细化沟谷与汇入口堵江判识结果。',
-      actions: [{
-        label: '查看关联沟谷',
-        onClick: () => leThRef.value?.enterRiskChainStage2FromBasin?.(String(code)),
-      }],
+      actions: [
+        {
+          label: '编辑参数并试算',
+          onClick: () => leThRef.value?.openBasinScenarioEditor?.({ ...props, Id: code }),
+        },
+        {
+          label: '查看关联沟谷',
+          onClick: () => leThRef.value?.enterRiskChainStage2FromBasin?.(String(code)),
+        },
+      ],
     })
     viewer.value.selectedEntity = undefined
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
@@ -6426,6 +6432,9 @@ const gullyDamResultManager = createGullyDamResultLayerManager({
   formatValue: fmtWmsValue,
   onResultClick: () => {
     gullyDamPopupGuardUntil = performance.now() + 2000
+  },
+  onEditResult: props => {
+    leThRef.value?.openGullyScenarioEditor?.(props)
   },
   onLegendChange: visible => {
     riskResultStage2Available.value = Boolean(visible)

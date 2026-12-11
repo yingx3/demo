@@ -2799,6 +2799,72 @@
       </div>
     </el-dialog>
 
+  <el-dialog
+    v-model="basinScenarioVisible"
+    width="760px"
+    :close-on-click-modal="false"
+    class="dialog_lightGBM scenario-dialog"
+    append-to-body
+  >
+    <template #header>
+      <div class="model-dialog-heading">
+        <span class="model-dialog-title">流域单元参数试算</span>
+        <span class="model-dialog-subtitle">流域 {{ basinScenarioCode }}</span>
+      </div>
+    </template>
+    <el-form label-position="top" class="form_gbm gbm-form">
+      <div class="scenario-field-grid">
+        <el-form-item v-for="item in GBM_EDIT_FIELDS" :key="item.key" :label="item.label">
+          <el-input v-model="basinScenario[item.key]" type="number" />
+        </el-form-item>
+      </div>
+      <div v-if="basinScenarioResult" class="scenario-result">
+        <span>修改后发生概率 <b>{{ Number(basinScenarioResult.probability || 0).toFixed(4) }}</b></span>
+        <span>修改后易发性等级 <b>{{ basinScenarioResult.level || '—' }}</b></span>
+      </div>
+      <el-form-item class="gbm-actions">
+        <el-button type="primary" class="gbm-submit" :loading="basinScenarioRunning" @click="runBasinScenario">{{ basinScenarioResult ? '重新评估' : '开始试算' }}</el-button>
+        <el-button class="gbm-cancel" @click="basinScenarioVisible = false">关闭</el-button>
+      </el-form-item>
+    </el-form>
+  </el-dialog>
+
+  <el-dialog
+    v-model="gullyScenarioVisible"
+    width="680px"
+    :close-on-click-modal="false"
+    class="dialog_lightGBM scenario-dialog"
+    append-to-body
+  >
+    <template #header>
+      <div class="model-dialog-heading">
+        <span class="model-dialog-title">沟谷参数试算</span>
+        <span class="model-dialog-subtitle">沟谷 {{ gullyScenarioCode }}</span>
+      </div>
+    </template>
+    <el-form label-position="top" class="form_gbm gbm-form">
+      <div class="scenario-field-grid">
+        <el-form-item label="主河流量 Qm"><el-input v-model="gullyScenario.Qm" type="number" /></el-form-item>
+        <el-form-item label="主河宽度 Bm"><el-input v-model="gullyScenario.Bm" type="number" /></el-form-item>
+        <el-form-item label="支沟流量 Qb"><el-input v-model="gullyScenario.Qb" type="number" /></el-form-item>
+        <el-form-item label="支沟宽度 Bb"><el-input v-model="gullyScenario.Bb" type="number" /></el-form-item>
+        <el-form-item label="入汇角 θ（°）"><el-input v-model="gullyScenario.theta_deg" type="number" /></el-form-item>
+        <el-form-item label="泥石流密度 γb"><el-input v-model="gullyScenario.gamma_b" type="number" /></el-form-item>
+        <el-form-item label="主河水密度 γm"><el-input v-model="gullyScenario.gamma_m" type="number" /></el-form-item>
+      </div>
+      <div v-if="gullyScenarioResult" class="scenario-result scenario-result-grid">
+        <span>CF阈值 <b>{{ gullyScenarioResult.threshold.toFixed(4) }}</b></span>
+        <span>FR <b>{{ gullyScenarioResult.FR.toFixed(4) }}</b></span>
+        <span>CF <b>{{ gullyScenarioResult.CF.toFixed(4) }}</b></span>
+        <span>K <b>{{ gullyScenarioResult.K.toFixed(4) }}</b></span>
+        <span>判定 <b>{{ gullyScenarioResult.status }}</b></span>
+      </div>
+      <el-form-item class="gbm-actions">
+        <el-button type="primary" class="gbm-submit" @click="runGullyScenario">重新计算 CF</el-button>
+        <el-button class="gbm-cancel" @click="gullyScenarioVisible = false">关闭</el-button>
+      </el-form-item>
+    </el-form>
+  </el-dialog>
   </div>
 </template>
 
@@ -2903,6 +2969,8 @@ const resetRiskChainState = () => {
   riskChainStage.value = 1
   riskChainStage1Result.value = null
   riskChainStage2Result.value = null
+  basinScenarioVisible.value = false
+  gullyScenarioVisible.value = false
   resetGbmInputs()
   resetGullyDamInputs()
 }
@@ -2936,6 +3004,137 @@ const enterRiskChainStage2 = () => {
   }
   riskChainStage.value = 2
 }
+const GBM_FEATURE_DEFS = [
+  { key: 'Aspect', aliases: ['Aspect', 'aspect'], label: '坡向', edit: true },
+  { key: 'Curvature', aliases: ['Curvature', 'curvature'], label: '曲率', edit: true },
+  { key: 'Fault distance', aliases: ['FaultDist', 'Fault distance', 'Fault dist'], label: '距断层距离', edit: true },
+  { key: 'Glacier area ratio', aliases: ['GlacierRat', 'Glacier area ratio', 'Glacier ar'], label: '冰川面积比例', edit: true },
+  { key: 'Gully gradient', aliases: ['GullyGrad', 'Gully gradient', 'Gully grad'], label: '沟道比降', edit: false },
+  { key: 'NDVI', aliases: ['NDVI', 'ndvi'], label: 'NDVI', edit: true },
+  { key: 'Precipitation', aliases: ['Precip', 'Precipitation', 'Precipitat'], label: '降水量', edit: true },
+  { key: 'Relief amplitude', aliases: ['ReliefAmp', 'Relief amplitude', 'Relief amp'], label: '起伏度', edit: true },
+  { key: 'Slope', aliases: ['Slope', 'slope'], label: '坡度', edit: true },
+  { key: 'Soil thickness', aliases: ['SoilThick', 'Soil thickness', 'Soil thick'], label: '土壤厚度', edit: false },
+  { key: 'SPI', aliases: ['SPI', 'spi'], label: 'SPI', edit: false },
+  { key: 'Stream Distance', aliases: ['StreamDist', 'Stream Distance', 'Stream Dis'], label: '距河流距离', edit: true },
+  { key: 'Surface roughness', aliases: ['SurfRough', 'Surface roughness', 'Surface ro'], label: '地表粗糙度', edit: false },
+  { key: 'Temperature', aliases: ['Temp', 'Temperature', 'Temperatur'], label: '气温', edit: false },
+  { key: 'TWI', aliases: ['TWI', 'twi'], label: 'TWI', edit: false },
+]
+const GBM_EDIT_FIELDS = GBM_FEATURE_DEFS.filter(item => item.edit)
+
+const basinScenarioVisible = ref(false)
+const basinScenarioRunning = ref(false)
+const basinScenarioCode = ref('')
+const basinScenarioResult = ref(null)
+const basinScenario = reactive(Object.fromEntries(GBM_FEATURE_DEFS.map(item => [item.key, ''])))
+let basinScenarioRequestSeq = 0
+
+const readScenarioValue = (props, aliases) => {
+  for (const alias of aliases) {
+    if (props?.[alias] !== undefined && props[alias] !== null && props[alias] !== '') {
+      return String(props[alias])
+    }
+  }
+  const entries = Object.entries(props || {})
+  for (const alias of aliases) {
+    const lower = alias.toLowerCase()
+    const found = entries.find(([key]) => key.toLowerCase() === lower)
+    if (found && found[1] !== undefined && found[1] !== null && found[1] !== '') return String(found[1])
+  }
+  return '0'
+}
+
+const openBasinScenarioEditor = props => {
+  basinScenarioRequestSeq += 1
+  basinScenarioRunning.value = false
+  basinScenarioCode.value = String(props?.Id ?? props?.id ?? props?.basin_code ?? '流域单元')
+  for (const item of GBM_FEATURE_DEFS) {
+    basinScenario[item.key] = readScenarioValue(props, item.aliases)
+  }
+  basinScenarioResult.value = null
+  basinScenarioVisible.value = true
+}
+
+const runBasinScenario = async () => {
+  if (basinScenarioRunning.value) return
+  const featureEntries = GBM_FEATURE_DEFS.map(item => [item.key, Number(basinScenario[item.key])])
+  if (featureEntries.some(([, value]) => !Number.isFinite(value))) {
+    ElMessage.warning('请检查流域参数，所有输入项都必须是有效数字')
+    return
+  }
+  const requestId = ++basinScenarioRequestSeq
+  basinScenarioRunning.value = true
+  try {
+    const result = await modelService.predictGbmSingle({
+      features: Object.fromEntries(featureEntries),
+      breaks: riskChainStage1Result.value?.breaks || [],
+    })
+    if (requestId === basinScenarioRequestSeq) basinScenarioResult.value = result
+  } catch (error) {
+    if (requestId === basinScenarioRequestSeq) {
+      const detail = error?.response?.data || error?.message || error
+      ElMessage.error('单流域推理失败：' + (typeof detail === 'string' ? detail : JSON.stringify(detail)))
+    }
+  } finally {
+    if (requestId === basinScenarioRequestSeq) basinScenarioRunning.value = false
+  }
+}
+
+const gullyScenarioVisible = ref(false)
+const gullyScenarioCode = ref('')
+const gullyScenarioResult = ref(null)
+const gullyScenario = reactive({
+  Qm: '', Bm: '', Qb: '', Bb: '', theta_deg: '', gamma_b: '2.1', gamma_m: '1.0',
+})
+
+const openGullyScenarioEditor = props => {
+  gullyScenarioCode.value = String(props?.gully_name || props?.sample_id || props?.basin_code || '沟谷单元')
+  for (const key of Object.keys(gullyScenario)) {
+    const aliases = key === 'theta_deg' ? ['theta_deg', 'theta'] : [key, key.toLowerCase()]
+    gullyScenario[key] = readScenarioValue(props, aliases)
+  }
+  gullyScenarioResult.value = null
+  gullyScenarioVisible.value = true
+}
+
+const runGullyScenario = () => {
+  const values = Object.fromEntries(
+    Object.entries(gullyScenario).map(([key, value]) => [key, Number(value)]),
+  )
+  if (![values.Qm, values.Bm, values.Qb, values.Bb].every(v => Number.isFinite(v) && v > 0)) {
+    ElMessage.warning('Qm、Bm、Qb、Bb 必须为正数')
+    return
+  }
+  if (!Number.isFinite(values.gamma_b) || values.gamma_b <= 0 ||
+      !Number.isFinite(values.gamma_m) || values.gamma_m <= 0) {
+    ElMessage.warning('泥石流密度和主河水密度必须为正数')
+    return
+  }
+  if (!Number.isFinite(values.theta_deg) || values.theta_deg < 0 || values.theta_deg > 180) {
+    ElMessage.warning('入汇角必须在 0°—180° 之间')
+    return
+  }
+  const threshold = currentGullyDamThreshold()
+  if (!Number.isFinite(threshold)) {
+    ElMessage.warning('请先设置有效的 CF 阈值')
+    return
+  }
+  const fr = (values.Qm / values.Bm) / (values.Qb / values.Bb)
+  const cf = Math.log(fr)
+    - 0.883 * Math.pow(1 - Math.cos(values.theta_deg * Math.PI / 180), 2)
+    - 2.587 * (values.gamma_b / values.gamma_m)
+  const k = Math.exp(threshold - cf)
+  gullyScenarioResult.value = {
+    threshold,
+    FR: fr,
+    CF: cf,
+    K: k,
+    dam: cf < threshold,
+    status: cf < threshold ? '可能堵江' : '未达堵江阈值',
+  }
+}
+
 const gullyDamScenario = reactive({
   defaultCrs: 'EPSG:32646',
   temperature: '5.0',
@@ -5377,6 +5576,8 @@ const handleUploadSuccessGBM = async (response, file, fileList) => {
   try {
     const resp = await modelService.postGBM([shpEntry], form_BGM)
     const stageSummary = summarizeSusceptibilityGeoJson(resp?.data?.geojson)
+    stageSummary.breaks = Array.isArray(resp?.data?.breaks) ? resp.data.breaks : []
+    stageSummary.geojson = resp?.data?.geojson || null
     riskChainStage1Result.value = stageSummary
     riskChainStage2Result.value = null
     riskChainStage.value = 1
@@ -6008,6 +6209,8 @@ defineExpose({
   onAvainitPolygonDrawn,
   enterRiskChainStage2FromBasin,
   resetRiskChainState,
+  openBasinScenarioEditor,
+  openGullyScenarioEditor,
   onAvainitDrawCancelled,
   onKuijueBreachPicked,
   onKuijueBreachPickCancelled,
@@ -7645,6 +7848,48 @@ const resetSeismicInputs = () => {
 .gbm-file-field :deep(.el-input__wrapper) {
   border-radius: 8px 0 0 8px;
 }
+:deep(.el-dialog.scenario-dialog) {
+  width: min(760px, calc(100vw - 32px)) !important;
+  margin-top: 9vh;
+}
+
+.scenario-field-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.scenario-field-grid :deep(.el-form-item) {
+  margin-bottom: 0;
+}
+
+.scenario-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(80, 196, 255, 0.32);
+  border-radius: 8px;
+  color: #a9cee7;
+  background: rgba(15, 64, 102, 0.28);
+}
+
+.scenario-result b {
+  color: #7fe7ff;
+  font-size: 15px;
+}
+
+.scenario-result-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .scenario-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scenario-result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 #name_par.trigrs-section-label,
 #name_par_gbm.gbm-section-label,
 #name_par_gully_dam.gbm-section-label {

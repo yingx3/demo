@@ -94,6 +94,24 @@ FEATURE_ORDER = [
     "TWI",
 ]
 
+FEATURE_COLUMNS = {
+    "Aspect": "Aspect",
+    "Curvature": "Curvature",
+    "Fault distance": "FaultDist",
+    "Glacier area ratio": "GlacierRat",
+    "Gully gradient": "GullyGrad",
+    "NDVI": "NDVI",
+    "Precipitation": "Precip",
+    "Relief amplitude": "ReliefAmp",
+    "Slope": "Slope",
+    "Soil thickness": "SoilThick",
+    "SPI": "SPI",
+    "Stream Distance": "StreamDist",
+    "Surface roughness": "SurfRough",
+    "Temperature": "Temp",
+    "TWI": "TWI",
+}
+
 # ============================================================
 # 函数定义
 # ============================================================
@@ -157,7 +175,7 @@ def load_and_prepare_shapefile(shp_path, column_mapping, feature_order, front_de
     else:
         print(f"无缺失值\n")
 
-    return gdf, features_df
+    return gdf_renamed, features_df
 
 
 def perform_inference(model, scaler, features_df):
@@ -289,12 +307,15 @@ def save_results_to_shapefile(gdf, probabilities, classes, output_path):
 
     # 添加结果列
     gdf_output["susc_class"] = classes  # 分类
+    gdf_output["prob"] = probabilities
+    for canonical, alias in FEATURE_COLUMNS.items():
+        if canonical in gdf_output.columns:
+            gdf_output[alias] = gdf_output[canonical]
 
-    # 根据是否存在Id列选择保存字段
+    keep_cols = list(FEATURE_COLUMNS.values()) + ["prob", "susc_class", "geometry"]
     if "Id" in gdf_output.columns:
-        gdf_output = gdf_output[["Id", "susc_class", "geometry"]]
-    else:
-        gdf_output = gdf_output[["susc_class", "geometry"]]
+        keep_cols.insert(0, "Id")
+    gdf_output = gdf_output[keep_cols]
 
     # 保存Shapefile
     gdf_output.to_file(output_path, encoding="GBK")
@@ -317,6 +338,7 @@ def main():
 
         # 4. 使用Jenks分类
         classes, breaks = classify_by_jenks(probabilities, n_classes=5)
+        print("BREAKS_JSON=" + json.dumps([float(v) for v in breaks]))
 
         # 5. 保存结果
         save_results_to_shapefile(gdf, probabilities, classes, OUTPUT_SHP_PATH)
@@ -351,6 +373,7 @@ def run_inference(INPUT_SHP_PATH,front_values):
 
         # 4. 使用Jenks分类
         classes, breaks = classify_by_jenks(probabilities, n_classes=5)
+        print("BREAKS_JSON=" + json.dumps([float(v) for v in breaks]))
 
         # 5. 保存结果
         save_results_to_shapefile(gdf, probabilities, classes, OUTPUT_SHP_PATH)

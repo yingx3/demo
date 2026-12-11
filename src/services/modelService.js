@@ -80,6 +80,12 @@ const modelService = {
       { timeout: 300000 },
     )
   },
+  // 单流域易发性情景试算
+  predictGbmSingle(payload) {
+    return axios
+      .post('/testapi/admin/user/gbm_single', payload, { timeout: 120000 })
+      .then(r => r.data)
+  },
   runGullyDamming(formData) {
     return axios.post('/testapi/admin/user/gully_damming', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },

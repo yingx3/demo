@@ -26,6 +26,7 @@ export function createGullyDamResultLayerManager({
   formatValue,
   onLegendChange,
   onResultClick,
+  onEditResult,
 }) {
   let dataSource = null
   let clickHandler = null
@@ -189,6 +190,10 @@ export function createGullyDamResultLayerManager({
         ['临界流量比 K', formatValue(pick('K_ratio', 'k_ratio'))],
         ['CF阈值', formatValue(props.cf_threshold)],
       ],
+      actions: [{
+        label: '编辑参数并试算',
+        onClick: () => onEditResult?.({ ...props }),
+      }],
     })
     if (viewer) viewer.selectedEntity = undefined
   }
@@ -295,7 +300,7 @@ export function createGullyDamResultLayerManager({
       const props = entity.properties?.getValue?.(now) || entity.gullyDamProps || {}
       const level = hazardKey(props.haz_label)
       const color = Cesium.Color.fromCssColorString(HAZ_COLORS[level] || '#6f8fa8')
-      entity.polygon.material = color.withAlpha(level ? (overlayMode ? 0.52 : 0.68) : 0.16)
+      entity.polygon.material = color.withAlpha(level ? (overlayMode ? 0.68 : 0.68) : 0.16)
       entity.polygon.outline = true
       entity.polygon.outlineColor = level
         ? Cesium.Color.fromCssColorString('#06192b').withAlpha(0.92)
