@@ -581,6 +581,9 @@
         @click="setRiskResultDisplayMode('overlay')"
       >叠加</button>
     </div>
+    <div v-if="riskResultDisplayMode === 'overlay'" class="risk-result-layer-hint">
+      浅色边界：易发性背景　实色区域：堵江判识结果
+    </div>
   </div>
   <!-- 地形因子图层图例（随图层勾选自动显示） -->
   <div class="map-legend" v-if="legendLayers.length">
@@ -2016,18 +2019,45 @@ function refreshRiskResultLegends() {
   )
   const mode = riskResultDisplayMode.value
   if (mode !== 'stage2' && riskResultStage1Available.value && suscLegendDefinition) {
-    base.push(suscLegendDefinition)
+    base.push(mode === 'overlay'
+      ? { ...suscLegendDefinition, title: '易发性等级（叠加背景）' }
+      : suscLegendDefinition)
   }
   if (mode !== 'stage1' && riskResultStage2Available.value && gullyDamLegendDefinition) {
-    base.push(gullyDamLegendDefinition)
+    base.push(mode === 'overlay'
+      ? { ...gullyDamLegendDefinition, title: '堵江预测等级（叠加前景）' }
+      : gullyDamLegendDefinition)
   }
   legendLayers.value = base
+}
+
+function applySuscOverlayPresentation(enabled) {
+  if (!suscResultDataSource?.entities) return
+  const now = Cesium.JulianDate.now()
+  for (const entity of suscResultDataSource.entities.values) {
+    const style = entity.suscStyle
+    if (!style || !entity.polygon) continue
+    const levelColor = Cesium.Color.fromCssColorString(style.color)
+    const fillAlpha = enabled ? 0.035 : style.alpha
+    entity.polygon.fill = true
+    entity.polygon.material = new Cesium.ColorMaterialProperty(levelColor.withAlpha(fillAlpha))
+    entity.polygon.outline = true
+    const outlineColor = levelColor.withAlpha(enabled ? 0.85 : 1.0)
+    try {
+      entity.polygon.outlineColor = new Cesium.ConstantProperty(outlineColor)
+    } catch (err) {
+      entity.polygon.outlineColor = outlineColor
+    }
+  }
 }
 
 function setRiskResultDisplayMode(mode) {
   const next = ['stage1', 'stage2', 'overlay'].includes(mode) ? mode : 'stage2'
   riskResultDisplayMode.value = next
-  if (suscResultDataSource) suscResultDataSource.show = next !== 'stage2'
+  if (suscResultDataSource) {
+    suscResultDataSource.show = next !== 'stage2'
+    applySuscOverlayPresentation(next === 'overlay')
+  }
   gullyDamResultManager.setVisible(next !== 'stage1')
   refreshRiskResultLegends()
 }
@@ -2213,6 +2243,8 @@ function applySuscSymbology(dataSource) {
       const color = Cesium.Color.fromCssColorString(style.color).withAlpha(
         style.alpha,
       )
+      e.suscStyle = style
+      e.suscFillColor = color
 
       if (e.polygon) {
         // 移除高度设置，保持 clampToGround 效果
@@ -10332,6 +10364,13 @@ onBeforeUnmount(() => {
 .risk-result-layer-actions button:hover {
   color: #ffffff;
   border-color: rgba(56, 225, 255, 0.7);
+}
+
+.risk-result-layer-hint {
+  margin-top: 6px;
+  color: #9fc6e6;
+  font-size: 10.5px;
+  line-height: 15px;
 }
 
 .risk-result-layer-actions button.active {

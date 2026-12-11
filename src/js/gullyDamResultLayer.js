@@ -234,10 +234,12 @@ export function createGullyDamResultLayerManager({
       if (!entity.polygon) continue
       const level = hazardKey(props.haz_label)
       const color = Cesium.Color.fromCssColorString(HAZ_COLORS[level] || '#6f8fa8')
-      entity.polygon.material = color.withAlpha(level ? 0.55 : 0.16)
+      entity.polygon.material = color.withAlpha(level ? 0.68 : 0.16)
       entity.polygon.outline = true
-      entity.polygon.outlineColor = color.withAlpha(0.95)
-      entity.polygon.outlineWidth = 1
+      entity.polygon.outlineColor = level
+        ? Cesium.Color.fromCssColorString('#06192b').withAlpha(0.92)
+        : color.withAlpha(0.85)
+      entity.polygon.outlineWidth = level ? 1.5 : 1
     }
     ensureClickHandler()
     onLegendChange?.(true)
