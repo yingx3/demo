@@ -2910,7 +2910,6 @@ const switchRiskChainStage = stage => {
     return
   }
   riskChainStage.value = stage
-  if (stage === 2) loadRiskChainStage2Layers()
 }
 const enterRiskChainStage2FromBasin = basinCode => {
   if (!riskChainStage1Result.value) {
@@ -2919,8 +2918,7 @@ const enterRiskChainStage2FromBasin = basinCode => {
   }
   dialogVisibleGullyDam.value = true
   riskChainStage.value = 2
-  loadRiskChainStage2Layers()
-  ElMessage.success('已进入阶段二，正在定位流域 ' + basinCode + ' 关联沟谷')
+  ElMessage.success('已进入阶段二，请加载流域 ' + basinCode + ' 的沟谷计算数据并执行判识')
 }
 
 const enterRiskChainStage2 = () => {
@@ -2929,14 +2927,7 @@ const enterRiskChainStage2 = () => {
     return
   }
   riskChainStage.value = 2
-  loadRiskChainStage2Layers()
 }
-const loadRiskChainStage2Layers = () => {
-  ;[62011, 62012, 62013, 62014, 62021, 62022].forEach(id => {
-    if (!isDataLayerChecked(id)) toggleDataLayerItem(id, true)
-  })
-}
-
 const gullyDamScenario = reactive({
   defaultCrs: 'EPSG:32646',
   temperature: '5.0',
