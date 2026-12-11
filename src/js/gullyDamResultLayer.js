@@ -222,7 +222,9 @@ export function createGullyDamResultLayerManager({
     highlightDataSource = new Cesium.CustomDataSource(GULLY_DAM_HIGHLIGHT_SOURCE)
     viewer.dataSources.add(highlightDataSource)
     dataSource.name = GULLY_DAM_RESULT_SOURCE
+    dataSource.show = true
     viewer.dataSources.add(dataSource)
+    highlightDataSource.show = true
     const now = viewer.clock.currentTime
     for (let index = 0; index < dataSource.entities.values.length; index++) {
       const entity = dataSource.entities.values[index]
@@ -243,5 +245,22 @@ export function createGullyDamResultLayerManager({
     return { dataSource, summary }
   }
 
-  return { load, remove, showResultPopup, containsPosition, isActive: () => Boolean(dataSource) }
+  const setVisible = visible => {
+    const show = Boolean(visible)
+    if (dataSource) dataSource.show = show
+    if (highlightDataSource) highlightDataSource.show = show
+    onLegendChange?.(show && Boolean(dataSource))
+  }
+
+  const isVisible = () => Boolean(dataSource && dataSource.show !== false)
+
+  return {
+    load,
+    remove,
+    showResultPopup,
+    containsPosition,
+    setVisible,
+    isVisible,
+    isActive: () => Boolean(dataSource),
+  }
 }

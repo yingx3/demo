@@ -561,6 +561,27 @@
     </template>
     <div id="seismic-chart" class="seismic-wave-chart"></div>
   </el-dialog>
+  <!-- 两阶段计算结果重叠展示控制 -->
+  <div
+    class="risk-result-layer-switch"
+    v-if="riskResultStage1Available && riskResultStage2Loaded"
+  >
+    <div class="risk-result-layer-title">结果图层</div>
+    <div class="risk-result-layer-actions">
+      <button
+        :class="{ active: riskResultDisplayMode === 'stage1' }"
+        @click="setRiskResultDisplayMode('stage1')"
+      >易发性</button>
+      <button
+        :class="{ active: riskResultDisplayMode === 'stage2' }"
+        @click="setRiskResultDisplayMode('stage2')"
+      >堵江结果</button>
+      <button
+        :class="{ active: riskResultDisplayMode === 'overlay' }"
+        @click="setRiskResultDisplayMode('overlay')"
+      >叠加</button>
+    </div>
+  </div>
   <!-- 地形因子图层图例（随图层勾选自动显示） -->
   <div class="map-legend" v-if="legendLayers.length">
     <div class="legend-item" v-for="lg in legendLayers" :key="lg.id">
@@ -1979,41 +2000,51 @@ async function loadShpFromBackend({
   }
 }
 
-// 易发性结果地图图例 DOM（与 applySuscSymbology 的配色一一对应）
-let suscLegendEl = null
+const SUSC_RESULT_LEGEND_ID = 'susc_result_legend'
+const GULLY_DAM_RESULT_LEGEND_ID_VALUE = GULLY_DAM_RESULT_LEGEND_ID
+let suscResultDataSource = null
+let suscLegendDefinition = null
+let gullyDamLegendDefinition = null
+const riskResultStage1Available = ref(false)
+const riskResultStage2Available = ref(false)
+const riskResultStage2Loaded = ref(false)
+const riskResultDisplayMode = ref('stage1')
+
+function refreshRiskResultLegends() {
+  const base = legendLayers.value.filter(item =>
+    item.id !== SUSC_RESULT_LEGEND_ID && item.id !== GULLY_DAM_RESULT_LEGEND_ID_VALUE,
+  )
+  const mode = riskResultDisplayMode.value
+  if (mode !== 'stage2' && riskResultStage1Available.value && suscLegendDefinition) {
+    base.push(suscLegendDefinition)
+  }
+  if (mode !== 'stage1' && riskResultStage2Available.value && gullyDamLegendDefinition) {
+    base.push(gullyDamLegendDefinition)
+  }
+  legendLayers.value = base
+}
+
+function setRiskResultDisplayMode(mode) {
+  const next = ['stage1', 'stage2', 'overlay'].includes(mode) ? mode : 'stage2'
+  riskResultDisplayMode.value = next
+  if (suscResultDataSource) suscResultDataSource.show = next !== 'stage2'
+  gullyDamResultManager.setVisible(next !== 'stage1')
+  refreshRiskResultLegends()
+}
 
 function renderSuscLegend(counts, total) {
-  if (suscLegendEl) {
-    suscLegendEl.remove()
-    suscLegendEl = null
-  }
-  const items = Object.values(counts || {}).sort((a, b) => b.order - a.order)
-  if (!items.length || !total) return
-
-  const el = document.createElement('div')
-  el.style.cssText =
-    'position:fixed;bottom:30px;left:30px;z-index:999;background:rgba(0,0,0,0.8);border:1px solid #38e1ff;border-radius:6px;padding:10px 14px;color:#fff;font-size:12px;'
-  el.innerHTML = `
-    <div style="font-weight:600;margin-bottom:6px;color:#38e1ff">易发性等级（子流域）</div>
-    ${items
-      .map(
-        it => `
-      <div style="display:flex;align-items:center;gap:8px;margin:3px 0">
-        <span style="width:20px;height:14px;background:${it.color};border-radius:2px;flex-shrink:0"></span>
-        <span style="min-width:34px">${it.label}</span>
-        <span style="color:#999;font-size:11px">${it.count} 块 · ${((it.count / total) * 100).toFixed(1)}%</span>
-      </div>
-    `,
-      )
-      .join('')}
-    <div id="susc-legend-close" style="position:absolute;top:2px;right:8px;cursor:pointer;color:#999">×</div>
-  `
-  document.body.appendChild(el)
-  el.querySelector('#susc-legend-close').onclick = () => {
-    el.remove()
-    if (suscLegendEl === el) suscLegendEl = null
-  }
-  suscLegendEl = el
+  const items = Object.values(counts || {})
+    .sort((a, b) => b.order - a.order)
+    .map(item => ({
+      label: item.label + '易发 · ' + item.count,
+      color: item.color,
+      shape: 'polygon',
+    }))
+  suscLegendDefinition = items.length && total
+    ? { id: SUSC_RESULT_LEGEND_ID, title: '易发性等级（子流域）', items }
+    : null
+  riskResultStage1Available.value = Boolean(suscLegendDefinition)
+  refreshRiskResultLegends()
 }
 
 let suscResultClickHandler = null
@@ -2297,6 +2328,8 @@ const openLayers = async params => {
     }
     if (params.gullyDamResult) {
       await gullyDamResultManager.load(params.gullyDamResult, params.gullyDamSummary)
+      riskResultStage2Loaded.value = true
+      setRiskResultDisplayMode('stage2')
       return
     }
 
@@ -2380,9 +2413,11 @@ const openLayers = async params => {
               clampToGround: true, strict: false,
             })
             viewer.value.dataSources.add(dataSource)
+            suscResultDataSource = dataSource
             for (const entity of dataSource.entities.values) entity.suscResultTag = true
             try { applySuscSymbology(dataSource) } catch (err) {}
             ensureSuscResultClickHandler()
+            setRiskResultDisplayMode('stage1')
             viewer.value.flyTo(dataSource)
             ElMessage({ message: '后端返回的 GeoJSON 已加载', type: 'success' })
             return
@@ -6360,19 +6395,21 @@ const gullyDamResultManager = createGullyDamResultLayerManager({
     gullyDamPopupGuardUntil = performance.now() + 2000
   },
   onLegendChange: visible => {
-    legendLayers.value = legendLayers.value.filter(item => item.id !== GULLY_DAM_RESULT_LEGEND_ID)
-    if (!visible) return
-    legendLayers.value.push({
-      id: GULLY_DAM_RESULT_LEGEND_ID,
-      title: '堵江预测等级',
-      items: [
-        { label: 'Ⅰ级 高', color: '#ff4d4f', shape: 'polygon' },
-        { label: 'Ⅱ级 较高', color: '#ff9f43', shape: 'polygon' },
-        { label: 'Ⅲ级 中', color: '#f3d34a', shape: 'polygon' },
-        { label: 'Ⅳ级 低', color: '#27c9a5', shape: 'polygon' },
-        { label: '未参与计算', color: '#6f8fa8', shape: 'polygon' },
-      ],
-    })
+    riskResultStage2Available.value = Boolean(visible)
+    gullyDamLegendDefinition = visible
+      ? {
+          id: GULLY_DAM_RESULT_LEGEND_ID,
+          title: '堵江预测等级',
+          items: [
+            { label: 'Ⅰ级 高', color: '#ff4d4f', shape: 'polygon' },
+            { label: 'Ⅱ级 较高', color: '#ff9f43', shape: 'polygon' },
+            { label: 'Ⅲ级 中', color: '#f3d34a', shape: 'polygon' },
+            { label: 'Ⅳ级 低', color: '#27c9a5', shape: 'polygon' },
+            { label: '未参与计算', color: '#6f8fa8', shape: 'polygon' },
+          ],
+        }
+      : null
+    refreshRiskResultLegends()
   },
 })
 
@@ -9750,8 +9787,14 @@ const cleanentity = () => {
     }
   }
   if (sdpLegendEl) { sdpLegendEl.remove(); sdpLegendEl = null }
-  // 移除易发性结果图例
-  if (suscLegendEl) { suscLegendEl.remove(); suscLegendEl = null }
+  // 移除两阶段结果图层与共享图例
+  suscResultDataSource = null
+  suscLegendDefinition = null
+  gullyDamLegendDefinition = null
+  riskResultStage1Available.value = false
+  riskResultStage2Available.value = false
+  riskResultStage2Loaded.value = false
+  refreshRiskResultLegends()
   // 9. 移除全域风险结果图层及图例
   if (fullRiskResultLayer && !fullRiskResultLayer.isDestroyed?.()) {
     try { viewer.value.scene.imageryLayers.remove(fullRiskResultLayer) } catch (e) {}
@@ -10247,6 +10290,55 @@ onBeforeUnmount(() => {
   line-height: 1;
   white-space: nowrap;
 }
+.risk-result-layer-switch {
+  position: absolute;
+  right: 372px;
+  top: 88px;
+  z-index: 32;
+  min-width: 230px;
+  padding: 8px 10px;
+  border: 1px solid rgba(56, 225, 255, 0.45);
+  border-radius: 7px;
+  color: #e8f1fb;
+  background: rgba(4, 20, 38, 0.88);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 10px rgba(56, 225, 255, 0.12);
+}
+
+.risk-result-layer-title {
+  margin-bottom: 6px;
+  color: #38e1ff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.risk-result-layer-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.risk-result-layer-actions button {
+  padding: 5px 7px;
+  border: 1px solid rgba(103, 177, 225, 0.35);
+  border-radius: 4px;
+  color: #a9cce5;
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.risk-result-layer-actions button:hover {
+  color: #ffffff;
+  border-color: rgba(56, 225, 255, 0.7);
+}
+
+.risk-result-layer-actions button.active {
+  color: #06192c;
+  border-color: #7fe7ff;
+  background: linear-gradient(135deg, #7fe7ff, #4b8fff);
+  font-weight: 700;
+}
+
 .map-legend {
   position: absolute;
   right: 372px;
