@@ -2016,6 +2016,43 @@ function renderSuscLegend(counts, total) {
   suscLegendEl = el
 }
 
+let suscResultClickHandler = null
+
+function ensureSuscResultClickHandler() {
+  if (suscResultClickHandler || !viewer.value?.scene) return
+  suscResultClickHandler = new Cesium.ScreenSpaceEventHandler(viewer.value.scene.canvas)
+  suscResultClickHandler.setInputAction(movement => {
+    const picked = viewer.value.scene.pick(movement.position)
+    const entity = Cesium.defined(picked) && picked.id ? picked.id : null
+    if (!entity?.suscResultTag) return
+    const props = entity.properties?.getValue?.(Cesium.JulianDate.now()) || {}
+    const code = props.Id ?? props.id ?? props.basin_code ?? props.sample_id ?? '—'
+    const level = props.susc_class ?? props.class ?? props.susc ?? '—'
+    const probability = props.probability ?? props.prob ?? props.pred ?? null
+    const rows = []
+    rows.push(['流域编号', code])
+    rows.push(['易发性等级', level])
+    if (probability !== null) rows.push(['发生概率', probability])
+    const known = new Set(['Id', 'id', 'basin_code', 'sample_id', 'susc_class', 'class', 'susc', 'probability', 'prob', 'pred'])
+    Object.entries(props)
+      .filter(([key, value]) => !known.has(key) && value !== null && value !== undefined && value !== '')
+      .slice(0, 12)
+      .forEach(([key, value]) => rows.push([key, value]))
+    showPointInfoPopup({
+      title: '流域 ' + code,
+      badge: String(level),
+      badgeColor: String(level).includes('极高') || String(level).toLowerCase().includes('very high') ? '#d43030' : '#e68d1a',
+      rows,
+      hint: '可进入阶段二查看该流域细化沟谷与汇入口堵江判识结果。',
+      actions: [{
+        label: '查看关联沟谷',
+        onClick: () => leThRef.value?.enterRiskChainStage2FromBasin?.(String(code)),
+      }],
+    })
+    viewer.value.selectedEntity = undefined
+  }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+}
+
 function applySuscSymbology(dataSource) {
   console.log(
     'applySuscSymbology: called',
@@ -2343,7 +2380,9 @@ const openLayers = async params => {
               clampToGround: true, strict: false,
             })
             viewer.value.dataSources.add(dataSource)
+            for (const entity of dataSource.entities.values) entity.suscResultTag = true
             try { applySuscSymbology(dataSource) } catch (err) {}
+            ensureSuscResultClickHandler()
             viewer.value.flyTo(dataSource)
             ElMessage({ message: '后端返回的 GeoJSON 已加载', type: 'success' })
             return
@@ -6465,6 +6504,7 @@ const ensureWmsFeatureClickHandler = () => {
       pid &&
       (pid.dujiangTag ||
         pid.noDujiangTag ||
+        pid.suscResultTag ||
         pid.riskSourcePointTag ||
         pid.gullyDamTag ||
         pid.isDzdDevice ||
@@ -6589,7 +6629,7 @@ const handleDujiangClick = movement => {
   const picked = viewer.value.scene.pick(movement.position)
   const entity = Cesium.defined(picked) && picked.id ? picked.id : null
   // 冰川 / 水系使用自己的详情卡片，不能被历史点位处理器关闭
-  if (entity?.riverTag || entity?.glacierTag || entity?.riskSourcePointTag || entity?.gullyDamTag) return
+  if (entity?.riverTag || entity?.glacierTag || entity?.riskSourcePointTag || entity?.gullyDamTag || entity?.suscResultTag) return
   // 点到地图空白处（或其它非堵江点要素）时，关闭历史堵江点信息弹窗
   if (!entity || (!entity.dujiangTag && !entity.noDujiangTag)) {
     closeDujiangImagePopup()

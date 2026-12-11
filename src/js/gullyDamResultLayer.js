@@ -155,13 +155,30 @@ export function createGullyDamResultLayerManager({
     const viewer = getViewer()
     const props = source?.gullyDamProps || source?.properties || source || {}
     const hazLabel = props.haz_label || '—'
+    const pick = (...keys) => {
+      for (const key of keys) {
+        if (props[key] !== undefined && props[key] !== null && props[key] !== '') return props[key]
+      }
+      return null
+    }
     showPopup({
-      title: '堵江预测结果',
+      title: pick('gully_name', 'sample_id', 'basin_code') || '堵江预测结果',
       badge: '堵江预测',
       badgeColor: HAZ_COLORS[hazardKey(hazLabel)] || '#38e1ff',
       rows: [
+        ['沟谷/样本', pick('gully_name', 'sample_id') || '—'],
+        ['所属流域', pick('basin_code', 'v4_id') || '—'],
+        ['受纳主河', pick('receiver') || '—'],
         ['堵江危险等级', hazLabel],
         ['计算结论', props.cf_stat || '—'],
+        ['主河流量 Qm', formatValue(pick('Qm', 'qm'))],
+        ['主河宽度 Bm', formatValue(pick('Bm', 'bm'))],
+        ['支沟流量 Qb', formatValue(pick('Qb', 'qb'))],
+        ['支沟宽度 Bb', formatValue(pick('Bb', 'bb'))],
+        ['入汇角 θ', formatValue(pick('theta_deg', 'theta'))],
+        ['单宽流量比 FR', formatValue(pick('FR', 'fr'))],
+        ['堵江综合判据 CF', formatValue(pick('CF', 'cf'))],
+        ['临界流量比 K', formatValue(pick('K_ratio', 'k_ratio'))],
         ['CF阈值', formatValue(props.cf_threshold)],
       ],
     })

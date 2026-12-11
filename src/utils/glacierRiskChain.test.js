@@ -37,3 +37,15 @@ test('filters stage-two gullies by stage-one basin codes', () => {
   assert.equal(result.filtered, true)
   assert.equal(result.geojson.features[0].properties.name, 'g1')
 })
+
+test('matches stage-two gullies through v4_id when basin_code is different', () => {
+  const result = filterGullyGeoJsonByBasinCodes({
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', properties: { basin_code: 'BAS-002', v4_id: 78 }, geometry: null },
+      { type: 'Feature', properties: { basin_code: 'BAS-003', v4_id: 79 }, geometry: null },
+    ],
+  }, ['78'])
+  assert.equal(result.matchedCount, 1)
+  assert.equal(result.geojson.features[0].properties.basin_code, 'BAS-002')
+})

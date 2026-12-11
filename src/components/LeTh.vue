@@ -2912,6 +2912,17 @@ const switchRiskChainStage = stage => {
   riskChainStage.value = stage
   if (stage === 2) loadRiskChainStage2Layers()
 }
+const enterRiskChainStage2FromBasin = basinCode => {
+  if (!riskChainStage1Result.value) {
+    ElMessage.warning('请先完成阶段一易发性评估')
+    return
+  }
+  dialogVisibleGullyDam.value = true
+  riskChainStage.value = 2
+  loadRiskChainStage2Layers()
+  ElMessage.success('已进入阶段二，正在定位流域 ' + basinCode + ' 关联沟谷')
+}
+
 const enterRiskChainStage2 = () => {
   if (!riskChainStage1Result.value) {
     ElMessage.warning('请先完成阶段一易发性评估')
@@ -5996,6 +6007,7 @@ defineExpose({
   onTerrainPolygonDrawn,
   onTerrainDrawCancelled,
   onAvainitPolygonDrawn,
+  enterRiskChainStage2FromBasin,
   onAvainitDrawCancelled,
   onKuijueBreachPicked,
   onKuijueBreachPickCancelled,

@@ -55,12 +55,22 @@ export function featureSusceptibility(feature) {
   return { level, probability: Number(probability) }
 }
 
-export function featureBasinCode(feature) {
+export function featureBasinCodes(feature) {
   const props = feature?.properties || {}
-  const value = propertyValue(props, [
-    'basin_code', 'basinCode', 'parent_code', 'sample_id', 'sampleId', 'Id', 'ID', 'id',
-  ])
-  return value === undefined ? String(feature?.id ?? '') : String(value)
+  const keys = [
+    'basin_code', 'basinCode', 'v4_id', 'v4Id', 'parent_code', 'sample_id', 'sampleId', 'Id', 'ID', 'id',
+  ]
+  const values = keys
+    .map(key => props[key])
+    .filter(value => value !== undefined && value !== null && value !== '')
+    .map(String)
+  const featureId = String(feature?.id ?? '')
+  if (featureId) values.push(featureId)
+  return [...new Set(values)]
+}
+
+export function featureBasinCode(feature) {
+  return featureBasinCodes(feature)[0] || ''
 }
 
 export function summarizeSusceptibilityGeoJson(input) {
@@ -95,7 +105,7 @@ export function filterGullyGeoJsonByBasinCodes(input, basinCodes = []) {
   if (!codes.size) {
     return { geojson, totalCount: features.length, matchedCount: features.length, filtered: false }
   }
-  const matched = features.filter(feature => codes.has(featureBasinCode(feature)))
+  const matched = features.filter(feature => featureBasinCodes(feature).some(code => codes.has(code)))
   return {
     geojson: { ...geojson, features: matched },
     totalCount: features.length,
