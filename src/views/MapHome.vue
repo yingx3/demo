@@ -2038,7 +2038,7 @@ function applySuscOverlayPresentation(enabled) {
     const style = entity.suscStyle
     if (!style || !entity.polygon) continue
     const levelColor = Cesium.Color.fromCssColorString(style.color)
-    const fillAlpha = enabled ? 0.035 : style.alpha
+    const fillAlpha = enabled ? 0.22 : style.alpha
     entity.polygon.fill = true
     entity.polygon.material = new Cesium.ColorMaterialProperty(levelColor.withAlpha(fillAlpha))
     entity.polygon.outline = true
@@ -2058,6 +2058,7 @@ function setRiskResultDisplayMode(mode) {
     suscResultDataSource.show = next !== 'stage2'
     applySuscOverlayPresentation(next === 'overlay')
   }
+  gullyDamResultManager.setOverlayMode(next === 'overlay')
   gullyDamResultManager.setVisible(next !== 'stage1')
   refreshRiskResultLegends()
 }

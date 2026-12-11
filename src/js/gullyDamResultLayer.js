@@ -30,6 +30,7 @@ export function createGullyDamResultLayerManager({
   let clickHandler = null
   let highlightDataSource = null
   let resultFeatures = []
+  let overlayMode = false
 
   const remove = () => {
     const viewer = getViewer()
@@ -49,6 +50,7 @@ export function createGullyDamResultLayerManager({
     dataSource = null
     highlightDataSource = null
     resultFeatures = []
+    overlayMode = false
     onLegendChange?.(false)
   }
 
@@ -242,9 +244,28 @@ export function createGullyDamResultLayerManager({
       entity.polygon.outlineWidth = level ? 1.5 : 1
     }
     ensureClickHandler()
+    setOverlayMode(overlayMode)
     onLegendChange?.(true)
     await viewer.flyTo(dataSource)
     return { dataSource, summary }
+  }
+
+  const setOverlayMode = enabled => {
+    overlayMode = Boolean(enabled)
+    if (!dataSource) return
+    const now = Cesium.JulianDate.now()
+    for (const entity of dataSource.entities.values) {
+      if (!entity.polygon) continue
+      const props = entity.properties?.getValue?.(now) || entity.gullyDamProps || {}
+      const level = hazardKey(props.haz_label)
+      const color = Cesium.Color.fromCssColorString(HAZ_COLORS[level] || '#6f8fa8')
+      entity.polygon.material = color.withAlpha(level ? (overlayMode ? 0.52 : 0.68) : 0.16)
+      entity.polygon.outline = true
+      entity.polygon.outlineColor = level
+        ? Cesium.Color.fromCssColorString('#06192b').withAlpha(0.92)
+        : color.withAlpha(0.85)
+      entity.polygon.outlineWidth = level ? 1.5 : 1
+    }
   }
 
   const setVisible = visible => {
@@ -262,6 +283,7 @@ export function createGullyDamResultLayerManager({
     showResultPopup,
     containsPosition,
     setVisible,
+    setOverlayMode,
     isVisible,
     isActive: () => Boolean(dataSource),
   }
