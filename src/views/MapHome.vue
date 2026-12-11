@@ -9794,6 +9794,8 @@ const cleanentity = () => {
   riskResultStage1Available.value = false
   riskResultStage2Available.value = false
   riskResultStage2Loaded.value = false
+  riskResultDisplayMode.value = 'stage1'
+  leThRef.value?.resetRiskChainState?.()
   refreshRiskResultLegends()
   // 9. 移除全域风险结果图层及图例
   if (fullRiskResultLayer && !fullRiskResultLayer.isDestroyed?.()) {

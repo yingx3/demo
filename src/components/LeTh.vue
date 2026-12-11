@@ -540,7 +540,7 @@
                 <el-button type="primary" class="gbm-submit" :loading="gbmSubmitting" @click="submitGBM">
                   运行易发性评估
                 </el-button>
-                <el-button class="gbm-cancel" @click="resetGbmInputs">重置</el-button>
+                <el-button class="gbm-cancel" @click="resetRiskChainState">重置</el-button>
               </el-form-item>
             </el-form>
 
@@ -2898,6 +2898,14 @@ const riskChainLevelRows = computed(() => {
   return ['极高', '高', '中', '低', '极低'].map(level => ({ level, count: counts[level] || 0 }))
 })
 const riskChainHighBasinCodes = computed(() => riskChainStage1Result.value?.highBasinCodes || [])
+
+const resetRiskChainState = () => {
+  riskChainStage.value = 1
+  riskChainStage1Result.value = null
+  riskChainStage2Result.value = null
+  resetGbmInputs()
+  resetGullyDamInputs()
+}
 
 const openRiskChain = () => {
   if (!riskChainStage1Result.value) riskChainStage.value = 1
@@ -5999,6 +6007,7 @@ defineExpose({
   onTerrainDrawCancelled,
   onAvainitPolygonDrawn,
   enterRiskChainStage2FromBasin,
+  resetRiskChainState,
   onAvainitDrawCancelled,
   onKuijueBreachPicked,
   onKuijueBreachPickCancelled,
