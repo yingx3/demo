@@ -3,6 +3,7 @@ import * as Cesium from 'cesium'
 export const GULLY_DAM_RESULT_SOURCE = 'GullyDamPredictionResult'
 export const GULLY_DAM_RESULT_LEGEND_ID = 'gully-dam-prediction-result'
 const GULLY_DAM_HIGHLIGHT_SOURCE = 'GullyDamSelectionHighlight'
+const GULLY_DAM_OVERLAY_OUTLINE_SOURCE = 'GullyDamOverlayOutline'
 
 const HAZ_COLORS = {
   I: '#ff4d4f',
@@ -29,6 +30,7 @@ export function createGullyDamResultLayerManager({
   let dataSource = null
   let clickHandler = null
   let highlightDataSource = null
+  let overlayOutlineDataSource = null
   let resultFeatures = []
   let overlayMode = false
 
@@ -47,8 +49,12 @@ export function createGullyDamResultLayerManager({
     if (highlightDataSource) {
       viewer?.dataSources?.remove(highlightDataSource, true)
     }
+    if (overlayOutlineDataSource) {
+      viewer?.dataSources?.remove(overlayOutlineDataSource, true)
+    }
     dataSource = null
     highlightDataSource = null
+    overlayOutlineDataSource = null
     resultFeatures = []
     overlayMode = false
     onLegendChange?.(false)
@@ -250,6 +256,36 @@ export function createGullyDamResultLayerManager({
     return { dataSource, summary }
   }
 
+  const clearOverlayOutlines = () => {
+    overlayOutlineDataSource?.entities.removeAll()
+  }
+
+  const rebuildOverlayOutlines = () => {
+    clearOverlayOutlines()
+    const viewer = getViewer()
+    if (!viewer || !resultFeatures.length) return
+    if (!overlayOutlineDataSource) {
+      overlayOutlineDataSource = new Cesium.CustomDataSource(GULLY_DAM_OVERLAY_OUTLINE_SOURCE)
+      viewer.dataSources.add(overlayOutlineDataSource)
+    }
+    overlayOutlineDataSource.show = true
+    for (const feature of resultFeatures) {
+      for (const ring of featureRings(feature)) {
+        if (!Array.isArray(ring) || ring.length < 2) continue
+        const degrees = ring.flatMap(point => [Number(point[0]), Number(point[1])])
+        overlayOutlineDataSource.entities.add({
+          gullyDamOverlayOutlineTag: true,
+          polyline: {
+            positions: Cesium.Cartesian3.fromDegreesArray(degrees),
+            width: 3,
+            material: Cesium.Color.fromCssColorString('#000000').withAlpha(0.9),
+            clampToGround: true,
+          },
+        })
+      }
+    }
+  }
+
   const setOverlayMode = enabled => {
     overlayMode = Boolean(enabled)
     if (!dataSource) return
@@ -264,14 +300,17 @@ export function createGullyDamResultLayerManager({
       entity.polygon.outlineColor = level
         ? Cesium.Color.fromCssColorString('#06192b').withAlpha(0.92)
         : color.withAlpha(0.85)
-      entity.polygon.outlineWidth = level ? 1.5 : 1
+      entity.polygon.outlineWidth = level ? (overlayMode ? 2 : 1.5) : 1
     }
+    if (overlayMode) rebuildOverlayOutlines()
+    else clearOverlayOutlines()
   }
 
   const setVisible = visible => {
     const show = Boolean(visible)
     if (dataSource) dataSource.show = show
     if (highlightDataSource) highlightDataSource.show = show
+    if (overlayOutlineDataSource) overlayOutlineDataSource.show = show
     onLegendChange?.(show && Boolean(dataSource))
   }
 
