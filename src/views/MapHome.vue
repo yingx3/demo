@@ -758,6 +758,7 @@ import {
 import { reactive } from 'vue'
 import { getGeojson } from '../common/api/api.js'
 import { isForecastEntity } from './mapPickGuards.js'
+import { basinCodeMatches } from '../utils/glacierRiskChain'
 import { buildAvainitFrames } from '../utils/avainitFrames.js'
 import {
   computeCesiumFallbackPlan,
@@ -2363,6 +2364,12 @@ const openLayers = async params => {
   try {
     if (!params) {
       console.warn('openLayers: params is empty')
+      return
+    }
+    if (params.clearGullyDamResult) {
+      gullyDamResultManager.remove()
+      riskResultStage2Loaded.value = false
+      if (riskResultStage1Available.value) setRiskResultDisplayMode('stage1')
       return
     }
     if (params.gullyDamResult) {
@@ -6436,6 +6443,9 @@ const gullyDamResultManager = createGullyDamResultLayerManager({
   onEditResult: props => {
     emitter.emit('risk-chain:open-gully-scenario', props)
   },
+  onOpenParentResult: basinCode => {
+    emitter.emit('risk-chain:focus-parent-basin', basinCode)
+  },
   onLegendChange: visible => {
     riskResultStage2Available.value = Boolean(visible)
     gullyDamLegendDefinition = visible
@@ -6454,6 +6464,109 @@ const gullyDamResultManager = createGullyDamResultLayerManager({
     refreshRiskResultLegends()
   },
 })
+
+const riskChainLevelColor = {
+  极低: '#43a047',
+  低: '#2a82e4',
+  中: '#e6c300',
+  中等: '#e6c300',
+  高: '#e68d1a',
+  极高: '#d43030',
+}
+
+const riskChainEntityCode = props =>
+  String(props?.Id ?? props?.id ?? props?.basin_code ?? props?.sample_id ?? '')
+
+const applyBasinScenarioResultToMap = payload => {
+  if (!suscResultDataSource?.entities || !payload?.code) return false
+  const code = String(payload.code)
+  const level = String(payload.result?.level || '').replace('中等', '中')
+  const colorCss = riskChainLevelColor[level]
+  if (!colorCss) return false
+  const now = Cesium.JulianDate.now()
+  let updated = false
+  for (const entity of suscResultDataSource.entities.values) {
+    const props = entity.properties?.getValue?.(now) || {}
+    if (!basinCodeMatches(riskChainEntityCode(props), code)) continue
+    const style = {
+      ...(entity.suscStyle || {}),
+      color: colorCss,
+      alpha: level === '极高' ? 0.9 : level === '高' ? 0.8 : level === '中' ? 0.68 : 0.55,
+      label: level,
+      order: { 极低: 1, 低: 2, 中: 3, 高: 4, 极高: 5 }[level] || 3,
+    }
+    entity.suscStyle = style
+    try {
+      entity.properties.susc_class = new Cesium.ConstantProperty(level)
+      entity.properties.prob = new Cesium.ConstantProperty(Number(payload.result?.probability))
+      entity.properties.probability = new Cesium.ConstantProperty(Number(payload.result?.probability))
+      entity.properties.a_lvl = new Cesium.ConstantProperty(payload.aLevel || 'A3')
+    } catch (error) {
+      console.warn('更新流域试算结果属性失败:', error)
+    }
+    if (entity.polygon) {
+      const alpha = riskResultDisplayMode.value === 'overlay' ? 0.5 : style.alpha
+      const color = Cesium.Color.fromCssColorString(colorCss)
+      entity.polygon.material = new Cesium.ColorMaterialProperty(color.withAlpha(alpha))
+      entity.polygon.outline = true
+      entity.polygon.outlineColor = new Cesium.ConstantProperty(
+        color.withAlpha(riskResultDisplayMode.value === 'overlay' ? 0.85 : 1),
+      )
+    }
+    updated = true
+    break
+  }
+  if (!updated) return false
+  const counts = Object.fromEntries(
+    ['极低', '低', '中', '高', '极高'].map((item, index) => [item, {
+      count: 0,
+      label: item,
+      color: riskChainLevelColor[item],
+      order: index + 1,
+    }]),
+  )
+  for (const entity of suscResultDataSource.entities.values) {
+    const props = entity.properties?.getValue?.(now) || {}
+    const entityLevel = String(props.susc_class ?? props.class ?? '').replace('中等', '中')
+    if (counts[entityLevel]) counts[entityLevel].count += 1
+  }
+  renderSuscLegend(counts, suscResultDataSource.entities.values.length)
+  return true
+}
+
+const focusRiskChainBasinOnMap = basinCode => {
+  if (!suscResultDataSource?.entities || !basinCode) return false
+  const code = String(basinCode)
+  const now = Cesium.JulianDate.now()
+  let updated = false
+  for (const entity of suscResultDataSource.entities.values) {
+    const props = entity.properties?.getValue?.(now) || {}
+    if (!basinCodeMatches(riskChainEntityCode(props), code)) continue
+    if (!viewer.value) return false
+    viewer.value.flyTo(entity, { duration: 1.1 }).catch(() => {})
+    showPointInfoPopup({
+      title: '流域 ' + code,
+      badge: String(props.susc_class ?? props.class ?? '易发流域'),
+      badgeColor: riskChainLevelColor[String(props.susc_class ?? props.class ?? '中')] || '#e68d1a',
+      rows: [
+        ['流域编号', code],
+        ['易发性等级', props.susc_class ?? props.class ?? '—'],
+        ['发生概率', props.prob ?? props.probability ?? '—'],
+        ['准则层 A 级', props.a_lvl ?? props.grade_A ?? '—'],
+      ],
+      hint: '已从阶段二沟谷回溯到其所属母流域。',
+    })
+    return true
+  }
+  ElMessage.warning('当前易发性图层中未找到流域 ' + code)
+  return false
+}
+
+const applyGullyScenarioResultToMap = payload => gullyDamResultManager.applyScenarioResult(payload)
+
+emitter.on('risk-chain:basin-scenario-applied', applyBasinScenarioResultToMap)
+emitter.on('risk-chain:gully-scenario-applied', applyGullyScenarioResultToMap)
+emitter.on('risk-chain:focus-basin-on-map', focusRiskChainBasinOnMap)
 
 /** 当前显示中的 WMS 图层名（从上层往下的顺序），用于逐层查询要素 */
 const wmsVisibleLayersTopDown = () => {
@@ -10217,6 +10330,9 @@ function drawSeismicChart() {
 }
 // [已移除] 原「地震仪原数据 / 比率 / 结果」切换函数：现在只展示原数据
 onBeforeUnmount(() => {
+  emitter.off('risk-chain:basin-scenario-applied', applyBasinScenarioResultToMap)
+  emitter.off('risk-chain:gully-scenario-applied', applyGullyScenarioResultToMap)
+  emitter.off('risk-chain:focus-basin-on-map', focusRiskChainBasinOnMap)
   removePopulationLegend()
   stopKuijueBreachPick()
   if (hydroFeatureClickHandler) {

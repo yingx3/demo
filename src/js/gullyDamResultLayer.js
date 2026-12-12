@@ -27,6 +27,7 @@ export function createGullyDamResultLayerManager({
   onLegendChange,
   onResultClick,
   onEditResult,
+  onOpenParentResult,
 }) {
   let dataSource = null
   let clickHandler = null
@@ -179,6 +180,8 @@ export function createGullyDamResultLayerManager({
         ['所属流域', pick('basin_code', 'v4_id') || '—'],
         ['受纳主河', pick('receiver') || '—'],
         ['堵江危险等级', hazLabel],
+        ['A 级（阶段一）', pick('a_lvl', 'grade_A', 'stage1_a') || '—'],
+        ['B 级（CF 判据）', pick('b_lvl') || '—'],
         ['计算结论', props.cf_stat || '—'],
         ['主河流量 Qm', formatValue(pick('Qm', 'qm'))],
         ['主河宽度 Bm', formatValue(pick('Bm', 'bm'))],
@@ -190,10 +193,18 @@ export function createGullyDamResultLayerManager({
         ['临界流量比 K', formatValue(pick('K_ratio', 'k_ratio'))],
         ['CF阈值', formatValue(props.cf_threshold)],
       ],
-      actions: [{
-        label: '编辑参数并试算',
-        onClick: () => onEditResult?.({ ...props }),
-      }],
+      actions: [
+        {
+          label: '编辑参数并试算',
+          onClick: () => onEditResult?.({ ...props }),
+        },
+        ...(pick('basin_code', 'v4_id', 'v4Id', 'parent_code')
+          ? [{
+              label: '查看所属流域',
+              onClick: () => onOpenParentResult?.(pick('basin_code', 'v4_id', 'v4Id', 'parent_code')),
+            }]
+          : []),
+      ],
     })
     if (viewer) viewer.selectedEntity = undefined
   }
@@ -321,6 +332,47 @@ export function createGullyDamResultLayerManager({
 
   const isVisible = () => Boolean(dataSource && dataSource.show !== false)
 
+  const applyScenarioResult = ({ identity, properties } = {}) => {
+    if (!dataSource || !identity || !properties) return false
+    const matches = props => {
+      const sampleId = String(props?.sample_id || props?.sampleId || '')
+      const gullyName = String(props?.gully_name || props?.dis_name || props?.name || '')
+      const basinCode = String(props?.basin_code || props?.v4_id || props?.v4Id || '')
+      return Boolean(
+        (identity.sample_id && sampleId === String(identity.sample_id)) ||
+        (identity.gully_name && gullyName === String(identity.gully_name)) ||
+        (identity.gully_name && identity.basin_code &&
+          gullyName === String(identity.gully_name) && basinCode === String(identity.basin_code)),
+      )
+    }
+    const now = Cesium.JulianDate.now()
+    for (const entity of dataSource.entities.values) {
+      const current = entity.properties?.getValue?.(now) || entity.gullyDamProps || {}
+      if (!matches(current)) continue
+      entity.gullyDamProps = { ...current, ...properties }
+      try {
+        for (const [key, value] of Object.entries(properties)) {
+          entity.properties[key] = new Cesium.ConstantProperty(value)
+        }
+      } catch (error) {
+        console.warn('更新沟谷结果属性失败:', error)
+      }
+      const level = hazardKey(properties.haz_label)
+      const color = Cesium.Color.fromCssColorString(HAZ_COLORS[level] || '#6f8fa8')
+      if (entity.polygon) {
+        entity.polygon.material = color.withAlpha(level ? 0.68 : 0.16)
+        entity.polygon.outline = true
+        entity.polygon.outlineColor = level
+          ? Cesium.Color.fromCssColorString('#06192b').withAlpha(0.92)
+          : color.withAlpha(0.85)
+        entity.polygon.outlineWidth = level ? (overlayMode ? 2 : 1.5) : 1
+      }
+      if (overlayMode) rebuildOverlayOutlines()
+      return true
+    }
+    return false
+  }
+
   return {
     load,
     remove,
@@ -328,6 +380,7 @@ export function createGullyDamResultLayerManager({
     containsPosition,
     setVisible,
     setOverlayMode,
+    applyScenarioResult,
     isVisible,
     isActive: () => Boolean(dataSource),
   }

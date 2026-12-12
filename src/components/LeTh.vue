@@ -566,8 +566,16 @@
 
             <div v-show="riskChainStage === 2" class="risk-chain-stage">
               <div class="risk-chain-inherit">
-                承接阶段一：高/极高易发流域 {{ riskChainStage1Result?.highCount || 0 }} 个，
-                关联编号 {{ riskChainHighBasinCodes.length }} 个
+                <template v-if="riskChainSelectedBasinCode">
+                  当前父流域 <b>{{ riskChainSelectedBasinCode }}</b> ·
+                  易发性 <b>{{ riskChainSelectedBasinResult?.level || '—' }}</b> ·
+                  A 级 <b>{{ riskChainSelectedBasinResult?.aLevel || 'A3' }}</b>
+                  <button class="risk-chain-inline-action" @click="clearRiskChainBasinFilter">显示全部高易发</button>
+                </template>
+                <template v-else>
+                  承接阶段一：高/极高易发流域 {{ riskChainStage1Result?.highCount || 0 }} 个，
+                  关联编号 {{ riskChainHighBasinCodes.length }} 个
+                </template>
               </div>
               <p class="gbm-section-label">阶段二 · CF 判据与堵江参数</p>
               <el-form :model="gullyDamScenario" label-position="top" class="form_gbm gbm-form">
@@ -662,7 +670,7 @@
               <div v-if="riskChainStage2Result" class="risk-chain-summary risk-chain-summary-stage2">
                 <div class="risk-chain-summary-head"><span>阶段二堵江判识结果</span></div>
                 <div class="risk-chain-stage2-stats">
-                  <span>计算沟谷 <b>{{ riskChainStage2Result.totalCount }}</b></span>
+                  <span>上游计算 <b>{{ riskChainStage2Result.totalCount }}</b></span>
                   <span>链式匹配 <b>{{ riskChainStage2Result.matchedCount }}</b></span>
                   <span>可能堵江 <b>{{ riskChainStage2Result.summary?.dam || 0 }}</b></span>
                 </div>
@@ -2839,7 +2847,7 @@
     <template #header>
       <div class="model-dialog-heading">
         <span class="model-dialog-title">沟谷参数试算</span>
-        <span class="model-dialog-subtitle">沟谷 {{ gullyScenarioCode }}</span>
+        <span class="model-dialog-subtitle">沟谷 {{ gullyScenarioCode }} · 父流域 {{ gullyScenarioParentCode || '—' }} · A 级 {{ gullyScenarioBasinALevel }}</span>
       </div>
     </template>
     <el-form label-position="top" class="form_gbm gbm-form">
@@ -2857,6 +2865,8 @@
         <span>FR <b>{{ gullyScenarioResult.FR.toFixed(4) }}</b></span>
         <span>CF <b>{{ gullyScenarioResult.CF.toFixed(4) }}</b></span>
         <span>K <b>{{ gullyScenarioResult.K.toFixed(4) }}</b></span>
+        <span>B 级 <b>{{ gullyScenarioResult.hazard.bLevel }}</b></span>
+        <span>危险等级 <b>{{ gullyScenarioResult.hazard.hazLabel }}</b></span>
         <span>判定 <b>{{ gullyScenarioResult.status }}</b></span>
       </div>
       <el-form-item class="gbm-actions">
@@ -2897,8 +2907,13 @@ import {
 } from '../config/riskSourceCatalog'
 import { diffLayerSelection } from '../utils/layerTreeSelection'
 import {
+  basinALevelMap,
+  basinResultForCode,
   filterGullyGeoJsonByBasinCodes,
+  hazardFromCf,
+  summarizeGullyGeoJson,
   summarizeSusceptibilityGeoJson,
+  updateSusceptibilitySummaryFromBasin,
 } from '../utils/glacierRiskChain'
 
 // 「数值计算模型集」里的静态数据卡片：勾选状态与可用时段由 MapHome（资源目录同一套管线）下传
@@ -2956,6 +2971,10 @@ const gullyDamDefaultGammaM = ref(1.0)
 const riskChainStage = ref(1)
 const riskChainStage1Result = ref(null)
 const riskChainStage2Result = ref(null)
+const riskChainStage2RawGeojson = ref(null)
+const riskChainStage2Summary = ref(null)
+const riskChainStage2Geojson = ref(null)
+const riskChainSelectedBasinCode = ref('')
 const riskChainStageSubtitle = computed(() =>
   riskChainStage.value === 1 ? '阶段一 · 流域易发性评估' : '阶段二 · 细化沟谷与堵江判识',
 )
@@ -2964,11 +2983,18 @@ const riskChainLevelRows = computed(() => {
   return ['极高', '高', '中', '低', '极低'].map(level => ({ level, count: counts[level] || 0 }))
 })
 const riskChainHighBasinCodes = computed(() => riskChainStage1Result.value?.highBasinCodes || [])
+const riskChainSelectedBasinResult = computed(() =>
+  basinResultForCode(riskChainStage1Result.value, riskChainSelectedBasinCode.value),
+)
 
 const resetRiskChainState = () => {
   riskChainStage.value = 1
   riskChainStage1Result.value = null
   riskChainStage2Result.value = null
+  riskChainStage2RawGeojson.value = null
+  riskChainStage2Summary.value = null
+  riskChainStage2Geojson.value = null
+  riskChainSelectedBasinCode.value = ''
   basinScenarioVisible.value = false
   gullyScenarioVisible.value = false
   resetGbmInputs()
@@ -2992,9 +3018,14 @@ const enterRiskChainStage2FromBasin = basinCode => {
     ElMessage.warning('请先完成阶段一易发性评估')
     return
   }
+  riskChainSelectedBasinCode.value = String(basinCode || '')
   dialogVisibleGullyDam.value = true
   riskChainStage.value = 2
-  ElMessage.success('已进入阶段二，请加载流域 ' + basinCode + ' 的沟谷计算数据并执行判识')
+  if (riskChainStage2RawGeojson.value) {
+    applyRiskChainStage2Filter(riskChainStage2RawGeojson.value, riskChainStage2Summary.value, false)
+  }
+  const aLevel = riskChainSelectedBasinResult.value?.aLevel || 'A3'
+  ElMessage.success('已锁定父流域 ' + basinCode + '（' + aLevel + '），阶段二将仅保留该流域细化沟谷')
 }
 
 const enterRiskChainStage2 = () => {
@@ -3002,8 +3033,96 @@ const enterRiskChainStage2 = () => {
     ElMessage.warning('请先完成阶段一易发性评估')
     return
   }
+  riskChainSelectedBasinCode.value = ''
   riskChainStage.value = 2
+  if (riskChainStage2RawGeojson.value) {
+    applyRiskChainStage2Filter(riskChainStage2RawGeojson.value, riskChainStage2Summary.value, false)
+  }
 }
+const clearRiskChainStage2Layer = () => {
+  riskChainStage2Geojson.value = null
+  $emit('openLayers', { clearGullyDamResult: true })
+}
+
+const applyRiskChainStage2Filter = (rawGeojson, summary, notify = true) => {
+  const stage1Codes = riskChainSelectedBasinCode.value
+    ? [riskChainSelectedBasinCode.value]
+    : riskChainHighBasinCodes.value
+  if (!stage1Codes.length) {
+    riskChainStage2Result.value = {
+      totalCount: rawGeojson?.features?.length || 0,
+      matchedCount: 0,
+      highBasinCount: 0,
+      usedFallback: false,
+      summary: summary || {},
+      selectedBasinCode: '',
+      geojson: null,
+    }
+    clearRiskChainStage2Layer()
+    if (notify) ElMessage.warning('阶段一未识别高/极高易发流域，无法建立阶段二关联')
+    return false
+  }
+  const filtered = filterGullyGeoJsonByBasinCodes(rawGeojson, stage1Codes)
+  if (filtered.filtered && filtered.matchedCount === 0) {
+    riskChainStage2Result.value = {
+      totalCount: filtered.totalCount,
+      matchedCount: 0,
+      highBasinCount: stage1Codes.length,
+      usedFallback: false,
+      summary: summary || {},
+      selectedBasinCode: riskChainSelectedBasinCode.value,
+      geojson: null,
+    }
+    clearRiskChainStage2Layer()
+    if (notify) {
+      ElMessage.warning(
+        riskChainSelectedBasinCode.value
+          ? `阶段二结果未匹配到父流域 ${riskChainSelectedBasinCode.value}`
+          : '阶段二结果未匹配到阶段一高/极高流域编号',
+      )
+    }
+    return false
+  }
+  const resultGeoJson = filtered.geojson
+  const scopedSummary = {
+    ...(summary || riskChainStage2Summary.value || {}),
+    ...summarizeGullyGeoJson(resultGeoJson),
+  }
+  riskChainStage2Geojson.value = resultGeoJson
+  riskChainStage2Summary.value = scopedSummary
+  riskChainStage2Result.value = {
+    totalCount: filtered.totalCount,
+    matchedCount: filtered.matchedCount,
+    highBasinCount: stage1Codes.length,
+    usedFallback: false,
+    summary: scopedSummary,
+    selectedBasinCode: riskChainSelectedBasinCode.value,
+    geojson: resultGeoJson,
+  }
+  $emit('openLayers', {
+    gullyDamResult: resultGeoJson,
+    gullyDamSummary: scopedSummary,
+  })
+  return true
+}
+
+const clearRiskChainBasinFilter = () => {
+  riskChainSelectedBasinCode.value = ''
+  if (riskChainStage2RawGeojson.value) {
+    applyRiskChainStage2Filter(
+      riskChainStage2RawGeojson.value,
+      riskChainStage2Summary.value,
+      false,
+    )
+  }
+}
+
+const focusRiskChainParentBasin = basinCode => {
+  riskChainStage.value = 1
+  riskChainSelectedBasinCode.value = ''
+  emitter.emit('risk-chain:focus-basin-on-map', String(basinCode || ''))
+}
+
 const GBM_FEATURE_DEFS = [
   { key: 'Aspect', aliases: ['Aspect', 'aspect'], label: '坡向', edit: true },
   { key: 'Curvature', aliases: ['Curvature', 'curvature'], label: '曲率', edit: true },
@@ -3070,7 +3189,29 @@ const runBasinScenario = async () => {
       features: Object.fromEntries(featureEntries),
       breaks: riskChainStage1Result.value?.breaks || [],
     })
-    if (requestId === basinScenarioRequestSeq) basinScenarioResult.value = result
+    if (requestId === basinScenarioRequestSeq) {
+      basinScenarioResult.value = result
+      if (riskChainStage1Result.value) {
+        const updatedSummary = updateSusceptibilitySummaryFromBasin(
+          riskChainStage1Result.value,
+          basinScenarioCode.value,
+          result,
+        )
+        riskChainStage1Result.value = updatedSummary
+        const aLevel = basinResultForCode(updatedSummary, basinScenarioCode.value)?.aLevel || ''
+        riskChainStage2RawGeojson.value = null
+        riskChainStage2Summary.value = null
+        riskChainStage2Result.value = null
+        clearRiskChainStage2Layer()
+        emitter.emit('risk-chain:basin-scenario-applied', {
+          code: basinScenarioCode.value,
+          result,
+          aLevel,
+          summary: updatedSummary,
+        })
+        ElMessage.success('当前流域结果已写回阶段一；阶段二需按新的 A 级重新执行')
+      }
+    }
   } catch (error) {
     if (requestId === basinScenarioRequestSeq) {
       const detail = error?.response?.data || error?.message || error
@@ -3084,18 +3225,52 @@ const runBasinScenario = async () => {
 const gullyScenarioVisible = ref(false)
 const gullyScenarioCode = ref('')
 const gullyScenarioResult = ref(null)
+const gullyScenarioProps = ref({})
+const gullyScenarioParentCode = ref('')
+const gullyScenarioBasinALevel = ref('A3')
+const gullyScenarioOriginalDam = ref(false)
 const gullyScenario = reactive({
   Qm: '', Bm: '', Qb: '', Bb: '', theta_deg: '', gamma_b: '2.1', gamma_m: '1.0',
 })
 
 const openGullyScenarioEditor = props => {
+  gullyScenarioProps.value = { ...(props || {}) }
   gullyScenarioCode.value = String(props?.gully_name || props?.sample_id || props?.basin_code || '沟谷单元')
+  gullyScenarioParentCode.value = String(
+    props?.basin_code || props?.v4_id || props?.v4Id || props?.parent_code || '',
+  )
+  gullyScenarioBasinALevel.value =
+    basinResultForCode(riskChainStage1Result.value, gullyScenarioParentCode.value)?.aLevel ||
+    props?.a_lvl ||
+    props?.stage1_a ||
+    props?.grade_A ||
+    'A3'
+  gullyScenarioOriginalDam.value =
+    String(props?.cf_stat || '').includes('可能堵江') || String(props?.is_dam || '') === '是'
   for (const key of Object.keys(gullyScenario)) {
     const aliases = key === 'theta_deg' ? ['theta_deg', 'theta'] : [key, key.toLowerCase()]
     gullyScenario[key] = readScenarioValue(props, aliases)
   }
   gullyScenarioResult.value = null
   gullyScenarioVisible.value = true
+}
+
+const updateGullyScenarioGeoJson = (geojson, identity, values) => {
+  const next = geojson?.features?.length ? {
+    ...geojson,
+    features: geojson.features.map(feature => {
+      const props = feature?.properties || {}
+      const basinCode = String(props.basin_code || props.v4_id || props.v4Id || '')
+      const basinMatches = !identity.basin_code || basinCode === String(identity.basin_code)
+      const sampleMatches = identity.sample_id &&
+        [props.sample_id, props.sampleId].map(String).includes(String(identity.sample_id))
+      const nameMatches = identity.gully_name &&
+        [props.gully_name, props.dis_name, props.name].map(String).includes(String(identity.gully_name))
+      const matched = basinMatches && Boolean(sampleMatches || nameMatches)
+      return matched ? { ...feature, properties: { ...props, ...values } } : feature
+    }),
+  } : geojson
+  return next
 }
 
 const runGullyScenario = () => {
@@ -3124,15 +3299,64 @@ const runGullyScenario = () => {
   const cf = Math.log(fr)
     - 0.883 * Math.pow(1 - Math.cos(values.theta_deg * Math.PI / 180), 2)
     - 2.587 * (values.gamma_b / values.gamma_m)
-  const k = Math.exp(threshold - cf)
-  gullyScenarioResult.value = {
+  const hazard = hazardFromCf(cf, threshold, gullyScenarioBasinALevel.value)
+  const scenarioResult = {
     threshold,
     FR: fr,
     CF: cf,
-    K: k,
-    dam: cf < threshold,
-    status: cf < threshold ? '可能堵江' : '未达堵江阈值',
+    K: hazard.kRatio,
+    dam: hazard.isDam,
+    status: hazard.cfStat,
+    hazard,
   }
+  gullyScenarioResult.value = scenarioResult
+  const nextDam = hazard.isDam
+  const previousDam = Boolean(gullyScenarioOriginalDam.value)
+  const summary = {
+    ...(riskChainStage2Summary.value || {}),
+    dam: Math.max(0, Number(riskChainStage2Summary.value?.dam || 0) + Number(nextDam) - Number(previousDam)),
+  }
+  riskChainStage2Summary.value = summary
+  const propertyPatch = {
+    FR: fr,
+    CF: cf,
+    K_ratio: hazard.kRatio,
+    cf_stat: hazard.cfStat,
+    haz_label: hazard.hazLabel,
+    is_dam: nextDam ? '是' : '否',
+    a_lvl: hazard.aLevel,
+    b_lvl: hazard.bLevel,
+  }
+  const identity = {
+    sample_id: gullyScenarioProps.value?.sample_id || gullyScenarioProps.value?.sampleId || '',
+    gully_name: gullyScenarioProps.value?.gully_name || gullyScenarioProps.value?.dis_name || gullyScenarioProps.value?.name || '',
+    basin_code: gullyScenarioParentCode.value,
+  }
+  riskChainStage2RawGeojson.value = updateGullyScenarioGeoJson(
+    riskChainStage2RawGeojson.value,
+    identity,
+    propertyPatch,
+  )
+  riskChainStage2Geojson.value = updateGullyScenarioGeoJson(
+    riskChainStage2Geojson.value,
+    identity,
+    propertyPatch,
+  )
+  if (riskChainStage2Result.value) {
+    riskChainStage2Result.value = {
+      ...riskChainStage2Result.value,
+      summary,
+      geojson: riskChainStage2Geojson.value,
+    }
+  }
+  emitter.emit('risk-chain:gully-scenario-applied', {
+    identity,
+    properties: propertyPatch,
+    result: scenarioResult,
+  })
+  gullyScenarioProps.value = { ...gullyScenarioProps.value, ...propertyPatch }
+  gullyScenarioOriginalDam.value = nextDam
+  ElMessage.success('当前沟谷结果已写回阶段二图层与统计')
 }
 
 const gullyDamScenario = reactive({
@@ -5911,34 +6135,27 @@ const submitGullyDam = async () => {
     formData.append('cfThreshold', String(threshold))
     formData.append('gammaB', String(gullyDamDefaultGammaB.value))
     formData.append('gammaM', String(gullyDamDefaultGammaM.value))
+    formData.append('basinALevels', JSON.stringify(basinALevelMap(riskChainStage1Result.value)))
     const response = await modelService.runGullyDamming(formData)
     const data = response?.data || response || {}
     if (data.status && data.status !== 'ok') throw new Error(data.message || '后端计算失败')
     const geojson = typeof data.geojson === 'string' ? JSON.parse(data.geojson) : data.geojson
     if (!geojson?.features?.length) throw new Error('后端未返回有效 GeoJSON')
-    const stage1Codes = riskChainStage1Result.value?.highBasinCodes || []
-    const filtered = filterGullyGeoJsonByBasinCodes(geojson, stage1Codes)
-    const resultGeoJson = filtered.filtered && filtered.matchedCount > 0 ? filtered.geojson : geojson
     const summary = data.summary || {}
-    riskChainStage2Result.value = {
-      totalCount: filtered.totalCount,
-      matchedCount: filtered.matchedCount,
-      highBasinCount: stage1Codes.length,
-      usedFallback: filtered.filtered && filtered.matchedCount === 0,
-      summary,
-    }
-    $emit('openLayers', {
-      gullyDamResult: resultGeoJson,
-      gullyDamSummary: summary,
-    })
+    riskChainStage2RawGeojson.value = geojson
+    riskChainStage2Summary.value = summary
+    const applied = applyRiskChainStage2Filter(geojson, summary)
     ElMessage.closeAll()
-    if (filtered.filtered && filtered.matchedCount === 0) {
-      ElMessage.warning('阶段二结果未匹配到阶段一高/极高流域编号，已保留全部计算结果供核查')
+    if (applied) {
+      const scope = riskChainSelectedBasinCode.value
+        ? `父流域 ${riskChainSelectedBasinCode.value}`
+        : '全部高/极高易发流域'
+      const scopedSummary = riskChainStage2Result.value.summary || {}
+      ElMessage.success(
+        `阶段二完成：${scope}匹配 ${riskChainStage2Result.value.matchedCount}/${riskChainStage2Result.value.totalCount} 条沟谷，` +
+          `${scopedSummary.computed || 0} 条参与计算，${scopedSummary.dam || 0} 条可能堵江`,
+      )
     }
-    ElMessage.success(
-      `阶段二完成：${summary.computed || 0} 条参与计算，${summary.dam || 0} 条可能堵江` +
-        (filtered.filtered ? `；链式筛出 ${filtered.matchedCount}/${filtered.totalCount} 条沟谷` : ''),
-    )
   } catch (error) {
     ElMessage.closeAll()
     const detail = error?.response?.data?.message || error?.message || error
@@ -6206,11 +6423,13 @@ const onKuijueBreachPickCancelled = () => {
 onMounted(() => {
   emitter.on('risk-chain:open-basin-scenario', openBasinScenarioEditor)
   emitter.on('risk-chain:open-gully-scenario', openGullyScenarioEditor)
+  emitter.on('risk-chain:focus-parent-basin', focusRiskChainParentBasin)
 })
 
 onBeforeUnmount(() => {
   emitter.off('risk-chain:open-basin-scenario', openBasinScenarioEditor)
   emitter.off('risk-chain:open-gully-scenario', openGullyScenarioEditor)
+  emitter.off('risk-chain:focus-parent-basin', focusRiskChainParentBasin)
 })
 
 defineExpose({
@@ -8931,6 +9150,21 @@ const resetSeismicInputs = () => {
   font-size: 11.5px;
   line-height: 17px;
   background: rgba(20, 74, 112, 0.18);
+}
+
+.risk-chain-inherit b {
+  color: #7fe7ff;
+}
+
+.risk-chain-inline-action {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border: 1px solid rgba(78, 196, 255, 0.48);
+  border-radius: 4px;
+  color: #8bdfff;
+  background: transparent;
+  cursor: pointer;
+  font-size: 11px;
 }
 
 .risk-chain-stage2-stats {
