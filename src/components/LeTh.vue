@@ -3087,6 +3087,7 @@ const applyRiskChainStage2Filter = (rawGeojson, summary, notify = true) => {
   $emit('openLayers', {
     gullyDamResult: resultGeoJson,
     gullyDamSummary: scopedSummary,
+    preserveSuscUnderlay: Boolean(riskChainSelectedBasinCode.value),
   })
   return true
 }

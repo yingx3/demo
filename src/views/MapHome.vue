@@ -2385,7 +2385,7 @@ const openLayers = async params => {
     if (params.gullyDamResult) {
       await gullyDamResultManager.load(params.gullyDamResult, params.gullyDamSummary)
       riskResultStage2Loaded.value = true
-      setRiskResultDisplayMode('stage2')
+      setRiskResultDisplayMode(params.preserveSuscUnderlay ? 'overlay' : 'stage2')
       return
     }
 
