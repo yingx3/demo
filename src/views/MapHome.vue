@@ -2114,7 +2114,7 @@ function ensureSuscResultClickHandler() {
         },
         {
           label: '查看关联沟谷',
-          onClick: () => leThRef.value?.enterRiskChainStage2FromBasin?.(String(code)),
+          onClick: () => emitter.emit('risk-chain:open-child-gullies', String(code)),
         },
       ],
     })
@@ -6574,9 +6574,30 @@ const focusRiskChainBasinOnMap = basinCode => {
 
 const applyGullyScenarioResultToMap = payload => gullyDamResultManager.applyScenarioResult(payload)
 
+const showRiskChainResults = async payload => {
+  if (!payload?.basinGeojson) return false
+  await openLayers({
+    gbmUpload: true,
+    uploadResp: { files: payload.basinFiles || [] },
+    processResp: { geojson: payload.basinGeojson },
+  })
+  if (payload.gullyGeojson) {
+    await openLayers({
+      gullyDamResult: payload.gullyGeojson,
+      gullyDamSummary: payload.gullySummary,
+      preserveSuscUnderlay: Boolean(payload.preserveSuscUnderlay),
+    })
+  } else {
+    setRiskResultDisplayMode('stage1')
+  }
+  return true
+}
+
+
 emitter.on('risk-chain:basin-scenario-applied', applyBasinScenarioResultToMap)
 emitter.on('risk-chain:gully-scenario-applied', applyGullyScenarioResultToMap)
 emitter.on('risk-chain:focus-basin-on-map', focusRiskChainBasinOnMap)
+emitter.on('risk-chain:show-results', showRiskChainResults)
 
 /** 当前显示中的 WMS 图层名（从上层往下的顺序），用于逐层查询要素 */
 const wmsVisibleLayersTopDown = () => {
@@ -10343,6 +10364,7 @@ onBeforeUnmount(() => {
   emitter.off('risk-chain:basin-scenario-applied', applyBasinScenarioResultToMap)
   emitter.off('risk-chain:gully-scenario-applied', applyGullyScenarioResultToMap)
   emitter.off('risk-chain:focus-basin-on-map', focusRiskChainBasinOnMap)
+  emitter.off('risk-chain:show-results', showRiskChainResults)
   removePopulationLegend()
   stopKuijueBreachPick()
   if (hydroFeatureClickHandler) {

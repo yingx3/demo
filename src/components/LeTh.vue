@@ -3029,7 +3029,7 @@ const clearRiskChainStage2Layer = () => {
   $emit('openLayers', { clearGullyDamResult: true })
 }
 
-const applyRiskChainStage2Filter = (rawGeojson, summary, notify = true) => {
+const applyRiskChainStage2Filter = (rawGeojson, summary, notify = true, emitLayer = true) => {
   const stage1Codes = riskChainSelectedBasinCode.value
     ? [riskChainSelectedBasinCode.value]
     : riskChainHighBasinCodes.value
@@ -3084,11 +3084,13 @@ const applyRiskChainStage2Filter = (rawGeojson, summary, notify = true) => {
     selectedBasinCode: riskChainSelectedBasinCode.value,
     geojson: resultGeoJson,
   }
-  $emit('openLayers', {
-    gullyDamResult: resultGeoJson,
-    gullyDamSummary: scopedSummary,
-    preserveSuscUnderlay: Boolean(riskChainSelectedBasinCode.value),
-  })
+  if (emitLayer) {
+    $emit('openLayers', {
+      gullyDamResult: resultGeoJson,
+      gullyDamSummary: scopedSummary,
+      preserveSuscUnderlay: Boolean(riskChainSelectedBasinCode.value),
+    })
+  }
   return true
 }
 
@@ -6260,10 +6262,17 @@ const submitRiskChainAll = async () => {
     const summary = gullyData.summary || {}
     riskChainStage2RawGeojson.value = geojson
     riskChainStage2Summary.value = summary
-    const applied = applyRiskChainStage2Filter(geojson, summary)
-    if (!applied) return
+    const applied = applyRiskChainStage2Filter(geojson, summary, true, false)
     riskChainStage.value = 2
     const scopedSummary = riskChainStage2Result.value?.summary || {}
+    emitter.emit('risk-chain:show-results', {
+      basinGeojson: basinData.geojson,
+      basinFiles: savedFiles,
+      gullyGeojson: applied ? riskChainStage2Geojson.value : null,
+      gullySummary: applied ? scopedSummary : null,
+      preserveSuscUnderlay: Boolean(riskChainSelectedBasinCode.value),
+    })
+    if (!applied) return
     ElMessage.success(
       `链式分析完成：${stageSummary.highCount} 个高/极高流域，` +
         `${riskChainStage2Result.value.matchedCount} 条关联沟谷，${scopedSummary.dam || 0} 条可能堵江`,
@@ -6536,12 +6545,14 @@ const onKuijueBreachPickCancelled = () => {
 onMounted(() => {
   emitter.on('risk-chain:open-basin-scenario', openBasinScenarioEditor)
   emitter.on('risk-chain:open-gully-scenario', openGullyScenarioEditor)
+  emitter.on('risk-chain:open-child-gullies', enterRiskChainStage2FromBasin)
   emitter.on('risk-chain:focus-parent-basin', focusRiskChainParentBasin)
 })
 
 onBeforeUnmount(() => {
   emitter.off('risk-chain:open-basin-scenario', openBasinScenarioEditor)
   emitter.off('risk-chain:open-gully-scenario', openGullyScenarioEditor)
+  emitter.off('risk-chain:open-child-gullies', enterRiskChainStage2FromBasin)
   emitter.off('risk-chain:focus-parent-basin', focusRiskChainParentBasin)
 })
 
