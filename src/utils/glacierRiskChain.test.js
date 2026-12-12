@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   basinALevelMap,
   basinCodeMatches,
+  featureParentBasinCode,
   filterGullyGeoJsonByBasinCodes,
   hazardFromCf,
   summarizeGullyGeoJson,
@@ -142,4 +143,12 @@ test('matches basin codes across numeric and prefixed formats', () => {
   assert.equal(basinCodeMatches('BAS-008', '8'), true)
   assert.equal(basinCodeMatches('84', 'BAS-084'), true)
   assert.equal(basinCodeMatches('BAS-008', 'BAS-009'), false)
+})
+test('prefers v4_id over basin_code for parent-basin navigation', () => {
+  assert.equal(featureParentBasinCode({
+    properties: { basin_code: 'BAS-008', v4_id: 84 },
+  }), '84')
+  assert.equal(featureParentBasinCode({
+    properties: { basin_code: 'BAS-008' },
+  }), 'BAS-008')
 })

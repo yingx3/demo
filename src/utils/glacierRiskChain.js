@@ -141,6 +141,14 @@ export function featureBasinCodes(feature) {
   return [...new Set(values)]
 }
 
+export function featureParentBasinCode(feature) {
+  const props = feature?.properties || feature || {}
+  const value = propertyValue(props, [
+    'v4_id', 'v4Id', 'parent_basin_id', 'parentBasinId',
+    'parent_code', 'parentCode', 'basin_code', 'basinCode',
+  ])
+  return String(value ?? '')
+}
 export function featureBasinCode(feature) {
   return featureBasinCodes(feature)[0] || ''
 }

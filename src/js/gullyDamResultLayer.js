@@ -177,7 +177,8 @@ export function createGullyDamResultLayerManager({
       badgeColor: HAZ_COLORS[hazardKey(hazLabel)] || '#38e1ff',
       rows: [
         ['沟谷/样本', pick('gully_name', 'sample_id') || '—'],
-        ['所属流域', pick('basin_code', 'v4_id') || '—'],
+        ['所属流域', pick('v4_id', 'v4Id', 'parent_code', 'basin_code') || '—'],
+        ['样本分组', pick('basin_code') || '—'],
         ['受纳主河', pick('receiver') || '—'],
         ['堵江危险等级', hazLabel],
         ['A 级（易发性）', pick('a_lvl', 'grade_A', 'stage1_a') || '—'],
@@ -198,10 +199,10 @@ export function createGullyDamResultLayerManager({
           label: '编辑参数并试算',
           onClick: () => onEditResult?.({ ...props }),
         },
-        ...(pick('basin_code', 'v4_id', 'v4Id', 'parent_code')
+        ...(pick('v4_id', 'v4Id', 'parent_code', 'basin_code')
           ? [{
               label: '查看所属流域',
-              onClick: () => onOpenParentResult?.(pick('basin_code', 'v4_id', 'v4Id', 'parent_code')),
+              onClick: () => onOpenParentResult?.(pick('v4_id', 'v4Id', 'parent_code', 'basin_code')),
             }]
           : []),
       ],

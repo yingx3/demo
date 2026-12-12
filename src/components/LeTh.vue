@@ -2885,6 +2885,7 @@ import { diffLayerSelection } from '../utils/layerTreeSelection'
 import {
   basinALevelMap,
   basinResultForCode,
+  featureParentBasinCode,
   filterGullyGeoJsonByBasinCodes,
   hazardFromCf,
   summarizeGullyGeoJson,
@@ -3004,13 +3005,16 @@ const enterRiskChainStage2FromBasin = basinCode => {
     return
   }
   riskChainSelectedBasinCode.value = String(basinCode || '')
-  dialogVisibleGullyDam.value = true
   riskChainStage.value = 2
   if (riskChainStage2RawGeojson.value) {
+    dialogVisibleGullyDam.value = false
     applyRiskChainStage2Filter(riskChainStage2RawGeojson.value, riskChainStage2Summary.value, false)
+    const aLevel = riskChainSelectedBasinResult.value?.aLevel || 'A3'
+    ElMessage.success('已查看父流域 ' + basinCode + '（' + aLevel + '）的关联沟谷')
+    return
   }
-  const aLevel = riskChainSelectedBasinResult.value?.aLevel || 'A3'
-  ElMessage.success('已锁定父流域 ' + basinCode + '（' + aLevel + '），阶段二将仅保留该流域细化沟谷')
+  dialogVisibleGullyDam.value = true
+  ElMessage.warning('当前还没有沟谷计算结果，请先运行链式分析')
 }
 
 const enterRiskChainStage2 = () => {
@@ -3225,7 +3229,7 @@ const openGullyScenarioEditor = props => {
   gullyScenarioProps.value = { ...(props || {}) }
   gullyScenarioCode.value = String(props?.gully_name || props?.sample_id || props?.basin_code || '沟谷单元')
   gullyScenarioParentCode.value = String(
-    props?.basin_code || props?.v4_id || props?.v4Id || props?.parent_code || '',
+    featureParentBasinCode(props)
   )
   gullyScenarioBasinALevel.value =
     basinResultForCode(riskChainStage1Result.value, gullyScenarioParentCode.value)?.aLevel ||
@@ -3248,7 +3252,7 @@ const updateGullyScenarioGeoJson = (geojson, identity, values) => {
     ...geojson,
     features: geojson.features.map(feature => {
       const props = feature?.properties || {}
-      const basinCode = String(props.basin_code || props.v4_id || props.v4Id || '')
+      const basinCode = featureParentBasinCode(props)
       const basinMatches = !identity.basin_code || basinCode === String(identity.basin_code)
       const sampleMatches = identity.sample_id &&
         [props.sample_id, props.sampleId].map(String).includes(String(identity.sample_id))
