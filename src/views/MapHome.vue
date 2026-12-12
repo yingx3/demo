@@ -2109,7 +2109,7 @@ function ensureSuscResultClickHandler() {
       actions: [
         {
           label: '编辑参数并试算',
-          onClick: () => leThRef.value?.openBasinScenarioEditor?.({ ...props, Id: code }),
+          onClick: () => emitter.emit('risk-chain:open-basin-scenario', { ...props, Id: code }),
         },
         {
           label: '查看关联沟谷',
@@ -6434,7 +6434,7 @@ const gullyDamResultManager = createGullyDamResultLayerManager({
     gullyDamPopupGuardUntil = performance.now() + 2000
   },
   onEditResult: props => {
-    leThRef.value?.openGullyScenarioEditor?.(props)
+    emitter.emit('risk-chain:open-gully-scenario', props)
   },
   onLegendChange: visible => {
     riskResultStage2Available.value = Boolean(visible)

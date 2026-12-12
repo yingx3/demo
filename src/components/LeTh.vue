@@ -2873,7 +2873,7 @@ import { QuestionFilled } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
 // import { UploadInstance } from 'element-plus'
 import { ElMessage } from 'element-plus'
-import { computed, inject, nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { reactive } from 'vue'
 import axios from 'axios'
 import modelService from '../services/modelService'
@@ -6203,6 +6203,16 @@ const onKuijueBreachPickCancelled = () => {
   kuijueKeepAllOnOpen = true
   dialogVisibleKuijue.value = true
 }
+onMounted(() => {
+  emitter.on('risk-chain:open-basin-scenario', openBasinScenarioEditor)
+  emitter.on('risk-chain:open-gully-scenario', openGullyScenarioEditor)
+})
+
+onBeforeUnmount(() => {
+  emitter.off('risk-chain:open-basin-scenario', openBasinScenarioEditor)
+  emitter.off('risk-chain:open-gully-scenario', openGullyScenarioEditor)
+})
+
 defineExpose({
   onTerrainPolygonDrawn,
   onTerrainDrawCancelled,
