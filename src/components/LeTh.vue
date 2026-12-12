@@ -2692,71 +2692,164 @@
 
   <el-dialog
     v-model="basinScenarioVisible"
-    width="760px"
+    width="780px"
     :close-on-click-modal="false"
-    class="dialog_lightGBM scenario-dialog"
+    class="dialog_lightGBM scenario-dialog scenario-dialog-pro"
     append-to-body
   >
     <template #header>
-      <div class="model-dialog-heading">
-        <span class="model-dialog-title">流域单元参数试算</span>
-        <span class="model-dialog-subtitle">流域 {{ basinScenarioCode }}</span>
+      <div class="scenario-dialog-header">
+        <div class="scenario-dialog-emblem">易</div>
+        <div class="model-dialog-heading">
+          <span class="model-dialog-title">流域单元参数试算</span>
+          <span class="model-dialog-subtitle">当前流域 · {{ basinScenarioCode }}</span>
+        </div>
+        <span class="scenario-status-pill">写回链式结果</span>
       </div>
     </template>
-    <el-form label-position="top" class="form_gbm gbm-form">
-      <div class="scenario-field-grid">
-        <el-form-item v-for="item in GBM_EDIT_FIELDS" :key="item.key" :label="item.label">
-          <el-input v-model="basinScenario[item.key]" type="number" />
-        </el-form-item>
+
+    <div class="scenario-body">
+      <div class="scenario-context-strip">
+        <span class="scenario-context-label">评估对象</span>
+        <b>{{ basinScenarioCode }}</b>
+        <span>修改参数后仅重算当前流域，并同步更新其 A 级状态。</span>
       </div>
-      <div v-if="basinScenarioResult" class="scenario-result">
-        <span>修改后发生概率 <b>{{ Number(basinScenarioResult.probability || 0).toFixed(4) }}</b></span>
-        <span>修改后易发性等级 <b>{{ basinScenarioResult.level || '—' }}</b></span>
+
+      <section class="scenario-section">
+        <div class="scenario-section-head">
+          <span>易发性参数</span>
+          <small>缺失因子按当前输入值参与 LightGBM</small>
+        </div>
+        <el-form label-position="top" class="scenario-form">
+          <div class="scenario-field-grid">
+            <el-form-item v-for="item in GBM_EDIT_FIELDS" :key="item.key" :label="item.label">
+              <el-input v-model="basinScenario[item.key]" type="number" />
+            </el-form-item>
+          </div>
+        </el-form>
+      </section>
+
+      <section v-if="basinScenarioResult" class="scenario-result-panel">
+        <div class="scenario-result-heading">
+          <span>试算结果</span>
+          <small>结果已覆盖当前流域的易发性状态</small>
+        </div>
+        <div class="scenario-kpi-grid scenario-kpi-grid-basin">
+          <div class="scenario-kpi primary">
+            <span>发生概率</span>
+            <b>{{ Number(basinScenarioResult.probability || 0).toFixed(4) }}</b>
+          </div>
+          <div class="scenario-kpi">
+            <span>易发性等级</span>
+            <b>{{ basinScenarioResult.level || '—' }}</b>
+          </div>
+        </div>
+      </section>
+      <div v-else class="scenario-empty-result">
+        调整参数后点击“开始试算”，结果会显示在这里。
       </div>
-      <el-form-item class="gbm-actions">
-        <el-button type="primary" class="gbm-submit" :loading="basinScenarioRunning" @click="runBasinScenario">{{ basinScenarioResult ? '重新评估' : '开始试算' }}</el-button>
-        <el-button class="gbm-cancel" @click="basinScenarioVisible = false">关闭</el-button>
-      </el-form-item>
-    </el-form>
+
+      <div class="scenario-footer">
+        <el-button type="primary" class="scenario-primary-btn" :loading="basinScenarioRunning" @click="runBasinScenario">
+          {{ basinScenarioResult ? '重新试算' : '开始试算' }}
+        </el-button>
+        <el-button class="scenario-secondary-btn" @click="basinScenarioVisible = false">关闭</el-button>
+      </div>
+    </div>
   </el-dialog>
 
   <el-dialog
     v-model="gullyScenarioVisible"
-    width="680px"
+    width="760px"
     :close-on-click-modal="false"
-    class="dialog_lightGBM scenario-dialog"
+    class="dialog_lightGBM scenario-dialog scenario-dialog-pro"
     append-to-body
   >
     <template #header>
-      <div class="model-dialog-heading">
-        <span class="model-dialog-title">沟谷参数试算</span>
-        <span class="model-dialog-subtitle">沟谷 {{ gullyScenarioCode }} · 父流域 {{ gullyScenarioParentCode || '—' }} · A 级 {{ gullyScenarioBasinALevel }}</span>
+      <div class="scenario-dialog-header">
+        <div class="scenario-dialog-emblem">沟</div>
+        <div class="model-dialog-heading">
+          <span class="model-dialog-title">沟谷参数试算</span>
+          <span class="model-dialog-subtitle">当前沟谷 · {{ gullyScenarioCode }}</span>
+        </div>
+        <span class="scenario-status-pill">CF / A × B</span>
       </div>
     </template>
-    <el-form label-position="top" class="form_gbm gbm-form">
-      <div class="scenario-field-grid">
-        <el-form-item label="主河流量 Qm"><el-input v-model="gullyScenario.Qm" type="number" /></el-form-item>
-        <el-form-item label="主河宽度 Bm"><el-input v-model="gullyScenario.Bm" type="number" /></el-form-item>
-        <el-form-item label="支沟流量 Qb"><el-input v-model="gullyScenario.Qb" type="number" /></el-form-item>
-        <el-form-item label="支沟宽度 Bb"><el-input v-model="gullyScenario.Bb" type="number" /></el-form-item>
-        <el-form-item label="入汇角 θ（°）"><el-input v-model="gullyScenario.theta_deg" type="number" /></el-form-item>
-        <el-form-item label="泥石流密度 γb"><el-input v-model="gullyScenario.gamma_b" type="number" /></el-form-item>
-        <el-form-item label="主河水密度 γm"><el-input v-model="gullyScenario.gamma_m" type="number" /></el-form-item>
+
+    <div class="scenario-body">
+      <div class="scenario-context-strip scenario-context-grid">
+        <div><span class="scenario-context-label">父流域</span><b>{{ gullyScenarioParentCode || '—' }}</b></div>
+        <div><span class="scenario-context-label">A 级</span><b>{{ gullyScenarioBasinALevel }}</b></div>
+        <div class="scenario-context-note">修改参数后仅重算当前沟谷，并写回地图与堵江统计。</div>
       </div>
-      <div v-if="gullyScenarioResult" class="scenario-result scenario-result-grid">
-        <span>CF阈值 <b>{{ gullyScenarioResult.threshold.toFixed(4) }}</b></span>
-        <span>FR <b>{{ gullyScenarioResult.FR.toFixed(4) }}</b></span>
-        <span>CF <b>{{ gullyScenarioResult.CF.toFixed(4) }}</b></span>
-        <span>K <b>{{ gullyScenarioResult.K.toFixed(4) }}</b></span>
-        <span>B 级 <b>{{ gullyScenarioResult.hazard.bLevel }}</b></span>
-        <span>危险等级 <b>{{ gullyScenarioResult.hazard.hazLabel }}</b></span>
-        <span>判定 <b>{{ gullyScenarioResult.status }}</b></span>
+
+      <section class="scenario-section">
+        <div class="scenario-section-head">
+          <span>水动力参数</span>
+          <small>流量单位 m³/s，宽度单位 m</small>
+        </div>
+        <el-form label-position="top" class="scenario-form">
+          <div class="scenario-field-grid scenario-field-grid-2">
+            <el-form-item label="主河流量 Qm">
+              <el-input v-model="gullyScenario.Qm" type="number"><template #append>m³/s</template></el-input>
+            </el-form-item>
+            <el-form-item label="主河宽度 Bm">
+              <el-input v-model="gullyScenario.Bm" type="number"><template #append>m</template></el-input>
+            </el-form-item>
+            <el-form-item label="支沟流量 Qb">
+              <el-input v-model="gullyScenario.Qb" type="number"><template #append>m³/s</template></el-input>
+            </el-form-item>
+            <el-form-item label="支沟宽度 Bb">
+              <el-input v-model="gullyScenario.Bb" type="number"><template #append>m</template></el-input>
+            </el-form-item>
+          </div>
+        </el-form>
+      </section>
+
+      <section class="scenario-section">
+        <div class="scenario-section-head">
+          <span>入汇与密度</span>
+          <small>用于计算入汇角项和密度比项</small>
+        </div>
+        <el-form label-position="top" class="scenario-form">
+          <div class="scenario-field-grid">
+            <el-form-item label="入汇角 θ">
+              <el-input v-model="gullyScenario.theta_deg" type="number"><template #append>°</template></el-input>
+            </el-form-item>
+            <el-form-item label="泥石流密度 γb">
+              <el-input v-model="gullyScenario.gamma_b" type="number" />
+            </el-form-item>
+            <el-form-item label="主河水密度 γm">
+              <el-input v-model="gullyScenario.gamma_m" type="number" />
+            </el-form-item>
+          </div>
+        </el-form>
+      </section>
+
+      <section v-if="gullyScenarioResult" class="scenario-result-panel scenario-result-panel-gully">
+        <div class="scenario-hazard-summary">
+          <span>综合危险等级</span>
+          <b>{{ gullyScenarioResult.hazard.hazLabel }}</b>
+          <small>CF {{ gullyScenarioResult.CF.toFixed(4) }} · {{ gullyScenarioResult.status }}</small>
+        </div>
+        <div class="scenario-kpi-grid scenario-kpi-grid-gully">
+          <div class="scenario-kpi"><span>CF 阈值</span><b>{{ gullyScenarioResult.threshold.toFixed(4) }}</b></div>
+          <div class="scenario-kpi"><span>FR</span><b>{{ gullyScenarioResult.FR.toFixed(4) }}</b></div>
+          <div class="scenario-kpi"><span>CF</span><b>{{ gullyScenarioResult.CF.toFixed(4) }}</b></div>
+          <div class="scenario-kpi"><span>K</span><b>{{ gullyScenarioResult.K.toFixed(4) }}</b></div>
+          <div class="scenario-kpi"><span>B 级</span><b>{{ gullyScenarioResult.hazard.bLevel }}</b></div>
+          <div class="scenario-kpi"><span>A 级</span><b>{{ gullyScenarioResult.hazard.aLevel }}</b></div>
+        </div>
+      </section>
+      <div v-else class="scenario-empty-result">
+        调整参数后点击“重新计算 CF”，结果会显示在这里。
       </div>
-      <el-form-item class="gbm-actions">
-        <el-button type="primary" class="gbm-submit" @click="runGullyScenario">重新计算 CF</el-button>
-        <el-button class="gbm-cancel" @click="gullyScenarioVisible = false">关闭</el-button>
-      </el-form-item>
-    </el-form>
+
+      <div class="scenario-footer">
+        <el-button type="primary" class="scenario-primary-btn" @click="runGullyScenario">重新计算 CF</el-button>
+        <el-button class="scenario-secondary-btn" @click="gullyScenarioVisible = false">关闭</el-button>
+      </div>
+    </div>
   </el-dialog>
   </div>
 </template>
@@ -3248,7 +3341,7 @@ const runGullyScenario = () => {
   })
   gullyScenarioProps.value = { ...gullyScenarioProps.value, ...propertyPatch }
   gullyScenarioOriginalDam.value = nextDam
-  ElMessage.success('当前沟谷结果已写回阶段二图层与统计')
+  ElMessage.success('当前沟谷结果已写回堵江图层与统计')
 }
 
 const gullyDamScenario = reactive({
@@ -8096,46 +8189,367 @@ const resetSeismicInputs = () => {
 .gbm-file-field :deep(.el-input__wrapper) {
   border-radius: 8px 0 0 8px;
 }
-:deep(.el-dialog.scenario-dialog) {
-  width: min(760px, calc(100vw - 32px)) !important;
-  margin-top: 9vh;
+:global(.el-dialog.scenario-dialog-pro) {
+  --el-dialog-bg-color: transparent;
+  width: min(780px, calc(100vw - 32px)) !important;
+  margin-top: 7vh;
+  border: 1px solid rgba(72, 190, 245, 0.42);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 14% 0%, rgba(31, 135, 209, 0.18), transparent 36%),
+    linear-gradient(180deg, rgba(5, 27, 49, 0.98), rgba(4, 19, 36, 0.99));
+  box-shadow:
+    0 28px 80px rgba(0, 0, 0, 0.62),
+    0 0 28px rgba(24, 138, 201, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+  overflow: hidden;
+}
+
+:global(.el-dialog.scenario-dialog-pro .el-dialog__header) {
+  padding: 18px 42px 14px 22px;
+  border-bottom: 1px solid rgba(77, 180, 232, 0.18);
+  background: linear-gradient(90deg, rgba(15, 68, 108, 0.3), rgba(15, 68, 108, 0.05));
+}
+
+:global(.el-dialog.scenario-dialog-pro .el-dialog__body) {
+  max-height: calc(88vh - 88px);
+  padding: 16px 22px 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(96, 180, 255, 0.5) transparent;
+}
+
+.scenario-dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.scenario-dialog-emblem {
+  display: grid;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid rgba(74, 203, 255, 0.55);
+  border-radius: 9px;
+  color: #8ceaff;
+  background: linear-gradient(180deg, rgba(29, 120, 174, 0.38), rgba(10, 48, 78, 0.55));
+  box-shadow: 0 0 16px rgba(50, 190, 255, 0.18) inset;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.scenario-dialog-header .model-dialog-heading {
+  flex: 1;
+  gap: 5px;
+}
+
+.scenario-dialog-header .model-dialog-title {
+  font-size: 20px;
+  letter-spacing: 0.8px;
+}
+
+.scenario-dialog-header .model-dialog-subtitle {
+  color: rgba(143, 190, 221, 0.8);
+  letter-spacing: 0.4px;
+}
+
+.scenario-status-pill {
+  padding: 3px 9px;
+  border: 1px solid rgba(72, 196, 244, 0.3);
+  border-radius: 999px;
+  color: #81dfff;
+  background: rgba(24, 105, 150, 0.22);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.scenario-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scenario-context-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-left: 3px solid #36c9ff;
+  border-radius: 4px 7px 7px 4px;
+  color: #87aec7;
+  background: linear-gradient(90deg, rgba(24, 100, 149, 0.2), rgba(15, 52, 82, 0.08));
+  font-size: 11.5px;
+  line-height: 17px;
+}
+
+.scenario-context-strip b {
+  color: #7fe7ff;
+  font-weight: 600;
+}
+
+.scenario-context-label {
+  color: #a9cde2;
+}
+
+.scenario-context-grid {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 18px;
+}
+
+.scenario-context-grid > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.scenario-context-note {
+  justify-self: end;
+  color: #789bb2;
+}
+
+.scenario-section {
+  padding: 12px 13px 13px;
+  border: 1px solid rgba(70, 157, 201, 0.2);
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(10, 48, 78, 0.32), rgba(7, 31, 53, 0.22));
+}
+
+.scenario-section-head,
+.scenario-result-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.scenario-section-head > span,
+.scenario-result-heading > span {
+  position: relative;
+  padding-left: 10px;
+  color: #e1f5ff;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.scenario-section-head > span::before,
+.scenario-result-heading > span::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 3px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #4fe0ff, #2776ff);
+  box-shadow: 0 0 8px rgba(62, 206, 255, 0.42);
+}
+
+.scenario-section-head small,
+.scenario-result-heading small {
+  color: #6f94ac;
+  font-size: 10.5px;
+}
+
+:global(.scenario-dialog-pro .scenario-form .el-form-item) {
+  margin-bottom: 0;
+}
+
+:global(.scenario-dialog-pro .scenario-form .el-form-item__label) {
+  margin-bottom: 5px;
+  color: #91b7cf;
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
 .scenario-field-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px 14px;
+  gap: 11px 13px;
 }
 
-.scenario-field-grid :deep(.el-form-item) {
-  margin-bottom: 0;
+.scenario-field-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.scenario-result {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 22px;
-  margin-top: 12px;
-  padding: 10px 12px;
-  border: 1px solid rgba(80, 196, 255, 0.32);
-  border-radius: 8px;
-  color: #a9cee7;
-  background: rgba(15, 64, 102, 0.28);
+:global(.scenario-dialog-pro .el-input__wrapper) {
+  min-height: 32px;
+  border-radius: 6px;
+  background: rgba(4, 24, 43, 0.78);
+  box-shadow: 0 0 0 1px rgba(75, 163, 207, 0.28) inset;
 }
 
-.scenario-result b {
-  color: #7fe7ff;
-  font-size: 15px;
+:global(.scenario-dialog-pro .el-input__wrapper:hover) {
+  box-shadow: 0 0 0 1px rgba(83, 198, 239, 0.48) inset;
 }
 
-.scenario-result-grid {
+:global(.scenario-dialog-pro .el-input__wrapper.is-focus) {
+  box-shadow:
+    0 0 0 1px #38cfff inset,
+    0 0 10px rgba(45, 193, 255, 0.14);
+}
+
+:global(.scenario-dialog-pro .el-input__inner) {
+  color: #dff6ff;
+  font-size: 12px;
+}
+
+:global(.scenario-dialog-pro .el-input-group__append) {
+  padding: 0 9px;
+  border-left: 1px solid rgba(75, 163, 207, 0.22);
+  color: #709ab3;
+  background: rgba(11, 49, 76, 0.8);
+  box-shadow: none;
+  font-size: 10.5px;
+}
+
+.scenario-result-panel {
+  padding: 12px 13px 13px;
+  border: 1px solid rgba(73, 205, 255, 0.34);
+  border-radius: 9px;
+  background:
+    linear-gradient(120deg, rgba(22, 103, 145, 0.24), rgba(8, 39, 66, 0.26)),
+    rgba(5, 29, 51, 0.35);
+}
+
+.scenario-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
 }
 
-@media (max-width: 720px) {
+.scenario-kpi-grid-basin {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.scenario-kpi-grid-gully {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.scenario-kpi {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid rgba(74, 170, 214, 0.18);
+  border-radius: 7px;
+  background: rgba(4, 26, 46, 0.46);
+}
+
+.scenario-kpi.primary {
+  border-color: rgba(72, 207, 255, 0.42);
+  background: linear-gradient(180deg, rgba(20, 105, 154, 0.3), rgba(6, 39, 64, 0.36));
+}
+
+.scenario-kpi span {
+  display: block;
+  margin-bottom: 5px;
+  color: #7399b1;
+  font-size: 10.5px;
+}
+
+.scenario-kpi b {
+  color: #8ceaff;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.15;
+  text-shadow: 0 0 12px rgba(74, 207, 255, 0.18);
+}
+
+.scenario-result-panel-gully {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.scenario-hazard-summary {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 10px 12px;
+  border-right: 1px solid rgba(77, 176, 220, 0.22);
+}
+
+.scenario-hazard-summary span {
+  color: #789eb5;
+  font-size: 10.5px;
+}
+
+.scenario-hazard-summary b {
+  margin: 7px 0 5px;
+  color: #ffc76b;
+  font-size: 21px;
+  line-height: 1.15;
+}
+
+.scenario-hazard-summary small {
+  color: #78a3bd;
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.scenario-empty-result {
+  padding: 12px 13px;
+  border: 1px dashed rgba(69, 157, 201, 0.24);
+  border-radius: 8px;
+  color: #6f93aa;
+  background: rgba(5, 28, 48, 0.2);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.scenario-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  padding-top: 2px;
+}
+
+:global(.scenario-dialog-pro .scenario-primary-btn.el-button) {
+  min-width: 116px;
+  border: 1px solid rgba(71, 210, 255, 0.58);
+  border-radius: 6px;
+  color: #dffaff;
+  background: linear-gradient(180deg, #1b9dd1, #136a9f);
+  box-shadow: 0 8px 18px rgba(12, 106, 158, 0.26);
+}
+
+:global(.scenario-dialog-pro .scenario-primary-btn.el-button:hover) {
+  border-color: #73e4ff;
+  background: linear-gradient(180deg, #25b5e6, #187db7);
+}
+
+:global(.scenario-dialog-pro .scenario-secondary-btn.el-button) {
+  border: 1px solid rgba(86, 164, 206, 0.32);
+  border-radius: 6px;
+  color: #9fc2d6;
+  background: rgba(9, 44, 70, 0.62);
+}
+
+:global(.scenario-dialog-pro .scenario-secondary-btn.el-button:hover) {
+  border-color: rgba(89, 201, 241, 0.46);
+  color: #d5f4ff;
+  background: rgba(14, 65, 96, 0.72);
+}
+
+@media (max-width: 760px) {
   .scenario-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .scenario-result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scenario-kpi-grid-gully { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .scenario-result-panel-gully { grid-template-columns: 1fr; }
+  .scenario-hazard-summary {
+    border-right: 0;
+    border-bottom: 1px solid rgba(77, 176, 220, 0.22);
+  }
+}
+
+@media (max-width: 560px) {
+  .scenario-field-grid,
+  .scenario-field-grid-2,
+  .scenario-kpi-grid-basin { grid-template-columns: 1fr; }
+  .scenario-context-grid { grid-template-columns: 1fr 1fr; }
+  .scenario-context-note { grid-column: 1 / -1; justify-self: start; }
+  .scenario-status-pill { display: none; }
 }
 
 #name_par.trigrs-section-label,
