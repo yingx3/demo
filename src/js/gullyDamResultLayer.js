@@ -180,7 +180,7 @@ export function createGullyDamResultLayerManager({
         ['所属流域', pick('basin_code', 'v4_id') || '—'],
         ['受纳主河', pick('receiver') || '—'],
         ['堵江危险等级', hazLabel],
-        ['A 级（阶段一）', pick('a_lvl', 'grade_A', 'stage1_a') || '—'],
+        ['A 级（易发性）', pick('a_lvl', 'grade_A', 'stage1_a') || '—'],
         ['B 级（CF 判据）', pick('b_lvl') || '—'],
         ['计算结论', props.cf_stat || '—'],
         ['主河流量 Qm', formatValue(pick('Qm', 'qm'))],

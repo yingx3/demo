@@ -2366,6 +2366,16 @@ const openLayers = async params => {
       console.warn('openLayers: params is empty')
       return
     }
+    if (params.clearSuscResult) {
+      if (suscResultDataSource && viewer.value?.dataSources) {
+        viewer.value.dataSources.remove(suscResultDataSource, true)
+      }
+      suscResultDataSource = null
+      suscLegendDefinition = null
+      riskResultStage1Available.value = false
+      refreshRiskResultLegends()
+      return
+    }
     if (params.clearGullyDamResult) {
       gullyDamResultManager.remove()
       riskResultStage2Loaded.value = false

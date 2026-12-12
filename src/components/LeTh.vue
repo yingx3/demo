@@ -397,7 +397,7 @@
           >
           <el-dialog
             v-model="dialogVisibleGullyDam"
-            width="660"
+            width="820"
             :close-on-click-modal="false"
             class="dialog_lightGBM gully-dam-dialog risk-chain-dialog"
             @open="openRiskChain"
@@ -414,140 +414,131 @@
               </div>
             </template>
 
-            <div class="risk-chain-nav">
-              <button :class="{ active: riskChainStage === 1 }" @click="switchRiskChainStage(1)">
-                <b>01</b><span>流域易发性评估</span>
-              </button>
-              <i>→</i>
-              <button
-                :class="{ active: riskChainStage === 2 }"
-                :disabled="!riskChainStage1Result"
-                @click="switchRiskChainStage(2)"
-              >
-                <b>02</b><span>细化沟谷与堵江判识</span>
-              </button>
-            </div>
-
-            <div v-show="riskChainStage === 1" class="risk-chain-stage">
-              <p class="gbm-section-label">阶段一 · 易发性评估参数</p>
-              <el-form
-              :model="formGBM"
-              label-position="top"
-              class="form_gbm gbm-form"
-            >
-              <el-form-item label="Shapefile" class="gbm-file-field">
-                <el-input
-                  v-model="fileNameGBM"
-                  placeholder="上传 shp / dbf / shx / prj 文件"
-                  class="gbm-file-input"
-                >
-                  <template #append>
-                    <el-upload
-                      ref="uploadRefGBM"
-                      action="/node/upload_shp"
-                      name="file"
-                      :auto-upload="false"
-                      :multiple="true"
-                      :show-file-list="false"
-                      accept=".shp,.dbf,.shx,.prj"
-                      :data="uploadDataGBM"
-                      @change="handleFileChangeGBM"
-                      @success="handleUploadSuccessGBM"
-                      @error="handleUploadErrorGBM"
-                    >
-                      <el-button
-                        class="gbm-upload-trigger"
-                        @click.stop="triggerUploadGBM"
+            <div class="risk-chain-stage">
+              <p class="gbm-section-label">1. 双 SHP 数据输入</p>
+              <div class="risk-chain-upload-grid">
+                <div class="risk-chain-upload-card">
+                  <div class="risk-chain-upload-title">易发性流域 SHP</div>
+                  <el-input
+                    v-model="fileNameRiskBasin"
+                    placeholder="shp / dbf / shx / prj / cpg"
+                    class="gbm-file-input"
+                  >
+                    <template #append>
+                      <el-upload
+                        ref="uploadRefRiskBasin"
+                        action="#"
+                        name="file"
+                        :auto-upload="false"
+                        :multiple="true"
+                        :show-file-list="false"
+                        accept=".shp,.dbf,.shx,.prj,.cpg"
+                        @change="handleFileChangeRiskBasin"
                       >
-                        <i class="iconfont icon-daoru"></i>
-                      </el-button>
-                    </el-upload>
-                  </template>
-                </el-input>
-              </el-form-item>
-              <div class="gbm-param-row">
-                <el-form-item
-                  label="坡向"
-                  label-position="center"
-                  label-width="72px"
-                >
+                        <el-button class="gbm-upload-trigger" @click.stop="triggerUploadRiskBasin">
+                          <i class="iconfont icon-daoru"></i>
+                        </el-button>
+                      </el-upload>
+                    </template>
+                  </el-input>
+                  <div class="risk-chain-upload-note">需同时选择同名 .dbf / .shx / .prj</div>
+                </div>
+
+                <div class="risk-chain-upload-card">
+                  <div class="risk-chain-upload-title">细化沟谷 SHP</div>
                   <el-input
-                    placeholder="150"
-                    v-model="form_BGM.aspect"
-                    style="width: 60px"
-                  />
-                </el-form-item>
-                <el-form-item
-                  label="曲率"
-                  label-position="center"
-                  label-width="60px"
-                >
-                  <el-input
-                    placeholder="0.002"
-                    v-model="form_BGM.curvature"
-                    style="width: 60px"
-                  />
-                </el-form-item>
-                <el-form-item
-                  label="断层距离"
-                  label-position="left"
-                  label-width="90px"
-                >
-                  <el-input
-                    placeholder="30000"
-                    v-model="form_BGM.fault_distance"
-                    style="width: 60px"
-                  />
-                </el-form-item>
-              </div>
-              <div class="gbm-param-row">
-                <el-form-item
-                  label="NDVI"
-                  label-position="center"
-                  label-width="72px"
-                >
-                  <el-input
-                    placeholder="0.001"
-                    v-model="form_BGM.ndvi"
-                    style="width: 60px"
-                  />
-                </el-form-item>
-                <el-form-item
-                  label="降雨量"
-                  label-position="center"
-                  label-width="70px"
-                >
-                  <el-input
-                    placeholder="700"
-                    v-model="form_BGM.rainfall"
-                    style="width: 60px"
-                  />
-                </el-form-item>
-                <el-form-item
-                  label="起伏度"
-                  label-position="left"
-                  label-width="90px"
-                >
-                  <el-input
-                    placeholder="250"
-                    v-model="form_BGM.relief_amplitude"
-                    style="width: 60px"
-                  />
-                </el-form-item>
+                    v-model="fileNameGullyDam"
+                    placeholder="shp / dbf / shx / prj / cpg / zip"
+                    class="gbm-file-input"
+                  >
+                    <template #append>
+                      <el-upload
+                        ref="uploadRefGullyDam"
+                        action="#"
+                        name="file"
+                        :auto-upload="false"
+                        :multiple="true"
+                        :show-file-list="false"
+                        accept=".shp,.dbf,.shx,.prj,.cpg,.zip"
+                        @change="handleFileChangeGullyDam"
+                      >
+                        <el-button class="gbm-upload-trigger" @click.stop="triggerUploadGullyDam">
+                          <i class="iconfont icon-daoru"></i>
+                        </el-button>
+                      </el-upload>
+                    </template>
+                  </el-input>
+                  <div class="risk-chain-upload-note">需包含 Qm / Bm / Qb / Bb / theta_deg</div>
+                </div>
               </div>
 
-              <el-form-item class="gbm-actions">
-                <el-button type="primary" class="gbm-submit" :loading="gbmSubmitting" @click="submitGBM">
-                  运行易发性评估
-                </el-button>
-                <el-button class="gbm-cancel" @click="resetRiskChainState">重置</el-button>
-              </el-form-item>
-            </el-form>
+              <p class="gbm-section-label">2. 易发性缺失字段默认值</p>
+              <el-form :model="form_BGM" label-position="top" class="form_gbm gbm-form">
+                <div class="gbm-param-row">
+                  <el-form-item label="坡向" label-position="center" label-width="72px">
+                    <el-input v-model="form_BGM.aspect" placeholder="150" style="width: 72px" />
+                  </el-form-item>
+                  <el-form-item label="曲率" label-position="center" label-width="60px">
+                    <el-input v-model="form_BGM.curvature" placeholder="0.002" style="width: 72px" />
+                  </el-form-item>
+                  <el-form-item label="断层距离" label-position="left" label-width="90px">
+                    <el-input v-model="form_BGM.fault_distance" placeholder="30000" style="width: 72px" />
+                  </el-form-item>
+                </div>
+                <div class="gbm-param-row">
+                  <el-form-item label="NDVI" label-position="center" label-width="72px">
+                    <el-input v-model="form_BGM.ndvi" placeholder="0.001" style="width: 72px" />
+                  </el-form-item>
+                  <el-form-item label="降雨量" label-position="center" label-width="70px">
+                    <el-input v-model="form_BGM.rainfall" placeholder="700" style="width: 72px" />
+                  </el-form-item>
+                  <el-form-item label="起伏度" label-position="left" label-width="90px">
+                    <el-input v-model="form_BGM.relief_amplitude" placeholder="250" style="width: 72px" />
+                  </el-form-item>
+                </div>
+
+                <p class="gbm-section-label">3. 堵江判据参数</p>
+                <div class="gbm-param-row">
+                  <el-form-item label="CF阈值" label-position="left" label-width="90px">
+                    <el-select v-model="gullyDamThresholdMode" style="width: 142px">
+                      <el-option label="基准 -8.572" value="-8.572" />
+                      <el-option label="收紧5%" value="-9.0006" />
+                      <el-option label="收紧10%" value="-9.4292" />
+                      <el-option label="自定义" value="custom" />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="泥石流密度 γb" label-position="left" label-width="100px">
+                    <el-input v-model="gullyDamDefaultGammaB" type="number" style="width: 72px" />
+                  </el-form-item>
+                  <el-form-item label="主河水密度 γm" label-position="left" label-width="100px">
+                    <el-input v-model="gullyDamDefaultGammaM" type="number" style="width: 72px" />
+                  </el-form-item>
+                </div>
+                <el-form-item v-if="gullyDamThresholdMode === 'custom'" label="自定义 CF 阈值" class="gully-dam-wide-field">
+                  <el-input v-model="gullyDamCustomThreshold" type="number" />
+                </el-form-item>
+
+                <el-form-item class="gbm-actions">
+                  <el-button
+                    type="primary"
+                    class="gbm-submit"
+                    :loading="riskChainRunning"
+                    @click="submitRiskChainAll"
+                  >
+                    一键运行链式分析
+                  </el-button>
+                  <el-button class="gbm-cancel" @click="resetRiskChainState">重置</el-button>
+                </el-form-item>
+              </el-form>
+
+              <div v-if="riskChainRunning" class="risk-chain-progress">
+                <span class="risk-chain-progress-dot"></span>
+                {{ riskChainStep || '正在准备链式分析...' }}
+              </div>
 
               <div v-if="riskChainStage1Result" class="risk-chain-summary">
                 <div class="risk-chain-summary-head">
-                  <span>阶段一易发性结果</span>
-                  <button @click="enterRiskChainStage2">进入阶段二 →</button>
+                  <span>链式分析结果</span>
                 </div>
                 <div class="risk-chain-levels">
                   <div v-for="item in riskChainLevelRows" :key="item.level" :class="'lv-' + item.level">
@@ -558,122 +549,14 @@
                   已锁定高/极高易发流域 <b>{{ riskChainStage1Result.highCount }}</b> 个，
                   可用关联编号 <b>{{ riskChainHighBasinCodes.length }}</b> 个
                 </div>
-              </div>
-              <div v-else class="risk-chain-empty">
-                完成易发性计算后，将自动提取高/极高易发流域并进入沟谷与堵江判识。
-              </div>
-            </div>
-
-            <div v-show="riskChainStage === 2" class="risk-chain-stage">
-              <div class="risk-chain-inherit">
-                <template v-if="riskChainSelectedBasinCode">
-                  当前父流域 <b>{{ riskChainSelectedBasinCode }}</b> ·
-                  易发性 <b>{{ riskChainSelectedBasinResult?.level || '—' }}</b> ·
-                  A 级 <b>{{ riskChainSelectedBasinResult?.aLevel || 'A3' }}</b>
-                  <button class="risk-chain-inline-action" @click="clearRiskChainBasinFilter">显示全部高易发</button>
-                </template>
-                <template v-else>
-                  承接阶段一：高/极高易发流域 {{ riskChainStage1Result?.highCount || 0 }} 个，
-                  关联编号 {{ riskChainHighBasinCodes.length }} 个
-                </template>
-              </div>
-              <p class="gbm-section-label">阶段二 · CF 判据与堵江参数</p>
-              <el-form :model="gullyDamScenario" label-position="top" class="form_gbm gbm-form">
-              <!-- <p class="gully-dam-route-note">
-                判识路线：易发性评估 → 沟谷细化 → CF 判据 → 分级矩阵
-              </p> -->
-              <el-form-item label="Shapefile" class="gbm-file-field">
-                <el-input
-                  v-model="fileNameGullyDam"
-                  placeholder="上传同名 .shp / .dbf / .shx / .prj 文件组"
-                  class="gbm-file-input"
-                >
-                  <template #append>
-                    <el-upload
-                      ref="uploadRefGullyDam"
-                      action="#"
-                      name="file"
-                      :auto-upload="false"
-                      :multiple="true"
-                      :show-file-list="false"
-                      accept=".shp,.dbf,.shx,.prj,.cpg,.zip"
-                      @change="handleFileChangeGullyDam"
-                    >
-                      <el-button class="gbm-upload-trigger" @click.stop="triggerUploadGullyDam">
-                        <i class="iconfont icon-daoru"></i>
-                      </el-button>
-                    </el-upload>
-                  </template>
-                </el-input>
-              </el-form-item>
-              <div class="gully-dam-file-hint">
-                缺坐标系时按 EPSG:32646 处理；坡向、曲率、断层距离、NDVI、降雨量、起伏度优先读取文件属性，缺失时使用下方值补齐。
-              </div>
-
-              <div class="gbm-param-row">
-                <el-form-item label="坡向" label-position="center" label-width="72px">
-                  <el-input v-model="gullyDamScenario.slopeAspect" placeholder="150" style="width: 72px" />
-                </el-form-item>
-                <el-form-item label="曲率" label-position="center" label-width="60px">
-                  <el-input v-model="gullyDamScenario.curvature" placeholder="0.002" style="width: 72px" />
-                </el-form-item>
-                <el-form-item label="断层距离" label-position="left" label-width="90px">
-                  <el-input v-model="gullyDamScenario.faultDistance" placeholder="30000" style="width: 72px" />
-                </el-form-item>
-              </div>
-              <div class="gbm-param-row">
-                <el-form-item label="NDVI" label-position="center" label-width="72px">
-                  <el-input v-model="gullyDamScenario.ndvi" placeholder="0.001" style="width: 72px" />
-                </el-form-item>
-                <el-form-item label="降雨量" label-position="center" label-width="70px">
-                  <el-input v-model="gullyDamScenario.precipitation" placeholder="700" style="width: 72px" />
-                </el-form-item>
-                <el-form-item label="起伏度" label-position="left" label-width="90px">
-                  <el-input v-model="gullyDamScenario.relief" placeholder="250" style="width: 72px" />
-                </el-form-item>
-              </div>
-              <div class="gbm-param-row">
-                <el-form-item label="CF阈值" label-position="left" label-width="90px">
-                  <el-select v-model="gullyDamThresholdMode" style="width: 132px">
-                    <el-option label="基准 -8.572" value="-8.572" />
-                    <el-option label="收紧5%" value="-9.0006" />
-                    <el-option label="收紧10%" value="-9.4292" />
-                    <el-option label="自定义" value="custom" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="泥石流密度 γb" label-position="left" label-width="100px">
-                  <el-input v-model="gullyDamDefaultGammaB" type="number" style="width: 72px" />
-                </el-form-item>
-                <el-form-item label="主河水密度 γm" label-position="left" label-width="100px">
-                  <el-input v-model="gullyDamDefaultGammaM" type="number" style="width: 72px" />
-                </el-form-item>
-              </div>
-
-              <el-form-item v-if="gullyDamThresholdMode === 'custom'" label="自定义 CF 阈值" class="gully-dam-wide-field">
-                <el-input v-model="gullyDamCustomThreshold" type="number" />
-              </el-form-item>
-
-              <!-- <div class="gully-dam-formula-grid">
-                <div><span>单宽流量比</span><code>FR = (Qm/Bm) / (Qb/Bb)</code></div>
-                <div><span>堵江综合判据</span><code>CF = ln(FR) − 0.883(1−cosθ)² − 2.587(γb/γm)</code></div>
-                <div><span>临界流量比</span><code>K = exp(CF阈值 − CF)</code></div>
-              </div> -->
-
-              <el-form-item class="gbm-actions">
-                <el-button type="primary" class="gbm-submit" :loading="gullyDamSubmitting" @click="submitGullyDam">
-                  执行判识
-                </el-button>
-                <el-button class="gbm-cancel" @click="dialogVisibleGullyDam = false">取消</el-button>
-              </el-form-item>
-            </el-form>
-
-              <div v-if="riskChainStage2Result" class="risk-chain-summary risk-chain-summary-stage2">
-                <div class="risk-chain-summary-head"><span>阶段二堵江判识结果</span></div>
-                <div class="risk-chain-stage2-stats">
+                <div v-if="riskChainStage2Result" class="risk-chain-stage2-stats">
                   <span>上游计算 <b>{{ riskChainStage2Result.totalCount }}</b></span>
                   <span>链式匹配 <b>{{ riskChainStage2Result.matchedCount }}</b></span>
                   <span>可能堵江 <b>{{ riskChainStage2Result.summary?.dam || 0 }}</b></span>
                 </div>
+              </div>
+              <div v-else class="risk-chain-empty">
+                一次性上传两个 SHP 后运行。地图结果面可直接点击，展开流域—沟谷—CF—最终等级链式信息。
               </div>
             </div>
           </el-dialog>
@@ -2963,6 +2846,9 @@ const dialogVisibleGullyDam = ref(false)
 const uploadRefGullyDam = ref(null)
 const fileNameGullyDam = ref('')
 const fileGullyDam = ref([])
+const uploadRefRiskBasin = ref(null)
+const fileNameRiskBasin = ref('')
+const fileRiskBasin = ref([])
 const gullyDamSubmitting = ref(false)
 const gullyDamThresholdMode = ref('-8.572')
 const gullyDamCustomThreshold = ref(-8.572)
@@ -2975,9 +2861,9 @@ const riskChainStage2RawGeojson = ref(null)
 const riskChainStage2Summary = ref(null)
 const riskChainStage2Geojson = ref(null)
 const riskChainSelectedBasinCode = ref('')
-const riskChainStageSubtitle = computed(() =>
-  riskChainStage.value === 1 ? '阶段一 · 流域易发性评估' : '阶段二 · 细化沟谷与堵江判识',
-)
+const riskChainStageSubtitle = computed(() => '双 SHP 输入 · 一键链式分析')
+const riskChainRunning = ref(false)
+const riskChainStep = ref('')
 const riskChainLevelRows = computed(() => {
   const counts = riskChainStage1Result.value?.counts || {}
   return ['极高', '高', '中', '低', '极低'].map(level => ({ level, count: counts[level] || 0 }))
@@ -2995,16 +2881,22 @@ const resetRiskChainState = () => {
   riskChainStage2Summary.value = null
   riskChainStage2Geojson.value = null
   riskChainSelectedBasinCode.value = ''
+  riskChainRunning.value = false
+  riskChainStep.value = ''
   basinScenarioVisible.value = false
   gullyScenarioVisible.value = false
   resetGbmInputs()
   resetGullyDamInputs()
+  clearRiskBasinUpload()
+  $emit('openLayers', { clearGullyDamResult: true })
+  $emit('openLayers', { clearSuscResult: true })
 }
 
 const openRiskChain = () => {
   if (!riskChainStage1Result.value) riskChainStage.value = 1
   resetGbmInputs()
   resetGullyDamInputs()
+  clearRiskBasinUpload()
 }
 const switchRiskChainStage = stage => {
   if (stage === 2 && !riskChainStage1Result.value) {
@@ -6065,6 +5957,23 @@ const currentGullyDamThreshold = () =>
     ? Number(gullyDamCustomThreshold.value)
     : Number(gullyDamThresholdMode.value)
 
+const triggerUploadRiskBasin = () => {
+  uploadRefRiskBasin.value?.$el?.querySelector('input[type=file]')?.click()
+}
+
+const handleFileChangeRiskBasin = (uploadFile, uploadFiles) => {
+  const files = uploadFiles.map(item => item.raw || item)
+  fileRiskBasin.value = files
+  const names = files.map(item => item.name).join(', ')
+  fileNameRiskBasin.value = files.length > 1 ? `${names}（共${files.length}个）` : names
+}
+
+const clearRiskBasinUpload = () => {
+  fileRiskBasin.value = []
+  fileNameRiskBasin.value = ''
+  uploadRefRiskBasin.value?.clearFiles?.()
+}
+
 const triggerUploadGullyDam = () => {
   uploadRefGullyDam.value?.$el.querySelector('input[type=file]').click()
 }
@@ -6165,6 +6074,116 @@ const submitGullyDam = async () => {
     gullyDamSubmitting.value = false
   }
 }
+const uploadRiskBasinFiles = async files => {
+  const formData = new FormData()
+  files.forEach(file => formData.append('file', file, file.name))
+  formData.append('name', formGBM.name || '')
+  formData.append('targetFolder', formGBM.targetFolder || '')
+  const response = await axios.post('/node/upload_shp', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000,
+  })
+  const data = response?.data || {}
+  if (data.code !== 200) throw new Error(data.message || '流域 SHP 上传失败')
+  const savedFiles = Array.isArray(data.files) ? data.files : []
+  if (!savedFiles.some(file => /\.shp$/i.test(file?.savedPath || ''))) {
+    throw new Error('流域 SHP 上传后未取得 .shp 路径')
+  }
+  return savedFiles
+}
+
+const submitRiskChainAll = async () => {
+  if (riskChainRunning.value) return
+  const basinFiles = Array.isArray(fileRiskBasin.value) ? fileRiskBasin.value : []
+  const gullyFiles = Array.isArray(fileGullyDam.value) ? fileGullyDam.value : []
+  if (!basinFiles.some(file => /\.shp$/i.test(file?.name || ''))) {
+    ElMessage.warning('请上传易发性流域 SHP')
+    return
+  }
+  if (!basinFiles.some(file => /\.dbf$/i.test(file?.name || ''))) {
+    ElMessage.error('流域 SHP 缺少 .dbf 属性表')
+    return
+  }
+  const gullyHasZip = gullyFiles.some(file => /\.zip$/i.test(file?.name || ''))
+  if (!gullyHasZip && !gullyFiles.some(file => /\.shp$/i.test(file?.name || ''))) {
+    ElMessage.warning('请上传细化沟谷 SHP')
+    return
+  }
+  if (!gullyHasZip && !gullyFiles.some(file => /\.dbf$/i.test(file?.name || ''))) {
+    ElMessage.error('沟谷 SHP 缺少 .dbf 属性表')
+    return
+  }
+  const threshold = currentGullyDamThreshold()
+  if (!Number.isFinite(threshold)) {
+    ElMessage.warning('请输入有效的 CF 阈值')
+    return
+  }
+
+  riskChainRunning.value = true
+  riskChainSelectedBasinCode.value = ''
+  riskChainStage2RawGeojson.value = null
+  riskChainStage2Summary.value = null
+  riskChainStage2Result.value = null
+  riskChainStage2Geojson.value = null
+  try {
+    ElMessage.closeAll()
+    riskChainStep.value = '1/4 上传易发性流域数据'
+    const savedFiles = await uploadRiskBasinFiles(basinFiles)
+    const shpEntry = savedFiles.find(file => /\.shp$/i.test(file?.savedPath || ''))
+    if (!shpEntry) throw new Error('未取得易发性流域 .shp')
+
+    riskChainStep.value = '2/4 运行流域易发性评估'
+    const basinResponse = await modelService.postGBM([shpEntry], form_BGM)
+    const basinData = basinResponse?.data || {}
+    const stageSummary = summarizeSusceptibilityGeoJson(basinData.geojson)
+    stageSummary.breaks = Array.isArray(basinData.breaks) ? basinData.breaks : []
+    stageSummary.geojson = basinData.geojson || null
+    riskChainStage1Result.value = stageSummary
+    $emit('openLayers', {
+      gbmUpload: true,
+      uploadResp: { files: savedFiles },
+      processResp: basinData,
+    })
+
+    riskChainStep.value = '3/4 运行沟谷 CF 判据'
+    const gullyForm = new FormData()
+    gullyFiles.forEach(file => gullyForm.append('files', file, file.name))
+    gullyForm.append('cfThreshold', String(threshold))
+    gullyForm.append('gammaB', String(gullyDamDefaultGammaB.value))
+    gullyForm.append('gammaM', String(gullyDamDefaultGammaM.value))
+    gullyForm.append('basinALevels', JSON.stringify(basinALevelMap(stageSummary)))
+    const gullyResponse = await modelService.runGullyDamming(gullyForm)
+    const gullyData = gullyResponse?.data || gullyResponse || {}
+    if (gullyData.status && gullyData.status !== 'ok') {
+      throw new Error(gullyData.message || '沟谷堵江计算失败')
+    }
+    const geojson = typeof gullyData.geojson === 'string'
+      ? JSON.parse(gullyData.geojson)
+      : gullyData.geojson
+    if (!geojson?.features?.length) throw new Error('沟谷模型未返回有效 GeoJSON')
+
+    riskChainStep.value = '4/4 建立流域—沟谷链式结果'
+    const summary = gullyData.summary || {}
+    riskChainStage2RawGeojson.value = geojson
+    riskChainStage2Summary.value = summary
+    const applied = applyRiskChainStage2Filter(geojson, summary)
+    if (!applied) return
+    riskChainStage.value = 2
+    const scopedSummary = riskChainStage2Result.value?.summary || {}
+    ElMessage.success(
+      `链式分析完成：${stageSummary.highCount} 个高/极高流域，` +
+        `${riskChainStage2Result.value.matchedCount} 条关联沟谷，${scopedSummary.dam || 0} 条可能堵江`,
+    )
+  } catch (error) {
+    const detail = error?.response?.data?.message || error?.response?.data || error?.message || error
+    ElMessage.error('链式分析失败：' + (typeof detail === 'string' ? detail : JSON.stringify(detail)))
+    console.error('链式分析失败:', error)
+  } finally {
+    riskChainRunning.value = false
+    riskChainStep.value = ''
+  }
+}
+
 // 冰岩崩动力学模型（Pro）
 // 冰岩崩动力学模型：历史模拟记录（静态目录里的历次运行结果）
 const proHistoryVisible = ref(false)
@@ -9142,6 +9161,64 @@ const resetSeismicInputs = () => {
 .risk-chain-lock b { color: #7fe7ff; }
 
 .risk-chain-empty,
+.risk-chain-upload-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 8px 0 14px;
+}
+
+.risk-chain-upload-card {
+  padding: 11px 12px;
+  border: 1px solid rgba(78, 196, 255, 0.24);
+  border-radius: 8px;
+  background: rgba(17, 65, 101, 0.2);
+}
+
+.risk-chain-upload-title {
+  margin-bottom: 7px;
+  color: #d8f4ff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.risk-chain-upload-note {
+  margin-top: 6px;
+  color: #719bb8;
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.risk-chain-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(80, 196, 255, 0.25);
+  border-radius: 7px;
+  color: #9ed9f2;
+  background: rgba(15, 64, 102, 0.22);
+  font-size: 11.5px;
+}
+
+.risk-chain-progress-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4fd1ff;
+  box-shadow: 0 0 10px rgba(79, 209, 255, 0.8);
+  animation: risk-chain-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes risk-chain-pulse {
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
+
+@media (max-width: 720px) {
+  .risk-chain-upload-grid { grid-template-columns: 1fr; }
+}
+
 .risk-chain-inherit {
   margin-bottom: 4px;
   padding: 8px 10px;
