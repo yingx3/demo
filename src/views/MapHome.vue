@@ -150,20 +150,34 @@
           >
             <template #content>
               <div>
-                <el-form :model="form_setPosition" style="width: 260px">
+                <el-form :model="form_setPosition" style="width: 300px">
                   <div class="set-position-favorites">
                     <div class="set-position-favorites-title">常用点位</div>
                     <div class="set-position-favorites-list">
-                      <button
+                      <div
                         v-for="point in spatialFavoritePoints"
                         :key="point.key"
-                        type="button"
-                        class="set-position-favorite-chip"
-                        @click="selectFavoriteSetPosition(point)"
+                        class="set-position-favorite-item"
                       >
-                        <span>{{ point.name }}</span>
-                        <small>{{ point.lon.toFixed(4) }}, {{ point.lat.toFixed(4) }}</small>
-                      </button>
+                        <button
+                          type="button"
+                          class="set-position-favorite-chip"
+                          @click="selectFavoriteSetPosition(point)"
+                        >
+                          <span>{{ point.name }}</span>
+                          <small>{{ point.lon.toFixed(4) }}, {{ point.lat.toFixed(4) }}</small>
+                        </button>
+                        <button
+                          v-if="!point.builtin"
+                          type="button"
+                          class="set-position-favorite-delete"
+                          title="删除这个常用点位"
+                          aria-label="删除常用点位"
+                          @click.stop="removeFavoriteSetPosition(point)"
+                        >
+                          ×
+                        </button>
+                      </div>
                     </div>
                   </div>
                   <el-form-item label="经度" style="margin-bottom: 5px"
@@ -176,20 +190,25 @@
                       v-model.number="form_setPosition.latitude"
                       placeholder="十进制度，如 29.83353"
                     ></el-input></el-form-item
+                  ><el-form-item label="常用点位名称" style="margin-bottom: 5px"
+                    ><el-input
+                      v-model="favoritePointName"
+                      maxlength="24"
+                      placeholder="例如：易贡滑坡观测点"
+                    ></el-input></el-form-item
                   ><div style="font-size: 12px; line-height: 16px; color: #8a8a8a; margin-bottom: 6px">
-                    坐标采用十进制度（WGS84）：经度 -180~180，纬度 -90~90。确认后在地图上生成定位点并跳转。
+                    坐标采用十进制度（WGS84）：经度 -180~180，纬度 -90~90。可仅定位，也可填写名称后保存为常用点位。
                   </div>
-                  <el-form-item style="margin-top: 10px">
-                    <el-button type="primary" @click="submit_setPosition()"
-                      >确认</el-button
-                    >
-                    <el-button
-                      type="primary"
-                      @click="
-                        () => handleClickChange('popover_setPosition', false)
-                      "
-                      >取消</el-button
-                    >
+                  <el-form-item style="margin-top: 10px; margin-bottom: 0">
+                    <div class="set-position-actions">
+                      <el-button type="primary" size="small" @click="submit_setPosition()"
+                        >定位</el-button
+                      >
+                      <el-button type="success" size="small" @click="saveFavoriteSetPosition()"
+                        >保存常用点</el-button
+                      >
+                      <el-button size="small" @click="cancelSetPosition()">取消</el-button>
+                    </div>
                   </el-form-item>
                 </el-form>
               </div>
@@ -774,6 +793,12 @@ import { reactive } from 'vue'
 import { getGeojson } from '../common/api/api.js'
 import { isForecastEntity } from './mapPickGuards.js'
 import { basinCodeMatches } from '../utils/glacierRiskChain'
+import {
+  BUILTIN_SPATIAL_FAVORITES,
+  addCustomFavoritePoint,
+  parseCustomFavoritePoints,
+  removeCustomFavoritePoint,
+} from '../utils/spatialFavorites.js'
 import { buildAvainitFrames } from '../utils/avainitFrames.js'
 import { kuijuePaletteForTime } from '../js/ascPalettes.js'
 import {
@@ -1027,10 +1052,33 @@ const form_setPosition = reactive({
   height: 29515,
 })
 
-const spatialFavoritePoints = [
-  { key: 'yigong', name: '易贡', lon: 95.0020, lat: 30.2354 },
-  { key: 'sedongpu', name: '色东普', lon: 94.8935, lat: 29.7429 },
-]
+const SPATIAL_FAVORITES_STORAGE_KEY = 'zhlxt.spatialFavoritePoints.v1'
+const favoritePointName = ref('')
+
+const loadCustomSpatialFavoritePoints = () => {
+  try {
+    if (typeof localStorage === 'undefined') return []
+    return parseCustomFavoritePoints(localStorage.getItem(SPATIAL_FAVORITES_STORAGE_KEY) || '')
+  } catch (error) {
+    return []
+  }
+}
+
+const customSpatialFavoritePoints = ref(loadCustomSpatialFavoritePoints())
+const spatialFavoritePoints = computed(() => [
+  ...BUILTIN_SPATIAL_FAVORITES,
+  ...customSpatialFavoritePoints.value,
+])
+
+const persistCustomSpatialFavoritePoints = () => {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SPATIAL_FAVORITES_STORAGE_KEY, JSON.stringify(customSpatialFavoritePoints.value))
+    }
+  } catch (error) {
+    console.warn('[setPosition] 常用点位保存失败:', error)
+  }
+}
 //「设置位置」的定位点实体：同一时间只保留最新一次确认生成的点位
 const SET_POSITION_MARKER_ID = 'setPositionMarker'
 let setPositionEntity = null
@@ -1143,7 +1191,7 @@ const handleClickChange = (popoverKey, visible) => {
   })
   popoverStatus_click.value[popoverKey] = visible
 }
-const submit_setPosition = (favoriteName = '') => {
+const submit_setPosition = (favoriteName = '', successMessage = '') => {
   const lon = Number(form_setPosition.longitude)
   const lat = Number(form_setPosition.latitude)
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
@@ -1186,9 +1234,11 @@ const submit_setPosition = (favoriteName = '') => {
     },
   })
   ElMessage({
-    message: favoriteName
-      ? `已定位到常用点位「${favoriteName}」：${lon.toFixed(5)}, ${lat.toFixed(5)}`
-      : `已在 ${lon.toFixed(5)}, ${lat.toFixed(5)} 生成定位点并跳转（WGS84 十进制度）`,
+    message:
+      successMessage ||
+      (favoriteName
+        ? `已定位到常用点位「${favoriteName}」：${lon.toFixed(5)}, ${lat.toFixed(5)}`
+        : `已在 ${lon.toFixed(5)}, ${lat.toFixed(5)} 生成定位点并跳转（WGS84 十进制度）`),
     type: 'success',
   })
 }
@@ -1197,6 +1247,38 @@ const selectFavoriteSetPosition = point => {
   form_setPosition.longitude = point.lon
   form_setPosition.latitude = point.lat
   submit_setPosition(point.name)
+}
+
+const saveFavoriteSetPosition = () => {
+  const lon = Number(form_setPosition.longitude)
+  const lat = Number(form_setPosition.latitude)
+  const result = addCustomFavoritePoint(customSpatialFavoritePoints.value, {
+    name: favoritePointName.value,
+    lon,
+    lat,
+  })
+  if (result.error) {
+    ElMessage({ message: result.error, type: 'warning' })
+    return
+  }
+  customSpatialFavoritePoints.value = result.points
+  persistCustomSpatialFavoritePoints()
+  favoritePointName.value = ''
+  form_setPosition.longitude = result.point.lon
+  form_setPosition.latitude = result.point.lat
+  submit_setPosition(result.point.name, `已保存并定位到常用点位「${result.point.name}」`)
+}
+
+const removeFavoriteSetPosition = point => {
+  if (!point || point.builtin) return
+  customSpatialFavoritePoints.value = removeCustomFavoritePoint(customSpatialFavoritePoints.value, point.key)
+  persistCustomSpatialFavoritePoints()
+  ElMessage({ message: `已删除常用点位「${point.name}」`, type: 'success' })
+}
+
+const cancelSetPosition = () => {
+  favoritePointName.value = ''
+  handleClickChange('popover_setPosition', false)
 }
 onMounted(() => {
   // [新增] 注册"点击标记点查看属性"的拾取器
@@ -10485,6 +10567,13 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+:global(.set-position-favorite-item) {
+  position: relative;
+  min-width: 0;
 }
 
 :global(.set-position-favorite-chip) {
@@ -10492,7 +10581,9 @@ onBeforeUnmount(() => {
   min-width: 0;
   flex-direction: column;
   gap: 2px;
-  padding: 7px 8px;
+  width: 100%;
+  height: 100%;
+  padding: 7px 26px 7px 8px;
   border: 1px solid #d5e3f1;
   border-radius: 6px;
   color: #365d7d;
@@ -10500,6 +10591,37 @@ onBeforeUnmount(() => {
   cursor: pointer;
   text-align: left;
   transition: border-color .16s ease, background .16s ease, color .16s ease;
+}
+
+:global(.set-position-favorite-delete) {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgba(196, 78, 78, 0.28);
+  border-radius: 50%;
+  color: #a33d3d;
+  font-size: 14px;
+  line-height: 1;
+  background: rgba(255, 246, 246, 0.96);
+  cursor: pointer;
+}
+
+:global(.set-position-favorite-delete:hover) {
+  border-color: #d94b4b;
+  color: #ffffff;
+  background: #d94b4b;
+}
+
+:global(.set-position-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 :global(.set-position-favorite-chip span) {
