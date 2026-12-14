@@ -6605,7 +6605,10 @@ const submitKuijue = async () => {
       throw new Error(result?.message || '溃决洪水模型启动失败')
     }
     dialogVisibleKuijue.value = false
-    $emit('kuijueLayers', { label: '溃决洪水计算模型', result })
+    $emit('kuijueLayers', {
+      label: '溃决洪水计算模型',
+      result: buildDynamicsRenderResult(result),
+    })
     ElMessage({ message: '溃决洪水示例帧开始渲染', type: 'success', duration: 2500 })
   } catch (error) {
     const detail = error?.response?.data || error?.message || error
