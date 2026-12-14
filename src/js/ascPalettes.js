@@ -1,6 +1,6 @@
 const DEBRIS_COLORS = ['#8C785A', '#A08250', '#8C6437', '#6E4623', '#462814']
-const LAKE_COLORS = ['#2C9DB4', '#197F9B', '#0E647F', '#084A63', '#043247']
-const FLOOD_COLORS = ['#36AFC7', '#1D89A7', '#126A8A', '#0A4D6C', '#04334F']
+const LAKE_COLORS = ['#5B9C84', '#41836B', '#286249', '#1C4B3A', '#10352A']
+const FLOOD_COLORS = ['#4F9A82', '#347D66', '#24624C', '#174A38', '#0D3126']
 
 function clamp01(value) {
   return Math.min(1, Math.max(0, Number(value)))
