@@ -4451,6 +4451,14 @@ async function runAvainitChain(mode, form, emitName) {
       return true
     }
 
+    // 判稳为失稳后立即渲染红色源区失稳标记，再继续采样地形并准备动力学输入
+    $emit(emitName, {
+      mode: label,
+      form: { ...form },
+      result: sourceResult,
+      skipAnimation: true,
+    })
+
     ElMessage.closeAll()
     ElMessage({
       message: label + '：源区失稳（minFoS=' +
@@ -4538,12 +4546,6 @@ async function runAvainitChain(mode, form, emitName) {
 
     lastProInputJobId.value = prep.proJobId
     dialog_avainit.value = false
-    $emit(emitName, {
-      mode: label,
-      form: { ...form },
-      result: sourceResult,
-      skipAnimation: true,
-    })
 
     const dynamicsOk = await runProJob({
       jobId: prep.proJobId,
