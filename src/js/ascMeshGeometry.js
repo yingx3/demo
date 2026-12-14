@@ -1,17 +1,25 @@
 export function localNorthSouthCoordinate(row, cellsize, nrows) {
   return row * cellsize - (nrows * cellsize) / 2
 }
-function cornerValue(cells, row, col, ncols, nrows) {
+
+function cornerValue(cells, row, col, ncols, nrows, requireFinite = false) {
   let sum = 0
   let count = 0
+  let invalid = false
   for (let r = row - 1; r <= row; r++) {
     for (let c = col - 1; c <= col; c++) {
       if (r < 0 || c < 0 || r >= nrows || c >= ncols) continue
-      sum += Number(cells[r * ncols + c]) || 0
+      const value = Number(cells[r * ncols + c])
+      if (!Number.isFinite(value)) {
+        invalid = true
+        continue
+      }
+      sum += value
       count += 1
     }
   }
-  return count ? sum / count : 0
+  if (requireFinite && invalid) return { value: NaN, valid: false }
+  return { value: count ? sum / count : 0, valid: count > 0 && !invalid }
 }
 
 function subtract(a, b) {
@@ -36,6 +44,77 @@ function normalized(value) {
   return [value[0] / length, value[1] / length, value[2] / length]
 }
 
+function cleanWetMask(initial, ncols, nrows, minWetCells) {
+  const output = new Uint8Array(initial.length)
+  const visited = new Uint8Array(initial.length)
+  const minCells = Math.max(1, Math.floor(Number(minWetCells) || 1))
+  const queueX = new Int32Array(initial.length)
+  const queueY = new Int32Array(initial.length)
+
+  for (let row = 0; row < nrows; row++) {
+    for (let col = 0; col < ncols; col++) {
+      const start = row * ncols + col
+      if (!initial[start] || visited[start]) continue
+      let head = 0
+      let tail = 0
+      queueX[tail] = col
+      queueY[tail] = row
+      tail += 1
+      visited[start] = 1
+      const component = []
+      while (head < tail) {
+        const x = queueX[head]
+        const y = queueY[head]
+        head += 1
+        const index = y * ncols + x
+        component.push(index)
+        const neighbors = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]
+        for (const [nx, ny] of neighbors) {
+          if (nx < 0 || ny < 0 || nx >= ncols || ny >= nrows) continue
+          const neighborIndex = ny * ncols + nx
+          if (!initial[neighborIndex] || visited[neighborIndex]) continue
+          visited[neighborIndex] = 1
+          queueX[tail] = nx
+          queueY[tail] = ny
+          tail += 1
+        }
+      }
+      if (component.length >= minCells) {
+        for (const index of component) output[index] = 1
+      }
+    }
+  }
+  return output
+}
+
+function externalDryMask(wet, ncols, nrows) {
+  const external = new Uint8Array(wet.length)
+  const queue = []
+  const push = index => {
+    if (external[index] || wet[index]) return
+    external[index] = 1
+    queue.push(index)
+  }
+  for (let col = 0; col < ncols; col++) {
+    push(col)
+    push((nrows - 1) * ncols + col)
+  }
+  for (let row = 1; row < nrows - 1; row++) {
+    push(row * ncols)
+    push(row * ncols + ncols - 1)
+  }
+  for (let head = 0; head < queue.length; head++) {
+    const index = queue[head]
+    const row = Math.floor(index / ncols)
+    const col = index % ncols
+    if (col > 0) push(index - 1)
+    if (col + 1 < ncols) push(index + 1)
+    if (row > 0) push(index - ncols)
+    if (row + 1 < nrows) push(index + ncols)
+  }
+  return external
+}
+
 export function buildAscMeshGeometry({
   terrain,
   depth,
@@ -44,8 +123,9 @@ export function buildAscMeshGeometry({
   cellsize,
   terrainMin,
   globalMax,
-  verticalExaggeration = 3,
+  verticalExaggeration = 1,
   threshold = 0.01,
+  minWetCells = 4,
 }) {
   if (!(ncols > 0 && nrows > 0 && cellsize > 0)) {
     throw new Error('ASC mesh grid is invalid')
@@ -60,34 +140,37 @@ export function buildAscMeshGeometry({
   const width = ncols * cellsize
   const height = nrows * cellsize
   const safeMax = Math.max(Number(globalMax) || 0, 1e-6)
-  const verticalScale = Math.max(1, Number(verticalExaggeration) || 1)
+  const verticalScale = Math.max(0.1, Number(verticalExaggeration) || 1)
+
+  const initialWet = new Uint8Array(ncols * nrows)
+  for (let index = 0; index < initialWet.length; index++) {
+    const terrainValue = Number(terrain[index])
+    const depthValue = Number(depth[index])
+    initialWet[index] = Number.isFinite(terrainValue) && Number.isFinite(depthValue) && depthValue > threshold ? 1 : 0
+  }
+  const wetCells = cleanWetMask(initialWet, ncols, nrows, minWetCells)
+  const externalDry = externalDryMask(wetCells, ncols, nrows)
+
   const cornerCount = (nrows + 1) * (ncols + 1)
   const corners = new Array(cornerCount)
-  const wetCells = new Uint8Array(ncols * nrows)
-
-  for (let r = 0; r < nrows; r++) {
-    for (let c = 0; c < ncols; c++) {
-      wetCells[r * ncols + c] = depth[r * ncols + c] > threshold ? 1 : 0
-    }
-  }
-
   for (let r = 0; r <= nrows; r++) {
     for (let c = 0; c <= ncols; c++) {
-      const terrainY = cornerValue(terrain, r, c, ncols, nrows)
-      const depthValue = cornerValue(depth, r, c, ncols, nrows)
+      const terrainCorner = cornerValue(terrain, r, c, ncols, nrows, true)
+      const depthCorner = cornerValue(depth, r, c, ncols, nrows, false)
       const index = r * (ncols + 1) + c
       corners[index] = {
         x: c * cellsize - width / 2,
         z: localNorthSouthCoordinate(r, cellsize, nrows),
-        bottomY: terrainY - terrainMin,
-        topY: terrainY - terrainMin + depthValue * verticalScale,
-        depthNorm: Math.min(1, Math.max(0, depthValue / safeMax)),
-        wet: depthValue > threshold,
+        bottomY: terrainCorner.value - terrainMin,
+        topY: terrainCorner.value - terrainMin + depthCorner.value * verticalScale,
+        depthNorm: Math.min(1, Math.max(0, depthCorner.value / safeMax)),
+        valid: terrainCorner.valid && Number.isFinite(terrainCorner.value),
       }
     }
   }
 
   const addTriangle = (a, b, c, hint = null) => {
+    if (!a || !b || !c || !a.valid || !b.valid || !c.valid) return
     let normal = [
       (b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y),
       (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z),
@@ -105,8 +188,12 @@ export function buildAscMeshGeometry({
     }
   }
 
-  const topPoint = corner => ({ x: corner.x, y: corner.topY, z: corner.z, depthNorm: corner.depthNorm })
-  const bottomPoint = corner => ({ x: corner.x, y: corner.bottomY, z: corner.z, depthNorm: corner.depthNorm * 0.35 })
+  const topPoint = corner => corner.valid
+    ? { x: corner.x, y: corner.topY, z: corner.z, depthNorm: corner.depthNorm, valid: true }
+    : null
+  const bottomPoint = corner => corner.valid
+    ? { x: corner.x, y: corner.bottomY, z: corner.z, depthNorm: corner.depthNorm * 0.35, valid: true }
+    : null
 
   for (let r = 0; r < nrows; r++) {
     for (let c = 0; c < ncols; c++) {
@@ -127,16 +214,13 @@ export function buildAscMeshGeometry({
       for (const neighbor of neighbors) {
         const nr = r + neighbor.dr
         const nc = c + neighbor.dc
-        const dryNeighbor = nr < 0 || nc < 0 || nr >= nrows || nc >= ncols ||
-          !wetCells[nr * ncols + nc]
-        if (!dryNeighbor) continue
+        const outside = nr < 0 || nc < 0 || nr >= nrows || nc >= ncols
+        const neighborIndex = outside ? -1 : nr * ncols + nc
+        const shouldBuildSide = outside || (!wetCells[neighborIndex] && externalDry[neighborIndex])
+        if (!shouldBuildSide) continue
         const [e0, e1] = neighbor.edge
-        const t0 = topPoint(e0)
-        const t1 = topPoint(e1)
-        const b0 = bottomPoint(e0)
-        const b1 = bottomPoint(e1)
-        addTriangle(t0, b0, b1, neighbor.hint)
-        addTriangle(t0, b1, t1, neighbor.hint)
+        addTriangle(topPoint(e0), bottomPoint(e0), bottomPoint(e1), neighbor.hint)
+        addTriangle(topPoint(e0), bottomPoint(e1), topPoint(e1), neighbor.hint)
       }
     }
   }

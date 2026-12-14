@@ -6,7 +6,7 @@ import volumeVertexShader from './shaders/ascVolume.vert.glsl?raw'
 import volumeFragmentShader from './shaders/ascVolume.frag.glsl?raw'
 import { parseASC, resampleASCToSize } from '../utils/ascConverter.js'
 import { buildAscVolumeModel, normalizeRasterValues } from './ascVolumeModel.js'
-import { applyBilinearCorrection } from './ascTerrainAlignment.js'
+import { mergeTerrainWithSampledGrid } from './ascTerrainAlignment.js'
 
 function assertGridMatches(source, expected, label) {
   if (
@@ -83,19 +83,15 @@ export class AscVolumeRenderer {
     if (this.options.alignToCesiumTerrain === false || !this.viewer.terrainProvider) {
       return
     }
-    const sampleCols = 17
-    const sampleRows = 17
+    const sampleCols = Math.max(9, Math.min(65, Number(this.options.terrainSampleCols) || 33))
+    const sampleRows = Math.max(9, Math.min(65, Number(this.options.terrainSampleRows) || 33))
     const samples = []
-    const sourceHeights = []
     const [west, south, east, north] = this.model.bbox
 
     for (let r = 0; r < sampleRows; r++) {
-      const row = Math.round((r / (sampleRows - 1)) * (terrainGrid.nrows - 1))
       const lat = north - (r / (sampleRows - 1)) * (north - south)
       for (let c = 0; c < sampleCols; c++) {
-        const col = Math.round((c / (sampleCols - 1)) * (terrainGrid.ncols - 1))
         const lon = west + (c / (sampleCols - 1)) * (east - west)
-        sourceHeights.push(terrainGrid.values[row * terrainGrid.ncols + col])
         samples.push(Cesium.Cartographic.fromDegrees(lon, lat))
       }
     }
@@ -111,25 +107,18 @@ export class AscVolumeRenderer {
       return
     }
 
-    const correction = new Float32Array(sampled.length)
-    let valid = 0
-    for (let i = 0; i < sampled.length; i++) {
-      const height = sampled[i]?.height
-      if (Number.isFinite(height)) {
-        correction[i] = height - sourceHeights[i]
-        valid += 1
-      }
-    }
-    if (valid < sampled.length * 0.5) {
+    const sampledHeights = sampled.map(point => Number(point?.height))
+    const valid = sampledHeights.filter(Number.isFinite).length
+    if (valid < sampledHeights.length * 0.25) {
       console.warn('[AscVolumeRenderer] Cesium terrain alignment skipped: insufficient samples')
       return
     }
 
-    terrainGrid.values = applyBilinearCorrection(
+    terrainGrid.values = mergeTerrainWithSampledGrid(
       terrainGrid.values,
       terrainGrid.ncols,
       terrainGrid.nrows,
-      correction,
+      sampledHeights,
       sampleCols,
       sampleRows,
     )
@@ -147,8 +136,7 @@ export class AscVolumeRenderer {
       this.model.volumeMax = terrainMax + this.model.globalMax
       this.model.verticalSpan = this.model.volumeMax - this.model.volumeMin
     }
-  }
-  normalizeGrid(grid, min, max) {
+  }  normalizeGrid(grid, min, max) {
     const resampled = resampleASCToSize(
       grid.values,
       grid.ncols,
@@ -197,6 +185,7 @@ export class AscVolumeRenderer {
       geometry,
       attributeLocations,
       modelMatrix,
+      boundingVolume: geometry.boundingSphere,
       pass: Cesium.Pass.TRANSLUCENT,
       uniformMap: {
         terrainTexture: () => this.terrainTexture,

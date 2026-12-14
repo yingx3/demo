@@ -31,7 +31,10 @@ export function parseASC(text) {
 
   const nodata = header.nodata_value
   const { ncols, nrows, xllcorner, yllcorner, cellsize } = header
-  const values = new Float32Array(ncols * nrows)
+  const total = ncols * nrows
+  const values = new Float32Array(total)
+  const validMask = new Uint8Array(total)
+  const hasNodata = Number.isFinite(nodata)
 
   let idx = 0
   for (let i = dataStart; i < lines.length; i++) {
@@ -39,11 +42,18 @@ export function parseASC(text) {
     for (const n of nums) {
       if (n === '' || idx >= values.length) continue
       const v = Number(n)
-      values[idx++] = v === nodata ? 0 : v
+      if (hasNodata && v === nodata) {
+        values[idx] = NaN
+        validMask[idx] = 0
+      } else {
+        values[idx] = v
+        validMask[idx] = Number.isFinite(v) ? 1 : 0
+      }
+      idx += 1
     }
   }
 
-  return { ncols, nrows, xllcorner, yllcorner, cellsize, nodata, values }
+  return { ncols, nrows, xllcorner, yllcorner, cellsize, nodata, values, validMask }
 }
 
 /**

@@ -32,6 +32,7 @@ export class CustomPrimitive {
     this.preExecute = options.preExecute
 
     this.modelMatrix = options.modelMatrix ?? Cesium.Matrix4.IDENTITY
+    this.boundingVolume = options.boundingVolume
     // OPAQUE(默认) / TRANSLUCENT：预计算帧的叠加层必须走 TRANSLUCENT，
     // 否则没有 boundingVolume 的 DrawCommand 会在 OPAQUE 里最先绘制，被随后绘制的地球瓦片覆盖。
     this.pass = options.pass ?? Cesium.Pass.OPAQUE
@@ -72,6 +73,7 @@ export class CustomPrimitive {
           primitiveType: this.primitiveType,
           uniformMap: this.uniformMap,
           modelMatrix: this.modelMatrix,
+          boundingVolume: this.boundingVolume,
           shaderProgram: shaderProgram,
           framebuffer: this.framebuffer,
           renderState: renderState,

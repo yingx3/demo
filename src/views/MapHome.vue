@@ -3817,6 +3817,8 @@ const kuijueLayers = payload => betaLayers(payload, '溃决洪水计算模型', 
   use3D: payload?.use3D !== false,
   volumeMode: payload?.volumeMode,
   opacity: payload?.opacity,
+  verticalExaggeration: payload?.verticalExaggeration ?? 1.0,
+  minWetCells: payload?.minWetCells ?? 4,
 })
 
 // ===== 断链 / 沿程调控：地图手绘封闭范围 =====
