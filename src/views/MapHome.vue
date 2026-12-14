@@ -799,6 +799,10 @@ import {
   parseCustomFavoritePoints,
   removeCustomFavoritePoint,
 } from '../utils/spatialFavorites.js'
+import {
+  extractRiskSourceLineStrings,
+  riskSourceOverlayPriority,
+} from '../utils/riskSourceOverlay.js'
 import { buildAvainitFrames } from '../utils/avainitFrames.js'
 import { kuijuePaletteForTime } from '../js/ascPalettes.js'
 import {
@@ -2097,12 +2101,10 @@ async function loadShpFromBackend({
       clampToGround: true,
     })
 
-    viewer.value.dataSources.add(dataSource)
-
     debugPrintDataSourceEntities(dataSource, 3)
 
     // ✅ 应用易发等级符号化
-    const applied = applySuscSymbology(dataSource)
+    const applied = installSuscResultDataSource(dataSource)
     ElMessage.success(`图层加载完成，共 ${applied} 个实体已符号化`)
     viewer.value.flyTo(dataSource)
 
@@ -2124,6 +2126,44 @@ const riskResultStage1Available = ref(false)
 const riskResultStage2Available = ref(false)
 const riskResultStage2Loaded = ref(false)
 const riskResultDisplayMode = ref('stage1')
+
+const getSuscResultDataSources = () => {
+  const sources = new Set()
+  if (suscResultDataSource) sources.add(suscResultDataSource)
+  const collection = viewer.value?.dataSources
+  if (collection) {
+    for (let index = 0; index < collection.length; index++) {
+      const source = collection.get(index)
+      if (
+        source?.suscResultTag ||
+        source?.entities?.values?.some?.(entity => entity?.suscResultTag)
+      ) {
+        sources.add(source)
+      }
+    }
+  }
+  return [...sources]
+}
+
+function installSuscResultDataSource(dataSource) {
+  if (!dataSource) return 0
+  for (const source of getSuscResultDataSources()) {
+    if (source === dataSource) continue
+    try {
+      viewer.value?.dataSources?.remove(source, true)
+    } catch (error) {}
+  }
+  if (viewer.value?.dataSources && !viewer.value.dataSources.contains(dataSource)) {
+    viewer.value.dataSources.add(dataSource)
+  }
+  dataSource.suscResultTag = true
+  suscResultDataSource = dataSource
+  for (const entity of dataSource.entities?.values || []) entity.suscResultTag = true
+  const applied = applySuscSymbology(dataSource)
+  ensureSuscResultClickHandler()
+  setRiskResultDisplayMode('stage1')
+  return applied
+}
 
 function refreshRiskResultLegends() {
   const base = legendLayers.value.filter(item =>
@@ -2166,12 +2206,12 @@ function applySuscOverlayPresentation(enabled) {
 function setRiskResultDisplayMode(mode) {
   const next = ['stage1', 'stage2', 'overlay'].includes(mode) ? mode : 'stage2'
   riskResultDisplayMode.value = next
-  if (suscResultDataSource) {
-    suscResultDataSource.show = next !== 'stage2'
-    applySuscOverlayPresentation(next === 'overlay')
-  }
+  const suscVisible = next !== 'stage2'
+  for (const source of getSuscResultDataSources()) source.show = suscVisible
+  if (suscResultDataSource) applySuscOverlayPresentation(next === 'overlay')
   gullyDamResultManager.setOverlayMode(next === 'overlay')
   gullyDamResultManager.setVisible(next !== 'stage1')
+  raiseRiskSourceOverlayLayers()
   refreshRiskResultLegends()
 }
 
@@ -2579,12 +2619,9 @@ const openLayers = async params => {
             const dataSource = await Cesium.GeoJsonDataSource.load(geojsonObj, {
               clampToGround: true, strict: false,
             })
-            viewer.value.dataSources.add(dataSource)
-            suscResultDataSource = dataSource
-            for (const entity of dataSource.entities.values) entity.suscResultTag = true
-            try { applySuscSymbology(dataSource) } catch (err) {}
-            ensureSuscResultClickHandler()
-            setRiskResultDisplayMode('stage1')
+            try { installSuscResultDataSource(dataSource) } catch (err) {
+              console.warn('安装易发性结果图层失败:', err)
+            }
             viewer.value.flyTo(dataSource)
             ElMessage({ message: '后端返回的 GeoJSON 已加载', type: 'success' })
             return
@@ -5768,10 +5805,37 @@ const createWmsProvider = (layerName, transparent) => {
 
 const riskSourceLayers = new Map()
 let riskSourcePointClickHandler = null
+let riskSourcePointOverlayDataSource = null
+
+const ensureRiskSourcePointOverlayDataSource = () => {
+  const dataSources = viewer.value?.dataSources
+  if (!dataSources) return null
+  if (!riskSourcePointOverlayDataSource) {
+    riskSourcePointOverlayDataSource = new Cesium.CustomDataSource('RiskSourcePointOverlay')
+  }
+  if (!dataSources.contains(riskSourcePointOverlayDataSource)) {
+    dataSources.add(riskSourcePointOverlayDataSource)
+  }
+  dataSources.raiseToTop(riskSourcePointOverlayDataSource)
+  return riskSourcePointOverlayDataSource
+}
+
+const removeRiskSourcePointOverlayDataSourceIfEmpty = () => {
+  if (!riskSourcePointOverlayDataSource) return
+  const hasPointLayer = [...riskSourceLayers.values()]
+    .some(record => record?.kind === 'point')
+  if (hasPointLayer) return
+  try {
+    viewer.value?.dataSources?.remove(riskSourcePointOverlayDataSource, true)
+  } catch (error) {}
+  riskSourcePointOverlayDataSource = null
+}
 
 const riskSourcePointTitle = (props, cfg) =>
   props.dis_name ||
   props.name ||
+  props.river_name ||
+  props.riv_id ||
   props.basin_code ||
   props.sample_id ||
   props.dis_id ||
@@ -5819,7 +5883,7 @@ const showRiskSourcePointPopup = entity => {
   const gradeColors = { I: '#ff4d4f', II: '#ff9f43', III: '#f3d34a', IV: '#27c9a5' }
   showPointInfoPopup({
     title: riskSourcePointTitle(props, cfg),
-    badge: isPredictedDujiang ? '预测堵江点' : '风险源点',
+    badge: isPredictedDujiang ? '预测堵江点' : entity?.riskSourceLineTag ? '风险源线' : '风险源点',
     badgeColor: isPredictedDujiang ? (gradeColors[props.haz_lvl] || '#38e1ff') : '#38e1ff',
     rows: buildRiskSourcePointRows(props, cfg),
     images,
@@ -5835,12 +5899,14 @@ const ensureRiskSourcePointClickHandler = () => {
     const picked = viewer.value.scene.pick(movement.position)
     const entity = Cesium.defined(picked) && picked.id ? picked.id : null
 
-    if (!entity?.riskSourcePointTag) return
+    if (!entity?.riskSourcePointTag && !entity?.riskSourceLineTag) return
     showRiskSourcePointPopup(entity)
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
 }
 
 const addRiskSourcePointLayer = async cfg => {
+  const pointDataSource = ensureRiskSourcePointOverlayDataSource()
+  if (!pointDataSource) throw new Error('点图层容器不可用')
   const entities = []
   try {
     const resp = await axios.get(RISK_SOURCE_WFS_URL, {
@@ -5861,7 +5927,7 @@ const addRiskSourcePointLayer = async cfg => {
       const [lon, lat] = geometry.coordinates.map(Number)
       if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue
       const props = feature.properties || {}
-      const entity = viewer.value.entities.add({
+      const entity = pointDataSource.entities.add({
         position: Cesium.Cartesian3.fromDegrees(lon, lat),
         name: riskSourcePointTitle(props, cfg),
         billboard: {
@@ -5884,8 +5950,103 @@ const addRiskSourcePointLayer = async cfg => {
     ensureRiskSourcePointClickHandler()
     riskSourceLayers.set(cfg.id, { kind: 'point', key: cfg.layerName, entities })
   } catch (error) {
-    entities.forEach(entity => viewer.value?.entities?.remove(entity))
+    entities.forEach(entity => pointDataSource.entities?.remove(entity))
+    removeRiskSourcePointOverlayDataSourceIfEmpty()
     throw error
+  }
+}
+
+const RISK_SOURCE_LINE_WIDTHS = {
+  major_rivers: 4,
+  river_network_68: 3,
+  gully_main_channels_601: 2.5,
+}
+
+const addRiskSourceLineLayer = async cfg => {
+  let primitive = null
+  try {
+    const resp = await axios.get(RISK_SOURCE_WFS_URL, {
+      params: {
+        service: 'WFS',
+        version: '1.0.0',
+        request: 'GetFeature',
+        typeName: cfg.layer,
+        outputFormat: 'application/json',
+        maxFeatures: 2000,
+      },
+      timeout: 30000,
+    })
+    const features = resp?.data?.features || []
+    const colorCss = RISK_SOURCE_LEGENDS[cfg.layerName]?.items?.[0]?.color || '#4cc9f0'
+    const color = Cesium.Color.fromCssColorString(colorCss)
+    const width = RISK_SOURCE_LINE_WIDTHS[cfg.layerName] || 2.5
+    const instances = []
+    for (const feature of features) {
+      const lines = extractRiskSourceLineStrings(feature.geometry)
+      const props = feature.properties || {}
+      for (const line of lines) {
+        const positions = []
+        for (const point of line) {
+          const lon = Number(point?.[0])
+          const lat = Number(point?.[1])
+          if (Number.isFinite(lon) && Number.isFinite(lat)) positions.push(lon, lat)
+        }
+        if (positions.length < 4) continue
+        instances.push(new Cesium.GeometryInstance({
+          geometry: new Cesium.GroundPolylineGeometry({
+            positions: Cesium.Cartesian3.fromDegreesArray(positions),
+            width,
+          }),
+          attributes: {
+            color: Cesium.ColorGeometryInstanceAttribute.fromColor(color),
+          },
+          id: {
+            riskSourceLineTag: true,
+            riskSourceLayerId: cfg.id,
+            riskSourceLayerName: cfg.layerName,
+            riskSourceConfig: cfg,
+            pointProps: props,
+          },
+        }))
+      }
+    }
+    if (!instances.length) throw new Error('没有可显示的线要素')
+    primitive = new Cesium.GroundPolylinePrimitive({
+      geometryInstances: instances,
+      appearance: new Cesium.PolylineColorAppearance(),
+      classificationType: Cesium.ClassificationType.BOTH,
+      asynchronous: false,
+    })
+    viewer.value.scene.groundPrimitives.add(primitive)
+    riskSourceLayers.set(cfg.id, { kind: 'line', key: cfg.layerName, primitive })
+    ensureRiskSourcePointClickHandler()
+  } catch (error) {
+    if (primitive) viewer.value?.scene?.groundPrimitives?.remove(primitive)
+    throw error
+  }
+}
+
+function raiseRiskSourceOverlayLayers() {
+  const v = viewer.value
+  if (!v?.scene) return
+  const entries = [...riskSourceLayers.entries()]
+    .filter(([, record]) => record?.kind === 'point' || record?.kind === 'line')
+    .sort((a, b) => riskSourceOverlayPriority(a[0]) - riskSourceOverlayPriority(b[0]))
+  for (const [, record] of entries) {
+    if (record.kind === 'line' && record.primitive) {
+      try {
+        if (v.scene.groundPrimitives.contains(record.primitive)) {
+          v.scene.groundPrimitives.raiseToTop(record.primitive)
+        }
+      } catch (error) {}
+    }
+  }
+  if (riskSourcePointOverlayDataSource) {
+    try {
+      if (v.dataSources.contains(riskSourcePointOverlayDataSource)) {
+        v.dataSources.raiseToTop(riskSourcePointOverlayDataSource)
+      }
+    } catch (error) {}
   }
 }
 
@@ -5895,6 +6056,8 @@ const addRiskSourceLayer = async id => {
   try {
     if (cfg.kind === 'point') {
       await addRiskSourcePointLayer(cfg)
+    } else if (cfg.kind === 'line') {
+      await addRiskSourceLineLayer(cfg)
     } else {
       const provider = new Cesium.WebMapServiceImageryProvider({
         url: RISK_SOURCE_WMS_URL,
@@ -5914,6 +6077,7 @@ const addRiskSourceLayer = async id => {
       layer.riskSourceKey = cfg.layerName
       riskSourceLayers.set(cfg.id, layer)
     }
+    raiseRiskSourceOverlayLayers()
     setRiskSourceLegend(cfg.layerName, true)
     flyToResultRect(STUDY_AREA_RECT, RESULT_CAMERA_LIFT_M, 1.5)
     ElMessage.success(cfg.name + '加载完成')
@@ -5930,11 +6094,15 @@ const removeRiskSourceLayer = id => {
   const record = riskSourceLayers.get(key)
   if (!record) return false
   if (record.kind === 'point') {
-    record.entities.forEach(entity => viewer.value?.entities?.remove(entity))
+    record.entities.forEach(entity => riskSourcePointOverlayDataSource?.entities?.remove(entity))
+  } else if (record.kind === 'line') {
+    if (record.primitive) viewer.value?.scene?.groundPrimitives?.remove(record.primitive)
   } else {
     viewer.value?.scene?.imageryLayers?.remove(record)
   }
   riskSourceLayers.delete(key)
+  if (record.kind === 'point') removeRiskSourcePointOverlayDataSourceIfEmpty()
+  raiseRiskSourceOverlayLayers()
   setRiskSourceLegend(record.key || record.riskSourceKey, false)
   return true
 }
@@ -6865,6 +7033,7 @@ const ensureWmsFeatureClickHandler = () => {
         pid.noDujiangTag ||
         pid.suscResultTag ||
         pid.riskSourcePointTag ||
+        pid.riskSourceLineTag ||
         pid.gullyDamTag ||
         pid.isDzdDevice ||
         pid.isWeatherStation ||
@@ -6988,7 +7157,7 @@ const handleDujiangClick = movement => {
   const picked = viewer.value.scene.pick(movement.position)
   const entity = Cesium.defined(picked) && picked.id ? picked.id : null
   // 冰川 / 水系使用自己的详情卡片，不能被历史点位处理器关闭
-  if (entity?.riverTag || entity?.glacierTag || entity?.riskSourcePointTag || entity?.gullyDamTag || entity?.suscResultTag) return
+  if (entity?.riverTag || entity?.glacierTag || entity?.riskSourcePointTag || entity?.riskSourceLineTag || entity?.gullyDamTag || entity?.suscResultTag) return
   // 点到地图空白处（或其它非堵江点要素）时，关闭历史堵江点信息弹窗
   if (!entity || (!entity.dujiangTag && !entity.noDujiangTag)) {
     closeDujiangImagePopup()
@@ -10083,6 +10252,7 @@ const cleanentity = () => {
   removeLayer_DZDdevice()
   // 5. 移除所有模拟相关的 DataSource
   gullyDamResultManager.remove()
+  removeAllRiskSourceLayers()
   removeAllSimulationDataSources()
   // 6. 清空所有实体
   viewer.value.entities.removeAll()

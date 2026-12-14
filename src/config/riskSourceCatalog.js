@@ -74,10 +74,10 @@ export const RISK_SOURCE_LAYER_DEFS = [
     defaultVisible: false,
     legend: itemLegend('历史泥石流', [{ label: '历史泥石流点', color: '#9b5de5', shape: 'point' }]),
   }),
-  makeLayer(61031, '三大受纳干流', 'major_rivers', 'vector', {
+  makeLayer(61031, '三大受纳干流', 'major_rivers', 'line', {
     legend: itemLegend('受纳干流', [{ label: '三大受纳干流', color: '#25c9d0', shape: 'line' }]),
   }),
-  makeLayer(61032, '区域水系', 'river_network_68', 'vector', {
+  makeLayer(61032, '区域水系', 'river_network_68', 'line', {
     legend: itemLegend('区域水系', [{ label: '区域水系', color: '#4cc9f0', shape: 'line' }]),
   }),
 
@@ -90,7 +90,7 @@ export const RISK_SOURCE_LAYER_DEFS = [
       { label: '低', color: '#2ec4b6', shape: 'polygon' },
     ]),
   }),
-  makeLayer(62012, '主沟道与受纳河拓扑', 'gully_main_channels_601', 'vector', {
+  makeLayer(62012, '主沟道与受纳河拓扑', 'gully_main_channels_601', 'line', {
     legend: itemLegend('主沟道', [{ label: '601条主沟道', color: '#2ec4b6', shape: 'line' }]),
   }),
   makeLayer(62013, '沟口堆积扇', 'gully_outlets_601', 'point', {
