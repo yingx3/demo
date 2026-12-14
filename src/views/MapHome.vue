@@ -150,7 +150,22 @@
           >
             <template #content>
               <div>
-                <el-form :model="form_setPosition" style="width: 240px">
+                <el-form :model="form_setPosition" style="width: 260px">
+                  <div class="set-position-favorites">
+                    <div class="set-position-favorites-title">常用点位</div>
+                    <div class="set-position-favorites-list">
+                      <button
+                        v-for="point in spatialFavoritePoints"
+                        :key="point.key"
+                        type="button"
+                        class="set-position-favorite-chip"
+                        @click="selectFavoriteSetPosition(point)"
+                      >
+                        <span>{{ point.name }}</span>
+                        <small>{{ point.lon.toFixed(4) }}, {{ point.lat.toFixed(4) }}</small>
+                      </button>
+                    </div>
+                  </div>
                   <el-form-item label="经度" style="margin-bottom: 5px"
                     ><el-input
                       v-model.number="form_setPosition.longitude"
@@ -165,7 +180,7 @@
                     坐标采用十进制度（WGS84）：经度 -180~180，纬度 -90~90。确认后在地图上生成定位点并跳转。
                   </div>
                   <el-form-item style="margin-top: 10px">
-                    <el-button type="primary" @click="submit_setPosition"
+                    <el-button type="primary" @click="submit_setPosition()"
                       >确认</el-button
                     >
                     <el-button
@@ -1010,6 +1025,11 @@ const form_setPosition = reactive({
   latitude: 29.833531,
   height: 29515,
 })
+
+const spatialFavoritePoints = [
+  { key: 'yigong', name: '易贡', lon: 95.0020, lat: 30.2354 },
+  { key: 'sedongpu', name: '色东普', lon: 94.8935, lat: 29.7429 },
+]
 //「设置位置」的定位点实体：同一时间只保留最新一次确认生成的点位
 const SET_POSITION_MARKER_ID = 'setPositionMarker'
 let setPositionEntity = null
@@ -1122,7 +1142,7 @@ const handleClickChange = (popoverKey, visible) => {
   })
   popoverStatus_click.value[popoverKey] = visible
 }
-const submit_setPosition = () => {
+const submit_setPosition = (favoriteName = '') => {
   const lon = Number(form_setPosition.longitude)
   const lat = Number(form_setPosition.latitude)
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
@@ -1165,9 +1185,17 @@ const submit_setPosition = () => {
     },
   })
   ElMessage({
-    message: `已在 ${lon.toFixed(5)}, ${lat.toFixed(5)} 生成定位点并跳转（WGS84 十进制度）`,
+    message: favoriteName
+      ? `已定位到常用点位「${favoriteName}」：${lon.toFixed(5)}, ${lat.toFixed(5)}`
+      : `已在 ${lon.toFixed(5)}, ${lat.toFixed(5)} 生成定位点并跳转（WGS84 十进制度）`,
     type: 'success',
   })
+}
+
+const selectFavoriteSetPosition = point => {
+  form_setPosition.longitude = point.lon
+  form_setPosition.latitude = point.lat
+  submit_setPosition(point.name)
 }
 onMounted(() => {
   // [新增] 注册"点击标记点查看属性"的拾取器
@@ -10413,6 +10441,59 @@ onBeforeUnmount(() => {
 })
 </script>
 <style lang="scss" scoped>
+
+:global(.set-position-favorites) {
+  margin-bottom: 10px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid #e5edf5;
+}
+
+:global(.set-position-favorites-title) {
+  margin-bottom: 6px;
+  color: #57738c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:global(.set-position-favorites-list) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+:global(.set-position-favorite-chip) {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border: 1px solid #d5e3f1;
+  border-radius: 6px;
+  color: #365d7d;
+  background: linear-gradient(180deg, #f8fbfe, #edf5fb);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color .16s ease, background .16s ease, color .16s ease;
+}
+
+:global(.set-position-favorite-chip span) {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:global(.set-position-favorite-chip small) {
+  overflow: hidden;
+  color: #8195a6;
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global(.set-position-favorite-chip:hover) {
+  border-color: #5bb8e8;
+  color: #175f91;
+  background: linear-gradient(180deg, #f2fbff, #e4f4fd);
+}
 .population-density-legend {
   position: absolute;
   left: 440px;
