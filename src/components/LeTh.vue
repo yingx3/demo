@@ -944,7 +944,7 @@
           </el-button>
           <el-dialog
             v-model="dialogVisibleKuijue"
-            width="640"
+            width="820"
             :close-on-click-modal="false"
             class="dialog_avainit"
             @open="resetKuijueInputs"
@@ -953,11 +953,11 @@
               <div class="avainit-header">
                 <div class="avainit-header-text">
                   <span class="avainit-title">溃决洪水计算模型</span>
-                  <span class="avainit-subtitle">溃决洪水参数配置</span>
+                  <span class="avainit-subtitle">堰塞湖形成—溃口发展—洪水传播三阶段参数配置</span>
                 </div>
               </div>
             </template>
-            <el-form :model="formKuijue" label-position="top" class="form_flood form_avainit">
+            <el-form :model="formKuijue" label-position="top" class="form_flood form_avainit kuijue-stage-form">
               <el-form-item label="地形高程数据 DEM" class="form1_flood" style="grid-column: 1 / -1">
                 <el-input v-model="kuijueDemName" placeholder="上传 .tif / .tiff" readonly>
                   <template #append>
@@ -986,21 +986,82 @@
                   <span v-else class="kuijue-breach-empty">尚未选取</span>
                 </div>
               </el-form-item>
-              <el-form-item label="溃决洪水总水量 (m³)" class="form1_flood">
-                <el-input v-model="formKuijue.total_volume" placeholder="请输入总水量" />
-              </el-form-item>
-              <el-form-item label="初始水深 (m)" class="form1_flood">
-                <el-input v-model="formKuijue.initial_depth" placeholder="0" />
-              </el-form-item>
-              <el-form-item label="曼宁糙率系数" class="form1_flood">
-                <el-input v-model="formKuijue.manning" placeholder="0.035" />
-              </el-form-item>
-              <el-form-item label="计算网格分辨率 (m)" class="form1_flood">
-                <el-input v-model="formKuijue.grid_resolution" placeholder="10" />
-              </el-form-item>
-              <el-form-item label="模拟总时长 (s)" class="form1_flood">
-                <el-input v-model="formKuijue.duration" placeholder="3600" />
-              </el-form-item>
+
+              <div class="kuijue-input-note">
+                以下三阶段参数用于完善方案输入界面，仅作输入展示，不参与当前示例帧的计算逻辑。
+              </div>
+
+              <section class="kuijue-stage-card kuijue-stage-card--lake">
+                <div class="kuijue-stage-head">
+                  <span class="kuijue-stage-index">阶段一</span>
+                  <div>
+                    <strong>堰塞湖形成</strong>
+                    <p>描述上游来流、初始蓄水与坝体渗流条件</p>
+                  </div>
+                </div>
+                <div class="kuijue-stage-grid">
+                  <el-form-item label="初始水深 (m)" class="form1_flood">
+                    <el-input v-model="formKuijue.initial_depth" placeholder="0" />
+                  </el-form-item>
+                  <el-form-item label="上游入湖流量 (m³/s)" class="form1_flood">
+                    <el-input v-model="formKuijue.inflow_discharge" placeholder="800" />
+                  </el-form-item>
+                  <el-form-item label="泥沙体积分数 (%)" class="form1_flood">
+                    <el-input v-model="formKuijue.sediment_fraction" placeholder="25" />
+                  </el-form-item>
+                  <el-form-item label="坝体渗透系数 (m/s)" class="form1_flood">
+                    <el-input v-model="formKuijue.dam_permeability" placeholder="0.0008" />
+                  </el-form-item>
+                </div>
+              </section>
+
+              <section class="kuijue-stage-card kuijue-stage-card--breach">
+                <div class="kuijue-stage-head">
+                  <span class="kuijue-stage-index">阶段二</span>
+                  <div>
+                    <strong>溃口发展与溃决</strong>
+                    <p>描述溃口几何、下切过程和溃决水量</p>
+                  </div>
+                </div>
+                <div class="kuijue-stage-grid">
+                  <el-form-item label="溃决洪水总水量 (m³)" class="form1_flood">
+                    <el-input v-model="formKuijue.total_volume" placeholder="请输入总水量" />
+                  </el-form-item>
+                  <el-form-item label="初始溃口宽度 (m)" class="form1_flood">
+                    <el-input v-model="formKuijue.breach_width" placeholder="30" />
+                  </el-form-item>
+                  <el-form-item label="溃口下切速率 (m/min)" class="form1_flood">
+                    <el-input v-model="formKuijue.breach_erosion_rate" placeholder="0.6" />
+                  </el-form-item>
+                  <el-form-item label="溃口段曼宁糙率" class="form1_flood">
+                    <el-input v-model="formKuijue.manning" placeholder="0.035" />
+                  </el-form-item>
+                </div>
+              </section>
+
+              <section class="kuijue-stage-card kuijue-stage-card--flood">
+                <div class="kuijue-stage-head">
+                  <span class="kuijue-stage-index">阶段三</span>
+                  <div>
+                    <strong>溃决洪水传播</strong>
+                    <p>描述下游河道传播、计算网格和模拟时序</p>
+                  </div>
+                </div>
+                <div class="kuijue-stage-grid">
+                  <el-form-item label="计算网格分辨率 (m)" class="form1_flood">
+                    <el-input v-model="formKuijue.grid_resolution" placeholder="10" />
+                  </el-form-item>
+                  <el-form-item label="模拟总时长 (s)" class="form1_flood">
+                    <el-input v-model="formKuijue.duration" placeholder="3600" />
+                  </el-form-item>
+                  <el-form-item label="下游河床坡度" class="form1_flood">
+                    <el-input v-model="formKuijue.channel_slope" placeholder="0.012" />
+                  </el-form-item>
+                  <el-form-item label="洪水峰值流量 (m³/s)" class="form1_flood">
+                    <el-input v-model="formKuijue.peak_discharge" placeholder="2500" />
+                  </el-form-item>
+                </div>
+              </section>
               <div class="avainit-actions">
                 <el-button class="avainit-cancel" @click="dialogVisibleKuijue = false">取消</el-button>
                 <el-button
@@ -6492,6 +6553,13 @@ const formKuijue = reactive({
   manning: '0.035',
   grid_resolution: '10',
   duration: '3600',
+  inflow_discharge: '800',
+  sediment_fraction: '25',
+  dam_permeability: '0.0008',
+  breach_width: '30',
+  breach_erosion_rate: '0.6',
+  channel_slope: '0.012',
+  peak_discharge: '2500',
 })
 const resetKuijueInputs = () => {
   if (kuijueKeepAllOnOpen) {
@@ -6506,6 +6574,13 @@ const resetKuijueInputs = () => {
     manning: '0.035',
     grid_resolution: '10',
     duration: '3600',
+    inflow_discharge: '800',
+    sediment_fraction: '25',
+    dam_permeability: '0.0008',
+    breach_width: '30',
+    breach_erosion_rate: '0.6',
+    channel_slope: '0.012',
+    peak_discharge: '2500',
   })
   kuijueDemFile.value = null
   kuijueDemName.value = ''
@@ -7647,6 +7722,99 @@ const resetSeismicInputs = () => {
   color: #8aa9c3;
   font-size: 12px;
 }
+
+.form_flood.kuijue-stage-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  width: 100%;
+  max-height: calc(100vh - 220px);
+  margin: 12px 0 0;
+  padding-right: 6px;
+  overflow-y: auto;
+}
+
+.kuijue-input-note {
+  grid-column: 1 / -1;
+  padding: 9px 12px;
+  border: 1px solid rgba(91, 200, 255, 0.18);
+  border-left: 3px solid #42c8d8;
+  border-radius: 7px;
+  color: #9fc7de;
+  font-size: 12px;
+  line-height: 1.55;
+  background: rgba(17, 74, 92, 0.16);
+}
+
+.kuijue-stage-card {
+  grid-column: 1 / -1;
+  padding: 13px 14px 2px;
+  border: 1px solid rgba(92, 171, 220, 0.2);
+  border-radius: 10px;
+  background: linear-gradient(145deg, rgba(8, 31, 51, 0.78), rgba(7, 48, 56, 0.42));
+  box-shadow: inset 0 1px 0 rgba(188, 235, 255, 0.05);
+}
+
+.kuijue-stage-card--lake {
+  border-left: 3px solid #5b9c84;
+}
+
+.kuijue-stage-card--breach {
+  border-left: 3px solid #2f91c4;
+}
+
+.kuijue-stage-card--flood {
+  border-left: 3px solid #286249;
+}
+
+.kuijue-stage-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 11px;
+}
+
+.kuijue-stage-head strong {
+  display: block;
+  color: #e9f7ff;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+.kuijue-stage-head p {
+  margin: 2px 0 0;
+  color: #7fa8c1;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.kuijue-stage-index {
+  flex: 0 0 auto;
+  min-width: 48px;
+  padding: 3px 7px;
+  border: 1px solid rgba(93, 205, 235, 0.38);
+  border-radius: 999px;
+  color: #a8efff;
+  font-size: 11px;
+  text-align: center;
+  background: rgba(28, 128, 151, 0.2);
+}
+
+.kuijue-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+
+.kuijue-stage-form::-webkit-scrollbar {
+  width: 6px;
+}
+
+.kuijue-stage-form::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(71, 160, 199, 0.34);
+}
+
 .avainit-actions {
   grid-column: 1 / -1;
   display: flex;
