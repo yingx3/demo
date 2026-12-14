@@ -6,6 +6,7 @@ import volumeVertexShader from './shaders/ascVolume.vert.glsl?raw'
 import volumeFragmentShader from './shaders/ascVolume.frag.glsl?raw'
 import { parseASC, resampleASCToSize } from '../utils/ascConverter.js'
 import { buildAscVolumeModel, normalizeRasterValues } from './ascVolumeModel.js'
+import { transformBoundingSphereToWorld } from './ascWorldBoundingSphere.js'
 import { mergeTerrainWithSampledGrid } from './ascTerrainAlignment.js'
 
 function assertGridMatches(source, expected, label) {
@@ -185,7 +186,7 @@ export class AscVolumeRenderer {
       geometry,
       attributeLocations,
       modelMatrix,
-      boundingVolume: geometry.boundingSphere,
+      boundingVolume: transformBoundingSphereToWorld(geometry.boundingSphere, modelMatrix),
       pass: Cesium.Pass.TRANSLUCENT,
       uniformMap: {
         terrainTexture: () => this.terrainTexture,

@@ -8,6 +8,7 @@ import { parseASC, resampleASCToSize } from '../utils/ascConverter.js'
 import { buildAscVolumeModel } from './ascVolumeModel.js'
 import { buildAscMeshGeometry } from './ascMeshGeometry.js'
 import { buildAscMeshTransform } from './ascMeshTransform.js'
+import { transformBoundingSphereToWorld } from './ascWorldBoundingSphere.js'
 import { mergeTerrainWithSampledGrid } from './ascTerrainAlignment.js'
 import { interpolateDepthFrames, resolveAscMeshFrame } from './ascMeshPlayback.js'
 
@@ -211,7 +212,7 @@ export class AscMeshRenderer {
       attributeLocations: Cesium.GeometryPipeline.createAttributeLocations(geometry),
       modelMatrix,
       pass: Cesium.Pass.TRANSLUCENT,
-      boundingVolume: geometry.boundingSphere,
+      boundingVolume: transformBoundingSphereToWorld(geometry.boundingSphere, modelMatrix),
       uniformMap: {
         uOpacity: () => 1.0,
       },
