@@ -3836,7 +3836,7 @@ const proLayers = payload => betaLayers(payload, '冰岩崩动力学模型', {
   volumeMode: payload?.volumeMode,
   opacity: payload?.opacity,
 })
-const kuijueLayers = payload => betaLayers(payload, '溃决洪水计算模型', {
+const kuijueLayers = payload => betaLayers(payload, payload?.label || '泥石流—堰塞湖—溃决洪水灾害链模拟', {
   use3D: payload?.use3D !== false,
   volumeMode: payload?.volumeMode,
   opacity: payload?.opacity,

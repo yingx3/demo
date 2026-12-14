@@ -940,7 +940,7 @@
                 <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialogVisibleKuijue = true">
-            <span>溃决洪水计算模型</span>
+            <span>泥石流—堰塞湖—溃决洪水灾害链模拟</span>
           </el-button>
           <el-dialog
             v-model="dialogVisibleKuijue"
@@ -952,7 +952,7 @@
             <template #header>
               <div class="avainit-header">
                 <div class="avainit-header-text">
-                  <span class="avainit-title">溃决洪水计算模型</span>
+                  <span class="avainit-title">泥石流—堰塞湖—溃决洪水灾害链模拟</span>
                   <span class="avainit-subtitle">堰塞湖形成—溃口发展—洪水传播三阶段参数配置</span>
                 </div>
               </div>
@@ -6538,7 +6538,7 @@ const resetAvainitInputs = () => {
   radio_avainit.value = 1
 }
 
-// 溃决洪水计算模型（静态示例帧渲染）
+// 泥石流—堰塞湖—溃决洪水灾害链模拟（静态示例帧渲染）
 const dialogVisibleKuijue = ref(false)
 const kuijueLoading = ref(false)
 const kuijueDemFile = ref(null)
@@ -6677,17 +6677,17 @@ const submitKuijue = async () => {
     fd.append('dem', kuijueDemFile.value, kuijueDemFile.value.name || 'dem.tif')
     const result = await modelService.runKuijue(fd)
     if (!result || result.status !== 'ok') {
-      throw new Error(result?.message || '溃决洪水模型启动失败')
+      throw new Error(result?.message || '泥石流—堰塞湖—溃决洪水灾害链模拟启动失败')
     }
     dialogVisibleKuijue.value = false
     $emit('kuijueLayers', {
-      label: '溃决洪水计算模型',
+      label: '泥石流—堰塞湖—溃决洪水灾害链模拟',
       result: buildDynamicsRenderResult(result),
     })
-    ElMessage({ message: '溃决洪水示例帧开始渲染', type: 'success', duration: 2500 })
+    ElMessage({ message: '泥石流—堰塞湖—溃决洪水灾害链模拟开始渲染', type: 'success', duration: 2500 })
   } catch (error) {
     const detail = error?.response?.data || error?.message || error
-    ElMessage({ message: '溃决洪水模型启动失败: ' + String(detail), type: 'error', duration: 6000 })
+    ElMessage({ message: '泥石流—堰塞湖—溃决洪水灾害链模拟启动失败: ' + String(detail), type: 'error', duration: 6000 })
   } finally {
     kuijueLoading.value = false
   }
