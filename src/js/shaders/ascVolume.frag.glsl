@@ -96,8 +96,14 @@ vec4 renderSurface(vec3 rayOrigin, vec3 rayDirection, float tNear, float tFar) {
       vec3 normal = surfaceNormal(hitUv);
       float diffuse = max(dot(normal, lightDir), 0.0);
       float rim = pow(1.0 - max(dot(normal, -rayDirection), 0.0), 2.0);
-      vec3 baseColor = getColorByValue(hitDepthNorm);
-      vec3 shaded = baseColor * (0.48 + 0.52 * diffuse) + rim * vec3(0.10, 0.07, 0.03);
+      #ifdef ASC_USE_PALETTE
+        vec3 baseColor = getPaletteColor(hitDepthNorm);
+        vec3 rimColor = getPaletteColor(1.0) * 0.24;
+      #else
+        vec3 baseColor = getColorByValue(hitDepthNorm);
+        vec3 rimColor = vec3(0.10, 0.07, 0.03);
+      #endif
+      vec3 shaded = baseColor * (0.48 + 0.52 * diffuse) + rim * rimColor;
       return vec4(shaded, uOpacity);
     }
 
@@ -156,7 +162,11 @@ vec4 renderVolume(vec3 rayOrigin, vec3 rayDirection, float tNear, float tFar) {
     float worldStep = localStep * uVerticalSpan;
     float sigma = uDensity * (0.35 + 0.65 * depthNorm);
     float sampleAlpha = 1.0 - exp(-sigma * worldStep);
-    vec3 sampleColor = getColorByValue(depthNorm);
+    #ifdef ASC_USE_PALETTE
+      vec3 sampleColor = getPaletteColor(depthNorm);
+    #else
+      vec3 sampleColor = getColorByValue(depthNorm);
+    #endif
     accumulatedColor += transmittance * sampleAlpha * sampleColor;
     transmittance *= 1.0 - sampleAlpha;
     if (transmittance < 0.01) break;

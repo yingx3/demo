@@ -16,6 +16,7 @@ const result = {
     globalMax: 80,
     terrainMin: 2700,
     terrainMax: 4200,
+    frameLabels: [1, 3],
   },
 }
 
@@ -29,6 +30,7 @@ assert.equal(model.heightMeters, 15000)
 assert.equal(model.terrainUrl, result.terrainAsc)
 assert.equal(model.frameUrls.length, 2)
 assert.equal(model.frameUrls[0], '/ng/avaflow_alpha/job/frames/h_000001.asc')
+assert.deepEqual(model.frameLabels, [1, 3])
 
 assert.throws(
   () => buildAscVolumeModel({ ...result, terrainAsc: '' }),

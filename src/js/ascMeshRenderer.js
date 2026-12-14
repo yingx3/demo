@@ -4,6 +4,7 @@ import { CustomPrimitive, generateModelMatrix } from '../../Simulation-extracted
 import CommandShader from '../../Simulation-extracted/DebrisFlow/shaders/Command.glsl?raw'
 import meshVertexShader from './shaders/ascMesh.vert.glsl?raw'
 import meshFragmentShader from './shaders/ascMesh.frag.glsl?raw'
+import paletteShader from './shaders/ascPalette.glsl?raw'
 import { parseASC, resampleASCToSize } from '../utils/ascConverter.js'
 import { buildAscVolumeModel } from './ascVolumeModel.js'
 import { buildAscMeshGeometry } from './ascMeshGeometry.js'
@@ -11,6 +12,7 @@ import { buildAscMeshTransform } from './ascMeshTransform.js'
 import { transformBoundingSphereToWorld } from './ascWorldBoundingSphere.js'
 import { mergeTerrainWithSampledGrid } from './ascTerrainAlignment.js'
 import { interpolateDepthFrames, resolveAscMeshFrame } from './ascMeshPlayback.js'
+import { interpolatePaletteInfo, normalizePaletteInfo, resolveFrameTime } from './ascPalettes.js'
 
 export class AscMeshRenderer {
   constructor({ viewer, result, options = {} }) {
@@ -28,6 +30,9 @@ export class AscMeshRenderer {
     this.frameDurationMs = Math.max(80, Number(options.frameDurationMs) || 420)
     this.transitionSteps = Math.max(0, Math.min(2, Number(options.transitionSteps ?? 1)))
     this.onDataUpdate = options.onDataUpdate
+    this.paletteProvider = typeof options.paletteProvider === 'function' ? options.paletteProvider : null
+    this.frameLabels = this.model.frameLabels || []
+    this.framePaletteInfos = []
     this.terrainGrid = null
     this.frameStates = []
     this.currentIndex = -1
@@ -48,7 +53,9 @@ export class AscMeshRenderer {
     const displayGrids = this.buildTransitionGrids(sourceGrids)
     for (let index = 0; index < displayGrids.length; index++) {
       const geometry = await this.buildFrameGeometry(displayGrids[index])
-      const state = geometry ? this.createPrimitive(geometry) : null
+      const palette = displayGrids[index].palette || null
+      this.framePaletteInfos.push(palette)
+      const state = geometry ? this.createPrimitive(geometry, palette) : null
       this.frameStates.push(state)
       this.options.onLoadProgress?.(index + 1, displayGrids.length)
     }
@@ -62,23 +69,42 @@ export class AscMeshRenderer {
 
   buildTransitionGrids(grids) {
     if (!grids.length) return []
-    const output = [grids[0]]
+    const output = [this.decorateFrame(grids[0], 0)]
     for (let index = 0; index < grids.length; index++) {
       const first = grids[index]
       const second = grids[(index + 1) % grids.length]
+      const firstPalette = this.resolvePalette(index)
+      const secondIndex = (index + 1) % grids.length
+      const secondPalette = this.resolvePalette(secondIndex)
       if (this.transitionSteps > 0 && grids.length > 1) {
         for (let step = 1; step <= this.transitionSteps; step++) {
           const ratio = step / (this.transitionSteps + 1)
-          output.push({
+          output.push(this.decorateFrame({
             ncols: first.ncols,
             nrows: first.nrows,
             values: interpolateDepthFrames(first.values, second.values, ratio),
-          })
+          }, index, interpolatePaletteInfo(firstPalette, secondPalette, ratio)))
         }
       }
-      if (index < grids.length - 1) output.push(second)
+      if (index < grids.length - 1) output.push(this.decorateFrame(second, secondIndex, secondPalette))
     }
     return output
+  }
+
+  decorateFrame(grid, index, palette = this.resolvePalette(index)) {
+    return {
+      ...grid,
+      frameTime: resolveFrameTime(this.frameLabels, index, this.model.frameFiles[index]),
+      palette,
+    }
+  }
+
+  resolvePalette(index) {
+    if (!this.paletteProvider) return null
+    const frameTime = resolveFrameTime(this.frameLabels, index, this.model.frameFiles[index])
+    const source = this.paletteProvider(frameTime, index, this.model.frameFiles[index])
+    if (!source) return null
+    return normalizePaletteInfo(source, frameTime)
   }
 
   async fetchText(url) {
@@ -198,13 +224,26 @@ export class AscMeshRenderer {
     })
   }
 
-  createPrimitive(geometry) {
+  createPrimitive(geometry, palette = null) {
     const transform = buildAscMeshTransform(
       this.model.centerLon,
       this.model.centerLat,
       this.model.terrainMin,
     )
     const modelMatrix = generateModelMatrix(transform.position, transform.rotation, transform.scale)
+
+    const uniformMap = {
+      uOpacity: () => 1.0,
+    }
+    const fragmentSources = [CommandShader, meshFragmentShader]
+    const defines = []
+    if (palette?.rgb?.length) {
+      defines.push('ASC_USE_PALETTE')
+      fragmentSources.splice(1, 0, paletteShader)
+      palette.rgb.forEach((color, index) => {
+        uniformMap[`uPalette${index}`] = () => new Cesium.Cartesian3(color[0], color[1], color[2])
+      })
+    }
 
     const primitive = new CustomPrimitive({
       commandType: 'Draw',
@@ -213,14 +252,13 @@ export class AscMeshRenderer {
       modelMatrix,
       pass: Cesium.Pass.TRANSLUCENT,
       boundingVolume: transformBoundingSphereToWorld(geometry.boundingSphere, modelMatrix),
-      uniformMap: {
-        uOpacity: () => 1.0,
-      },
+      uniformMap,
       vertexShaderSource: new Cesium.ShaderSource({
         sources: [meshVertexShader],
       }),
       fragmentShaderSource: new Cesium.ShaderSource({
-        sources: [CommandShader, meshFragmentShader],
+        sources: fragmentSources,
+        ...(defines.length ? { defines } : {}),
       }),
       rawRenderState: {
         depthTest: { enabled: true },
@@ -247,7 +285,7 @@ export class AscMeshRenderer {
     const count = this.frameStates.length
     const safeIndex = Math.max(0, Math.min(count - 1, Math.floor(Number(index) || 0)))
     this.setFrameVisual(safeIndex)
-    this.onDataUpdate?.({ index: safeIndex, frameCount: count })
+    this.emitDataUpdate(safeIndex)
   }
 
   play(frameDurationMs = this.frameDurationMs) {
@@ -257,6 +295,7 @@ export class AscMeshRenderer {
     this.playStartedAt = performance.now()
     const token = ++this.playToken
     const effectiveFrameDuration = this.frameDurationMs / (this.transitionSteps + 1)
+    let lastReportedIndex = -1
     const tick = now => {
       if (!this.playing || token !== this.playToken) return
       const frame = resolveAscMeshFrame(
@@ -265,7 +304,10 @@ export class AscMeshRenderer {
         effectiveFrameDuration,
       )
       this.setFrameVisual(frame.currentIndex)
-      this.onDataUpdate?.({ index: frame.currentIndex, frameCount: this.frameStates.length })
+      if (frame.currentIndex !== lastReportedIndex) {
+        lastReportedIndex = frame.currentIndex
+        this.emitDataUpdate(frame.currentIndex)
+      }
       this.rafId = requestAnimationFrame(tick)
     }
     this.rafId = requestAnimationFrame(tick)
@@ -278,6 +320,16 @@ export class AscMeshRenderer {
       cancelAnimationFrame(this.rafId)
       this.rafId = 0
     }
+  }
+
+  emitDataUpdate(index) {
+    const palette = this.framePaletteInfos[index] || null
+    this.onDataUpdate?.({
+      index,
+      frameCount: this.frameStates.length,
+      frameTime: palette?.frameTime ?? null,
+      palette,
+    })
   }
 
   destroy() {

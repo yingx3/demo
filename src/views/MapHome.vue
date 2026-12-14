@@ -775,6 +775,7 @@ import { getGeojson } from '../common/api/api.js'
 import { isForecastEntity } from './mapPickGuards.js'
 import { basinCodeMatches } from '../utils/glacierRiskChain'
 import { buildAvainitFrames } from '../utils/avainitFrames.js'
+import { kuijuePaletteForTime } from '../js/ascPalettes.js'
 import {
   computeCesiumFallbackPlan,
   fillMissingHeights,
@@ -3401,15 +3402,10 @@ async function tryRenderDynamics3D(result, label, options = {}) {
   clearHeatmapPrimitive()
   stopHeatmapCycle()
 
-  const finish = renderer => {
-    if (runId !== betaRunId) {
-      renderer.destroy()
-      return true
-    }
-    dynamics3DRenderer = renderer
-    renderer.play(options.frameDurationMs || 240)
-    flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]))
-    const fmeta = proFieldMeta(meta.field)
+  const applyFlowLegend = paletteInfo => {
+    const fmeta = paletteInfo
+      ? { title: paletteInfo.title, unit: paletteInfo.unit || 'm', colors: paletteInfo.colors }
+      : proFieldMeta(meta.field)
     const flowLegend = {
       title: fmeta.title,
       unit: fmeta.unit,
@@ -3419,6 +3415,21 @@ async function tryRenderDynamics3D(result, label, options = {}) {
     }
     legendLayers.value = legendLayers.value.filter(l => l.id !== BETA_FLOW_LEGEND_ID)
     legendLayers.value.push({ id: BETA_FLOW_LEGEND_ID, ...flowLegend, gradient: legendGradient(flowLegend) })
+  }
+
+  const finish = renderer => {
+    if (runId !== betaRunId) {
+      renderer.destroy()
+      return true
+    }
+    dynamics3DRenderer = renderer
+    renderer.play(options.frameDurationMs || 240)
+    flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]))
+    const firstFrameTime = Number(meta.frameLabels?.[0])
+    const initialPalette = options.paletteProvider
+      ? options.paletteProvider(Number.isFinite(firstFrameTime) ? firstFrameTime : 0, 0, result.frameFiles?.[0])
+      : null
+    applyFlowLegend(initialPalette)
     ElMessage.closeAll()
     ElMessage({ message: label + ' 三维渲染完成', type: 'success', duration: 2000 })
     return true
@@ -3435,6 +3446,11 @@ async function tryRenderDynamics3D(result, label, options = {}) {
         maxDimension: options.maxDimension,
         frameDurationMs: options.frameDurationMs,
         threshold: options.threshold,
+        paletteProvider: options.paletteProvider,
+        onDataUpdate: info => {
+          options.onDataUpdate?.(info)
+          if (info?.palette) applyFlowLegend(info.palette)
+        },
       },
     })
     await renderer.load()
@@ -3455,6 +3471,11 @@ async function tryRenderDynamics3D(result, label, options = {}) {
         maxSteps: options.maxSteps,
         maxDimension: options.maxDimension,
         frameDurationMs: options.frameDurationMs,
+        paletteProvider: options.paletteProvider,
+        onDataUpdate: info => {
+          options.onDataUpdate?.(info)
+          if (info?.palette) applyFlowLegend(info.palette)
+        },
       },
     })
     await renderer.load()
@@ -3819,6 +3840,7 @@ const kuijueLayers = payload => betaLayers(payload, '溃决洪水计算模型', 
   opacity: payload?.opacity,
   verticalExaggeration: payload?.verticalExaggeration ?? 1.0,
   minWetCells: payload?.minWetCells ?? 4,
+  paletteProvider: frameTime => kuijuePaletteForTime(frameTime),
 })
 
 // ===== 断链 / 沿程调控：地图手绘封闭范围 =====

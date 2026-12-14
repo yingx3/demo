@@ -4,10 +4,12 @@ import { CustomPrimitive, RenderUtil, generateModelMatrix } from '../../Simulati
 import CommandShader from '../../Simulation-extracted/DebrisFlow/shaders/Command.glsl?raw'
 import volumeVertexShader from './shaders/ascVolume.vert.glsl?raw'
 import volumeFragmentShader from './shaders/ascVolume.frag.glsl?raw'
+import paletteShader from './shaders/ascPalette.glsl?raw'
 import { parseASC, resampleASCToSize } from '../utils/ascConverter.js'
 import { buildAscVolumeModel, normalizeRasterValues } from './ascVolumeModel.js'
 import { transformBoundingSphereToWorld } from './ascWorldBoundingSphere.js'
 import { mergeTerrainWithSampledGrid } from './ascTerrainAlignment.js'
+import { interpolatePaletteInfo, normalizePaletteInfo, resolveFrameTime } from './ascPalettes.js'
 
 function assertGridMatches(source, expected, label) {
   if (
@@ -44,6 +46,9 @@ export class AscVolumeRenderer {
     this.rafId = 0
     this.playStartedAt = 0
     this.frameLoadGeneration = 0
+    this.onDataUpdate = options.onDataUpdate
+    this.paletteProvider = typeof options.paletteProvider === 'function' ? options.paletteProvider : null
+    this.activePalette = null
   }
 
   async load() {
@@ -68,6 +73,7 @@ export class AscVolumeRenderer {
     this.nextTexture = this.createFloatTexture(this.normalizeGrid(secondFrameGrid, 0, this.model.globalMax))
     this.currentIndex = 0
     this.nextIndex = this.model.frameUrls.length > 1 ? 1 : 0
+    this.updatePalette(0, 0)
     this.buildPrimitive()
     return this
   }
@@ -181,6 +187,35 @@ export class AscVolumeRenderer {
     const geometry = Cesium.BoxGeometry.createGeometry(boxGeometry)
     const attributeLocations = Cesium.GeometryPipeline.createAttributeLocations(geometry)
 
+    const uniformMap = {
+      terrainTexture: () => this.terrainTexture,
+      depthCurrentTexture: () => this.currentTexture,
+      depthNextTexture: () => this.nextTexture,
+      uGridSize: () => new Cesium.Cartesian2(model.width, model.height),
+      uTerrainMin: () => model.terrainMin,
+      uTerrainMax: () => model.terrainMax,
+      uGlobalMax: () => model.globalMax,
+      uViewMinHeight: () => model.volumeMin,
+      uViewMaxHeight: () => model.volumeMax,
+      uVerticalSpan: () => model.verticalSpan,
+      uWorldWidth: () => model.widthMeters,
+      uWorldHeight: () => model.heightMeters,
+      uFrameBlend: () => this.frameBlend,
+      uOpacity: () => this.opacity,
+      uDensity: () => this.density,
+      uMode: () => (this.mode === 'surface' ? 0 : 1),
+      uMaxSteps: () => this.maxSteps,
+    }
+    const fragmentSources = [CommandShader, volumeFragmentShader]
+    const defines = []
+    if (this.activePalette?.rgb?.length) {
+      defines.push('ASC_USE_PALETTE')
+      fragmentSources.splice(1, 0, paletteShader)
+      this.activePalette.rgb.forEach((color, index) => {
+        uniformMap[`uPalette${index}`] = () => new Cesium.Cartesian3(color[0], color[1], color[2])
+      })
+    }
+
     this.primitive = new CustomPrimitive({
       commandType: 'Draw',
       geometry,
@@ -188,30 +223,13 @@ export class AscVolumeRenderer {
       modelMatrix,
       boundingVolume: transformBoundingSphereToWorld(geometry.boundingSphere, modelMatrix),
       pass: Cesium.Pass.TRANSLUCENT,
-      uniformMap: {
-        terrainTexture: () => this.terrainTexture,
-        depthCurrentTexture: () => this.currentTexture,
-        depthNextTexture: () => this.nextTexture,
-        uGridSize: () => new Cesium.Cartesian2(model.width, model.height),
-        uTerrainMin: () => model.terrainMin,
-        uTerrainMax: () => model.terrainMax,
-        uGlobalMax: () => model.globalMax,
-        uViewMinHeight: () => model.volumeMin,
-        uViewMaxHeight: () => model.volumeMax,
-        uVerticalSpan: () => model.verticalSpan,
-        uWorldWidth: () => model.widthMeters,
-        uWorldHeight: () => model.heightMeters,
-        uFrameBlend: () => this.frameBlend,
-        uOpacity: () => this.opacity,
-        uDensity: () => this.density,
-        uMode: () => (this.mode === 'surface' ? 0 : 1),
-        uMaxSteps: () => this.maxSteps,
-      },
+      uniformMap,
       vertexShaderSource: new Cesium.ShaderSource({
         sources: [volumeVertexShader],
       }),
       fragmentShaderSource: new Cesium.ShaderSource({
-        sources: [CommandShader, volumeFragmentShader],
+        sources: fragmentSources,
+        ...(defines.length ? { defines } : {}),
       }),
       rawRenderState: {
         depthTest: { enabled: true },
@@ -251,6 +269,8 @@ export class AscVolumeRenderer {
     const next = this.createFloatTexture(this.normalizeGrid(parseASC(nextGrid), 0, this.model.globalMax))
     this.replaceFrameTextures(current, next, safeIndex, nextIndex)
     this.frameBlend = 0
+    this.updatePalette(safeIndex, 0)
+    this.emitDataUpdate(safeIndex)
   }
 
   replaceFrameTextures(current, next, currentIndex, nextIndex) {
@@ -278,6 +298,7 @@ export class AscVolumeRenderer {
   }
 
   advanceTo(index) {
+    this.updatePalette(index, this.frameBlend)
     if (index === this.currentIndex) return
     const previousCurrent = this.currentTexture
     this.currentTexture = this.nextTexture
@@ -295,6 +316,7 @@ export class AscVolumeRenderer {
     this.frameDurationMs = Math.max(60, Number(frameDurationMs) || this.frameDurationMs)
     this.playing = true
     this.playStartedAt = performance.now()
+    let lastReportedIndex = -1
     const tick = now => {
       if (!this.playing || !this.model) return
       const count = this.model.frameUrls.length
@@ -302,6 +324,10 @@ export class AscVolumeRenderer {
       const index = Math.floor(framePosition)
       this.frameBlend = framePosition - index
       this.advanceTo(index)
+      if (index !== lastReportedIndex) {
+        lastReportedIndex = index
+        this.emitDataUpdate(index)
+      }
       this.rafId = requestAnimationFrame(tick)
     }
     this.rafId = requestAnimationFrame(tick)
@@ -313,6 +339,37 @@ export class AscVolumeRenderer {
       cancelAnimationFrame(this.rafId)
       this.rafId = 0
     }
+  }
+
+  resolvePalette(index) {
+    if (!this.paletteProvider) return null
+    const labels = this.model?.frameLabels || []
+    const frameFiles = this.model?.frameFiles || []
+    const frameTime = resolveFrameTime(labels, index, frameFiles[index])
+    const source = this.paletteProvider(frameTime, index, frameFiles[index])
+    return normalizePaletteInfo(source, frameTime)
+  }
+
+  updatePalette(index, blend) {
+    if (!this.paletteProvider || !this.model) {
+      this.activePalette = null
+      return
+    }
+    const count = this.model.frameUrls.length
+    const nextIndex = count > 1 ? (index + 1) % count : index
+    const first = this.resolvePalette(index)
+    const second = this.resolvePalette(nextIndex)
+    this.activePalette = interpolatePaletteInfo(first, second, blend)
+  }
+
+  emitDataUpdate(index) {
+    if (!this.onDataUpdate) return
+    this.onDataUpdate({
+      index,
+      frameCount: this.model?.frameUrls?.length || 0,
+      frameTime: this.activePalette?.frameTime ?? null,
+      palette: this.activePalette,
+    })
   }
 
   destroy() {

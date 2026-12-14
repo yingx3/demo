@@ -66,6 +66,9 @@ export function buildAscVolumeModel(result, options = {}) {
   if (bbox.length !== 4 || !bbox.every(Number.isFinite)) {
     throw new Error('ASC volume bbox is required')
   }
+  const frameLabels = Array.isArray(meta.frameLabels)
+    ? meta.frameLabels.map(Number).filter(Number.isFinite)
+    : []
 
   return {
     ncols,
@@ -87,6 +90,7 @@ export function buildAscVolumeModel(result, options = {}) {
     bbox,
     terrainUrl: result.terrainAsc,
     frameFiles,
+    frameLabels,
     frameUrls: frameFiles.map(name => joinUrl(result.ascBase, name)),
   }
 }
