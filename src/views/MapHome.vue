@@ -3425,6 +3425,8 @@ async function tryRenderDynamics3D(result, label, options = {}) {
     dynamics3DRenderer = renderer
     renderer.play(options.frameDurationMs || 240)
     flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]))
+    // 最新三维渲染成功后同样保留拦挡/开槽调控范围示意。
+    drawRegulationZones(meta.terrainEdits)
     const firstFrameTime = Number(meta.frameLabels?.[0])
     const initialPalette = options.paletteProvider
       ? options.paletteProvider(Number.isFinite(firstFrameTime) ? firstFrameTime : 0, 0, result.frameFiles?.[0])
