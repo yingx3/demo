@@ -310,7 +310,7 @@ const ruleTreeNodes = RISK_SOURCE_RULE_DEFS.map(({ id, name }) => ({
 
 export const RISK_SOURCE_TREE_NODE = {
   id: 6,
-  name: '灾害链风险源判识',
+  name: '灾害风险数据',
   children: [
     {
       id: 61,
