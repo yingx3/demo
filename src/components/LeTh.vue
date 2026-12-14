@@ -666,7 +666,7 @@
         </div>
       </div>
       <!-- 灾害链模拟模块  -->
-      <div class="theme">
+      <div class="theme theme--chain-simulation-order">
         <div class="title">灾害链模拟</div>
         <img id="bar" src="../assets/img/left_line.png" alt="" />
         <div class="box box-used p_bottom">
@@ -937,7 +937,7 @@
             </el-form>
           </el-dialog>
         </div>
-                <div class="box box-used p_bottom">
+        <div class="box box-used p_bottom chain-simulation-entry">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialogVisibleKuijue = true">
             <span>泥石流—堰塞湖—溃决洪水灾害链模拟</span>
@@ -1076,7 +1076,7 @@
             </el-form>
           </el-dialog>
         </div>
-        <div class="box box-used p_bottom">
+        <div class="box box-used p_bottom avalanche-simulation-entry">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialog_avainit = true">
             <span>冰岩崩灾害链全过程模拟</span>
@@ -6972,6 +6972,31 @@ const resetSeismicInputs = () => {
   color: rgba(255, 255, 255, 1);
   font-size: 20px;
   // background: url(../assets/img/left_theme_1.png);
+}
+
+.theme.theme--chain-simulation-order {
+  display: flex;
+  flex-direction: column;
+}
+
+.theme--chain-simulation-order > .title {
+  order: 1;
+}
+
+.theme--chain-simulation-order > #bar {
+  order: 2;
+}
+
+.theme--chain-simulation-order > .box {
+  order: 3;
+}
+
+.theme--chain-simulation-order > .avalanche-simulation-entry {
+  order: 4;
+}
+
+.theme--chain-simulation-order > .chain-simulation-entry {
+  order: 5;
 }
 
 #bar {
