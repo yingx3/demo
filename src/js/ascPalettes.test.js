@@ -46,6 +46,8 @@ assert.equal(kuijuePaletteForTime(255).phase, 'transition-flood')
 assert.equal(kuijuePaletteForTime(290).phase, 'flood')
 assert.deepEqual(kuijuePaletteForTime(17).colors.length, 5)
 assert.equal(kuijuePaletteForTime(17).title, '泥石流—堰塞湖过渡水深')
+assert.deepEqual(kuijuePaletteForTime(25).colors, ['#2C9DB4', '#197F9B', '#0E647F', '#084A63', '#043247'])
+assert.deepEqual(kuijuePaletteForTime(290).colors, ['#36AFC7', '#1D89A7', '#126A8A', '#0A4D6C', '#04334F'])
 assert.equal(resolveFrameTime([1, 3, 10, 25], 2, 'ignored.asc'), 10)
 assert.equal(resolveFrameTime([], 0, 'Depth12.txt'), 12)
 
