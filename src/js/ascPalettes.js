@@ -123,11 +123,11 @@ export function kuijuePaletteForTime(frameTime) {
       interpolatedColors(DEBRIS_COLORS, LAKE_COLORS, ratio),
     )
   }
-  if (time < 255) {
+  if (time <= 255) {
     return paletteResult('lake', '堰塞湖水深', LAKE_COLORS)
   }
-  if (time < 260) {
-    const ratio = smoothstep((time - 255) / 5)
+  if (time < 266) {
+    const ratio = smoothstep((time - 255) / 11)
     return paletteResult(
       'transition-flood',
       '堰塞湖—溃决洪水过渡水深',
