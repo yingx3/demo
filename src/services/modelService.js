@@ -38,7 +38,7 @@ const modelService = {
   // 历史模拟记录（静态目录里保留下来的历次运行结果，可直接回放）
   getProHistory(params) {
     return axios
-      .get('/testapi/admin/user/pro_history', { params, timeout: 30000 })
+      .get('/testapi/admin/user/pro_history', { params, timeout: 90000 })
       .then(r => r.data)
   },
 
