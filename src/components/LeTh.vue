@@ -2605,49 +2605,6 @@
       </div>
     </div>
 
-    <!-- 动态生成的正方形 -->
-    <transition
-      name="fade"
-      @before-enter="beforeEnter"
-      @enter="enter"
-      @leave="leave"
-    >
-      <div v-if="squareStore.showSquare" class="square">
-        <!-- <span class="close-btn" @click="closeSquare">×</span> -->
-
-        <!-- 风险图例 -->
-        <div class="legend">
-          <div class="legend-item">
-            <div
-              class="color-box"
-              :style="{ backgroundColor: 'rgba(212, 48, 48, 255)' }"
-            ></div>
-            <span class="legend-text">极高风险</span>
-          </div>
-          <div class="legend-item">
-            <div
-              class="color-box"
-              :style="{ backgroundColor: 'rgba(230, 141, 26, 255)' }"
-            ></div>
-            <span class="legend-text">高风险</span>
-          </div>
-          <div class="legend-item">
-            <div
-              class="color-box"
-              :style="{ backgroundColor: 'rgba(230, 195, 0, 220)' }"
-            ></div>
-            <span class="legend-text">中风险</span>
-          </div>
-          <div class="legend-item">
-            <div
-              class="color-box"
-              :style="{ backgroundColor: 'rgba(42, 130, 228, 255)' }"
-            ></div>
-            <span class="legend-text">低风险</span>
-          </div>
-        </div>
-      </div>
-    </transition>
     <!-- 结果示例图全屏预览（点击任意位置关闭） -->
     <Teleport to="body">
       <div
@@ -4650,8 +4607,10 @@ const subitForm = () => {
     ElMessage({ message: '请至少选择一个预测时间', type: 'warning' })
     return
   }
+  const selectedTimeCount = Array.isArray(form.time) ? form.time.length : 1
+  const timeoutMs = Math.max(400000, selectedTimeCount * 360000)
   axios
-    .post('/testapi/admin/user/fx', form, { timeout: 400000 })
+    .post('/testapi/admin/user/fx', form, { timeout: timeoutMs })
     .then(response => {
       const text =
         typeof response.data === 'string'

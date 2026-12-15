@@ -1476,6 +1476,7 @@ const checkedLayers = (ps, node) => {
   if (ps.length === 0) {
     console.warn('[checkedLayers] ps 为空，即将清除所有图层，node:', node)
     squareStore.closeSquare()
+    setTrigrsResultLegend(false)
     processedPValues.value = []
     removeAllRiskSourceLayers()
     removeLayer1()
@@ -1926,6 +1927,7 @@ const removeLayer_dangerLevel = () => {
     }
   }
   dangerLevelLayer = null
+  setTrigrsResultLegend(false)
 }
 
 const addLayer_dangerLevel = async fileName => {
@@ -1972,6 +1974,8 @@ const addLayer_dangerLevel = async fileName => {
   layer.dangerLevelTag = true
   dangerLevelLayer = layer
   selectedDangerLevelFile.value = meta.file || name
+  const trigrsResultFile = String(meta.file || meta.url || name || '')
+  setTrigrsResultLegend(trigrsResultFile.includes('dangerLevel_'))
   flyToResultRect(rectangle, 2000, 1.5)
   ElMessage({
     message: '已加载灾害危险区划：' + meta.timeText + (meta.durationText ? ' · ' + meta.durationText : ''),
@@ -5113,6 +5117,27 @@ const setRiskSourceLegend = (layerName, visible) => {
     legendLayers.value.push({ id, ...preset })
   } else if (!visible && exists) {
     legendLayers.value = legendLayers.value.filter(item => item.id !== id)
+  }
+}
+const TRIGRS_RESULT_LEGEND_ID = 'trigrs-risk-level-legend'
+const TRIGRS_RESULT_LEGEND_ITEMS = [
+  { label: '极高风险', color: '#d43030', shape: 'polygon' },
+  { label: '高风险', color: '#e68d1a', shape: 'polygon' },
+  { label: '中风险', color: '#e6c300', shape: 'polygon' },
+  { label: '低风险', color: '#2a82e4', shape: 'polygon' },
+]
+const setTrigrsResultLegend = visible => {
+  const exists = legendLayers.value.some(item => item.id === TRIGRS_RESULT_LEGEND_ID)
+  if (visible) {
+    if (!exists) {
+      legendLayers.value.push({
+        id: TRIGRS_RESULT_LEGEND_ID,
+        title: '风险源危险等级',
+        items: TRIGRS_RESULT_LEGEND_ITEMS.map(item => ({ ...item })),
+      })
+    }
+  } else if (exists) {
+    legendLayers.value = legendLayers.value.filter(item => item.id !== TRIGRS_RESULT_LEGEND_ID)
   }
 }
 //获取数据
@@ -8784,6 +8809,7 @@ const extractString = filename => {
   const match = filename.match(/^([^_]+)_/) // 捕获从开头到第一个 "_" 的内容
   if (match && match[1]) {
     const firstPart = match[1] // 提取匹配的内容
+    setTrigrsResultLegend(firstPart === 'dangerLevel')
     if (firstPart === 'redGradient') {
       redGradient.value = filename
     } else if (firstPart === 'gray') {
@@ -10298,6 +10324,7 @@ const cleanentity = () => {
   // 9. 关闭 UI 状态
   squareStore.closeSquare()
   squareStore.closeRisk()
+  setTrigrsResultLegend(false)
   // 10. 移除事件
   clearSeismicEntity()
   if (handler_seismic.value && typeof handler_seismic.value.destroy === 'function') {
