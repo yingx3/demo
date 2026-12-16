@@ -598,6 +598,10 @@ const changeDisplayMode = mode => {
   emitter.emit('ice-rock-risk:set-mode', mode)
 }
 
+const syncDisplayMode = mode => {
+  if (['overlay', 'risk', 'base'].includes(mode)) displayMode.value = mode
+}
+
 const onVqPointChange = () => {
   const point = selectedVqPoint.value
   const volume = Number(point?.vol_m3)
@@ -659,10 +663,12 @@ const handleOpenVq = props => {
 
 onMounted(() => {
   emitter.on('ice-rock-risk:open-vq', handleOpenVq)
+  emitter.on('ice-rock-risk:mode-sync', syncDisplayMode)
 })
 
 onBeforeUnmount(() => {
   emitter.off('ice-rock-risk:open-vq', handleOpenVq)
+  emitter.off('ice-rock-risk:mode-sync', syncDisplayMode)
   emitter.emit('ice-rock-risk:clear')
 })
 </script>

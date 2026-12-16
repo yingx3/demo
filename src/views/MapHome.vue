@@ -619,6 +619,35 @@
       浅色边界：易发性背景　实色区域：堵江判识结果
     </div>
   </div>
+  <!-- 冰岩崩—滑坡风险源结果联动控制 -->
+  <div
+    class="risk-result-layer-switch ice-rock-result-switch"
+    :class="{ 'with-glacier-switch': riskResultStage1Available && riskResultStage2Loaded }"
+    v-if="iceRockRiskResultAvailable"
+  >
+    <div class="risk-result-layer-title">冰岩崩—滑坡结果</div>
+    <div class="risk-result-layer-actions">
+      <button
+        :class="{ active: iceRockRiskDisplayMode === 'base' }"
+        @click="setIceRockRiskDisplayMode('base')"
+      >易发底图</button>
+      <button
+        :class="{ active: iceRockRiskDisplayMode === 'risk' }"
+        @click="setIceRockRiskDisplayMode('risk')"
+      >风险结果</button>
+      <button
+        :class="{ active: iceRockRiskDisplayMode === 'overlay' }"
+        @click="setIceRockRiskDisplayMode('overlay')"
+      >叠加</button>
+    </div>
+    <div v-if="iceRockRelatedSuId" class="risk-result-layer-hint ice-rock-related-scope">
+      当前聚焦 SU_{{ iceRockRelatedSuId }} 关联结果
+      <button type="button" @click="clearIceRockRelatedScope">显示全部</button>
+    </div>
+    <div v-else class="risk-result-layer-hint">
+      浅色底图：易发单元　前景：冰岩崩风险区/证据面/点位
+    </div>
+  </div>
   <!-- 地形因子图层图例（随图层勾选自动显示） -->
   <div class="map-legend" v-if="legendLayers.length">
     <div class="legend-item" v-for="lg in legendLayers" :key="lg.id">
@@ -2132,6 +2161,9 @@ const riskResultStage1Available = ref(false)
 const riskResultStage2Available = ref(false)
 const riskResultStage2Loaded = ref(false)
 const riskResultDisplayMode = ref('stage1')
+const iceRockRiskResultAvailable = ref(false)
+const iceRockRiskDisplayMode = ref('overlay')
+const iceRockRelatedSuId = ref('')
 
 const getSuscResultDataSources = () => {
   const sources = new Set()
@@ -6819,7 +6851,19 @@ const iceRockRiskLayerManager = createIceRockRiskLayerManager({
   onOpenVq: props => {
     emitter.emit('ice-rock-risk:open-vq', props)
   },
+  onRelatedScopeChange: suId => {
+    iceRockRelatedSuId.value = String(suId || '')
+  },
+  onDisplayModeChange: mode => {
+    iceRockRiskDisplayMode.value = mode
+    emitter.emit('ice-rock-risk:mode-sync', mode)
+  },
   onLegendChange: visible => {
+    iceRockRiskResultAvailable.value = Boolean(visible)
+    if (!visible) {
+      iceRockRiskDisplayMode.value = 'overlay'
+      iceRockRelatedSuId.value = ''
+    }
     iceRockLegendDefinition = visible
       ? {
           id: ICE_ROCK_RISK_LEGEND_ID,
@@ -6979,12 +7023,20 @@ const setIceRockRiskDisplayMode = mode => {
   raiseRiskSourceOverlayLayers()
 }
 
+const clearIceRockRelatedScope = () => {
+  iceRockRiskLayerManager.setRelatedScope('')
+  raiseRiskSourceOverlayLayers()
+}
+
 const applyIceRockRiskPointTrial = payload => {
   iceRockRiskLayerManager.applyPointTrial(payload)
 }
 
 const clearIceRockRiskResults = () => {
   iceRockRiskLayerManager.remove()
+  iceRockRiskResultAvailable.value = false
+  iceRockRiskDisplayMode.value = 'overlay'
+  iceRockRelatedSuId.value = ''
 }
 
 emitter.on('risk-chain:basin-scenario-applied', applyBasinScenarioResultToMap)
@@ -10382,6 +10434,9 @@ const cleanentity = () => {
   suscLegendDefinition = null
   gullyDamLegendDefinition = null
   iceRockLegendDefinition = null
+  iceRockRiskResultAvailable.value = false
+  iceRockRiskDisplayMode.value = 'overlay'
+  iceRockRelatedSuId.value = ''
   riskResultStage1Available.value = false
   riskResultStage2Available.value = false
   riskResultStage2Loaded.value = false
@@ -11032,6 +11087,28 @@ onBeforeUnmount(() => {
   color: #9fc6e6;
   font-size: 10.5px;
   line-height: 15px;
+}
+
+.ice-rock-result-switch.with-glacier-switch {
+  top: 188px;
+}
+
+.ice-rock-related-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ice-rock-related-scope button {
+  cursor: pointer;
+  padding: 2px 7px;
+  border: 1px solid rgba(56, 225, 255, 0.5);
+  border-radius: 4px;
+  color: #d6f5ff;
+  background: rgba(20, 95, 142, 0.45);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .risk-result-layer-actions button.active {

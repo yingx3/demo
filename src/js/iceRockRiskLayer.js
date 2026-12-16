@@ -239,6 +239,8 @@ export function createIceRockRiskLayerManager({
   onResultClick,
   onOpenVq,
   onLegendChange,
+  onRelatedScopeChange,
+  onDisplayModeChange,
 }) {
   let baseImageryLayer = null
   let zoneDataSource = null
@@ -255,6 +257,7 @@ export function createIceRockRiskLayerManager({
   let zoneEntries = []
   let evidenceEntries = []
   let displayMode = 'overlay'
+  let relatedSuId = ''
   let trialByPointId = new Map()
 
   const safeFormat = value => {
@@ -263,8 +266,12 @@ export function createIceRockRiskLayerManager({
     return escapeHtml(formatted)
   }
   const safeText = value => escapeHtml(value === null || value === undefined || value === '' ? '—' : value)
-  const pointBySu = suId => pointFeatures.find(feature => normalizeCompareId(feature.properties?.su_id) === normalizeCompareId(suId)) || null
-  const zoneBySu = suId => zoneFeatures.find(feature => normalizeCompareId(feature.properties?.su_id) === normalizeCompareId(suId)) || null
+  const normalizeSuId = value => normalizeCompareId(value)
+  const pointsBySu = suId => pointFeatures.filter(feature => normalizeSuId(feature.properties?.su_id) === normalizeSuId(suId))
+  const pointBySu = suId => pointsBySu(suId)[0] || null
+  const zoneBySu = suId => zoneFeatures.find(feature => normalizeSuId(feature.properties?.su_id) === normalizeSuId(suId)) || null
+  const evidenceBySu = suId => evidenceFeatures.filter(feature => normalizeSuId(feature.properties?.su_id) === normalizeSuId(suId))
+  const scopeMatches = feature => !relatedSuId || normalizeSuId(feature?.properties?.su_id) === relatedSuId
 
   const removeDataSource = source => {
     const viewer = getViewer()
@@ -308,7 +315,9 @@ export function createIceRockRiskLayerManager({
     zoneEntries = []
     evidenceEntries = []
     displayMode = 'overlay'
+    relatedSuId = ''
     trialByPointId = new Map()
+    onRelatedScopeChange?.('')
     onLegendChange?.(false)
   }
 
@@ -329,9 +338,10 @@ export function createIceRockRiskLayerManager({
     highlightDataSource?.entities.removeAll()
   }
 
-  const highlightPolygonFeature = feature => {
-    clearHighlight()
+  const appendPolygonHighlight = (feature, options = {}) => {
     if (!feature || !highlightDataSource) return
+    const color = Cesium.Color.fromCssColorString(options.color || '#ffe066')
+    const width = Number(options.width) || 4
     for (const ring of featureRings(feature.geometry)) {
       const positions = ringPositions(ring)
       if (!positions) continue
@@ -339,34 +349,44 @@ export function createIceRockRiskLayerManager({
         iceRockRiskHighlightTag: true,
         polyline: {
           positions,
-          width: 4,
-          material: Cesium.Color.fromCssColorString('#ffe066'),
+          width,
+          material: color,
           clampToGround: true,
         },
       })
     }
   }
 
-  const highlightPointFeature = feature => {
+  const highlightPolygonFeature = (feature, options = {}) => {
     clearHighlight()
+    appendPolygonHighlight(feature, options)
+  }
+
+  const appendPointHighlight = (feature, options = {}) => {
     if (!feature || !highlightDataSource) return
     const props = feature.properties || {}
     const geometry = feature.geometry
     const lon = Number(props.lon ?? geometry?.coordinates?.[0])
     const lat = Number(props.lat ?? geometry?.coordinates?.[1])
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) return
+    const color = Cesium.Color.fromCssColorString(options.color || '#ffe066')
     highlightDataSource.entities.add({
       iceRockRiskHighlightTag: true,
       position: Cesium.Cartesian3.fromDegrees(lon, lat),
       point: {
-        pixelSize: 21,
+        pixelSize: Number(options.size) || 21,
         color: Cesium.Color.YELLOW.withAlpha(0.2),
-        outlineColor: Cesium.Color.fromCssColorString('#ffe066'),
+        outlineColor: color,
         outlineWidth: 3,
         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
         disableDepthTestDistance: Number.POSITIVE_INFINITY,
       },
     })
+  }
+
+  const highlightPointFeature = (feature, options = {}) => {
+    clearHighlight()
+    appendPointHighlight(feature, options)
   }
 
   const showPointPopup = props => {
@@ -400,6 +420,29 @@ export function createIceRockRiskLayerManager({
     } else {
       rows[13] = ['参考失稳体积', '—（需手动填写 V）']
     }
+    const actions = []
+    if (props.su_id) {
+      actions.push({
+        label: '查看所属斜坡单元',
+        onClick: () => {
+          setRelatedScope(props.su_id)
+          focusSlopeUnit(props.su_id)
+        },
+      })
+    }
+    if (zoneBySu(props.su_id)) {
+      actions.push({
+        label: '查看所属风险区',
+        onClick: () => {
+          setRelatedScope(props.su_id)
+          focusZone(props.su_id)
+        },
+      })
+    }
+    actions.push({
+      label: 'V–Q 堵江试算',
+      onClick: () => onOpenVq?.({ ...props, ...useTrial }),
+    })
     showPopup({
       title: `PT-${safeText(props.pt_id)} · ${safeText(props.name || '风险源点')}`,
       badge: safeText(props.origin_cn || ICE_ROCK_ORIGIN_LABELS[origin] || '风险源点'),
@@ -408,17 +451,14 @@ export function createIceRockRiskLayerManager({
       hint: Number.isFinite(referenceVolume) && referenceVolume > 0
         ? '可打开 V–Q 堵江试算并一键带入参考体积；原始上传文件不会被修改。'
         : '该点位没有参考失稳体积，请在 V–Q 堵江试算中手动填写 V 与 Q。',
-      actions: [{
-        label: 'V–Q 堵江试算',
-        onClick: () => onOpenVq?.({ ...props, ...useTrial }),
-      }],
+      actions,
     })
   }
-
   const showZonePopup = props => {
     if (!props) return
     const suId = props.su_id
-    const relatedPoint = pointBySu(suId)
+    const relatedPoints = pointsBySu(suId)
+    const relatedPoint = relatedPoints[0] || null
     const rows = [
       ['斜坡单元', `SU_${safeText(suId)}`],
       ['单元面积 (km²)', safeFormat(props.area_km2)],
@@ -436,25 +476,43 @@ export function createIceRockRiskLayerManager({
       ['后端汇水面积比', safeFormat(props.ratio)],
       ['具备连续缓坡', formatBoolean(props.gentle)],
     ]
+    const actions = [{
+      label: '查看所属斜坡单元',
+      onClick: () => {
+        setRelatedScope(suId)
+        focusSlopeUnit(suId)
+      },
+    }]
+    if (relatedPoint) {
+      actions.push({
+        label: relatedPoints.length > 1 ? `查看关联风险源点（${relatedPoints.length}）` : '查看关联风险源点',
+        onClick: () => {
+          setRelatedScope(suId)
+          showPointPopup(relatedPoint.properties)
+        },
+      })
+      actions.push({
+        label: 'V–Q 堵江试算',
+        onClick: () => onOpenVq?.({ ...relatedPoint.properties }),
+      })
+    }
     showPopup({
       title: `冰岩崩风险区 SU_${safeText(suId)}`,
       badge: safeText(props.ice_cn || ICE_ROCK_CODE_LABELS[props.ice_code] || '风险区'),
       badgeColor: ZONE_COLOR,
       rows,
       hint: props.ratio !== null && props.ratio !== undefined
-        ? `步骤四汇水核查：${Number(props.ratio) > 4 ? '后端汇水面积比大于 4' : '后端汇水面积比未超过 4'}。`
-        : '该单元未提取到符合条带的代表陡坡源斑，步骤四指标留空。',
-      actions: relatedPoint ? [{
-        label: 'V–Q 堵江试算',
-        onClick: () => onOpenVq?.({ ...relatedPoint.properties }),
-      }] : [],
+        ? `步骤四汇水核查：${Number(props.ratio) > 4 ? '后端汇水面积比大于 4' : '后端汇水面积比未超过 4'}；可查看所属斜坡单元或关联风险源点。`
+        : '该单元未提取到符合条带的代表陡坡源斑，步骤四指标留空；仍可查看所属斜坡单元。',
+      actions,
     })
   }
-
   const showSlopePopup = props => {
     if (!props) return
     const zone = zoneBySu(props.su_id)
-    const relatedPoint = pointBySu(props.su_id)
+    const relatedPoints = pointsBySu(props.su_id)
+    const relatedPoint = relatedPoints[0] || null
+    const relatedEvidence = evidenceBySu(props.su_id)
     const rows = [
       ['斜坡单元编号', `SU_${safeText(props.su_id)}`],
       ['单元面积 (km²)', safeFormat(props.area_km2)],
@@ -463,14 +521,25 @@ export function createIceRockRiskLayerManager({
       ['冰岩崩风险区代码', safeText(props.ice_code)],
       ['冰岩崩风险区类别', safeText(props.ice_cn || ICE_ROCK_CODE_LABELS[props.ice_code])],
       ['是否入选冰岩崩风险区', props.has_risk_zone ? '是' : '否'],
-      ['关联风险源点', relatedPoint ? `PT-${relatedPoint.properties.pt_id} ${relatedPoint.properties.name || ''}` : '无'],
+      ['关联风险源点', relatedPoints.length ? relatedPoints.map(point => `PT-${point.properties.pt_id} ${point.properties.name || ''}`.trim()).join('、') : '无'],
+      ['关联地形证据面', relatedEvidence.length ? relatedEvidence.map(item => item.properties.evid_cn || ICE_ROCK_EVIDENCE_STYLES[item.properties.evid_type]?.label || '证据面').join('、') : '无'],
     ]
     const actions = []
+    if (zone || relatedPoints.length || relatedEvidence.length) {
+      actions.push({
+        label: '查看关联结果',
+        onClick: () => {
+          setRelatedScope(props.su_id)
+          flyToBounds(zone?.properties?.bounds || props.bounds)
+          showRelatedSummaryPopup(props.su_id)
+        },
+      })
+    }
     if (zone) {
       actions.push({
         label: '查看冰岩崩风险区',
         onClick: () => {
-          flyToBounds(zone.properties?.bounds)
+          flyToBounds(zone.properties?.bounds || props.bounds)
           showZonePopup(zone.properties)
         },
       })
@@ -487,16 +556,36 @@ export function createIceRockRiskLayerManager({
       badgeColor: ICE_ROCK_SUSC_COLORS[props.susc_lvl] || '#38bdf8',
       rows,
       hint: props.has_risk_zone
-        ? '该单元已入选冰岩崩风险区，可点击“查看冰岩崩风险区”查看步骤四汇水核查指标。'
-        : '该单元未入选冰岩崩风险区，仍可查看其易发性与冰岩崩代码。',
+        ? '该单元已入选冰岩崩风险区，可点击“查看关联结果”聚焦其风险区、风险点和地形证据面。'
+        : '该单元未入选冰岩崩风险区；如有调查点位，可点击“查看关联结果”聚焦关联点位。',
       actions,
     })
   }
-
   const showEvidencePopup = props => {
     if (!props) return
     const style = ICE_ROCK_EVIDENCE_STYLES[props.evid_type] || { label: props.evid_cn || '地形证据', color: '#38bdf8' }
-    const relatedPoint = pointBySu(props.su_id)
+    const relatedPoints = pointsBySu(props.su_id)
+    const relatedPoint = relatedPoints[0] || null
+    const actions = [{
+      label: '查看所属斜坡单元',
+      onClick: () => {
+        setRelatedScope(props.su_id)
+        focusSlopeUnit(props.su_id)
+      },
+    }]
+    if (relatedPoint) {
+      actions.push({
+        label: '查看关联风险源点',
+        onClick: () => {
+          setRelatedScope(props.su_id)
+          showPointPopup(relatedPoint.properties)
+        },
+      })
+      actions.push({
+        label: 'V–Q 堵江试算',
+        onClick: () => onOpenVq?.({ ...relatedPoint.properties }),
+      })
+    }
     showPopup({
       title: `地形证据 · SU_${safeText(props.su_id)}`,
       badge: safeText(props.evid_cn || style.label),
@@ -513,13 +602,9 @@ export function createIceRockRiskLayerManager({
         ['冰川最大流速 (m/a)', safeFormat(props.v_max_ma)],
       ],
       hint: '地形证据面来自交付成果，颜色对应陡坡源斑、后端汇水和后端缓坡。',
-      actions: relatedPoint ? [{
-        label: 'V–Q 堵江试算',
-        onClick: () => onOpenVq?.({ ...relatedPoint.properties }),
-      }] : [],
+      actions,
     })
   }
-
   const flyToBounds = bounds => {
     const viewer = getViewer()
     if (!viewer || !bounds) return
@@ -533,6 +618,102 @@ export function createIceRockRiskLayerManager({
         bounds.maxLat + latPad,
       ),
       duration: 1.1,
+    })
+  }
+
+  const applyScopeToLayers = suId => {
+    const target = normalizeSuId(suId)
+    for (const source of [zoneDataSource, zoneOutlineDataSource, evidenceDataSource, pointDataSource]) {
+      for (const entity of source?.entities?.values || []) {
+        const entitySuId = normalizeSuId(entity.iceRockRiskProps?.su_id ?? entity.iceRockRiskSuId)
+        entity.show = !target || entitySuId === target
+      }
+    }
+  }
+
+  const highlightRelatedScope = suId => {
+    clearHighlight()
+    const target = normalizeSuId(suId)
+    if (!target) return
+    const unitEntry = slopeEntries.find(entry => normalizeSuId(entry.feature.properties?.su_id) === target)
+    if (unitEntry) appendPolygonHighlight(unitEntry.feature, { color: '#ffe066', width: 4 })
+    const zone = zoneBySu(target)
+    if (zone) appendPolygonHighlight(zone, { color: '#7fe7ff', width: 5 })
+    for (const feature of evidenceBySu(target)) {
+      const style = ICE_ROCK_EVIDENCE_STYLES[feature.properties?.evid_type] || { color: '#ffe066' }
+      appendPolygonHighlight(feature, { color: style.color, width: 4 })
+    }
+    for (const feature of pointsBySu(target)) {
+      appendPointHighlight(feature, { color: '#ffe066', size: 22 })
+    }
+  }
+
+  const setRelatedScope = suId => {
+    const target = normalizeSuId(suId)
+    relatedSuId = target
+    applyScopeToLayers(target)
+    highlightRelatedScope(target)
+    onRelatedScopeChange?.(target)
+    return target
+  }
+
+  const focusSlopeUnit = suId => {
+    const target = normalizeSuId(suId)
+    const entry = slopeEntries.find(item => normalizeSuId(item.feature.properties?.su_id) === target)
+    if (!entry) return false
+    flyToBounds(entry.feature.properties?.bounds || entry.bounds)
+    showSlopePopup(entry.feature.properties)
+    return true
+  }
+
+  const focusZone = suId => {
+    const zone = zoneBySu(suId)
+    if (!zone) return false
+    flyToBounds(zone.properties?.bounds)
+    showZonePopup(zone.properties)
+    return true
+  }
+
+  const showRelatedSummaryPopup = suId => {
+    const target = normalizeSuId(suId)
+    const unitEntry = slopeEntries.find(item => normalizeSuId(item.feature.properties?.su_id) === target)
+    const unit = unitEntry?.feature?.properties || {}
+    const zone = zoneBySu(target)
+    const points = pointsBySu(target)
+    const evidence = evidenceBySu(target)
+    const actions = []
+    if (zone) {
+      actions.push({
+        label: '查看冰岩崩风险区',
+        onClick: () => focusZone(target),
+      })
+    }
+    if (points.length) {
+      actions.push({
+        label: `查看风险源点${points.length > 1 ? `（${points.length}）` : ''}`,
+        onClick: () => {
+          if (unitEntry) flyToBounds(unit.properties?.bounds || unitEntry.bounds)
+          showPointPopup(points[0].properties)
+        },
+      })
+    }
+    actions.push({
+      label: '显示全部结果',
+      onClick: () => setRelatedScope(''),
+    })
+    showPopup({
+      title: `关联结果 · SU_${safeText(target)}`,
+      badge: '联动聚焦',
+      badgeColor: '#7fe7ff',
+      rows: [
+        ['斜坡单元', `SU_${safeText(target)}`],
+        ['滑坡易发等级', safeText(unit.susc_cn || ICE_ROCK_SUSC_LABELS[unit.susc_lvl])],
+        ['冰岩崩风险区', zone ? safeText(zone.properties.ice_cn || ICE_ROCK_CODE_LABELS[zone.properties.ice_code] || '已入选') : '无'],
+        ['关联风险源点', points.length ? points.map(point => `PT-${point.properties.pt_id} ${point.properties.name || ''}`.trim()).join('、') : '无'],
+        ['地形证据面', evidence.length ? evidence.map(item => item.properties.evid_cn || ICE_ROCK_EVIDENCE_STYLES[item.properties.evid_type]?.label || '证据面').join('、') : '无'],
+      ],
+      hint: '已聚焦当前斜坡单元的关联风险区、风险点和地形证据面；点击“显示全部结果”恢复全部结果。',
+      actions,
     })
   }
 
@@ -569,7 +750,7 @@ export function createIceRockRiskLayerManager({
           return
         }
         if (lonLat) {
-          const pointFeature = findPointAt(pointFeatures, lonLat[0], lonLat[1])
+          const pointFeature = findPointAt(pointFeatures.filter(scopeMatches), lonLat[0], lonLat[1])
           if (pointFeature) {
             onResultClick?.()
             highlightPointFeature(pointFeature)
@@ -577,7 +758,11 @@ export function createIceRockRiskLayerManager({
             viewer.selectedEntity = undefined
             return
           }
-          const evidenceFeature = findFeatureAt(evidenceEntries, lonLat[0], lonLat[1])
+          const evidenceFeature = findFeatureAt(
+            evidenceEntries.filter(entry => scopeMatches(entry.feature)),
+            lonLat[0],
+            lonLat[1],
+          )
           if (evidenceFeature) {
             onResultClick?.()
             highlightPolygonFeature(evidenceFeature)
@@ -585,7 +770,11 @@ export function createIceRockRiskLayerManager({
             viewer.selectedEntity = undefined
             return
           }
-          const zoneFeature = findFeatureAt(zoneEntries, lonLat[0], lonLat[1])
+          const zoneFeature = findFeatureAt(
+            zoneEntries.filter(entry => scopeMatches(entry.feature)),
+            lonLat[0],
+            lonLat[1],
+          )
           if (zoneFeature) {
             onResultClick?.()
             highlightPolygonFeature(zoneFeature)
@@ -606,7 +795,8 @@ export function createIceRockRiskLayerManager({
           return
         }
       }
-      clearHighlight()
+      if (relatedSuId) highlightRelatedScope(relatedSuId)
+      else clearHighlight()
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
   }
 
@@ -640,6 +830,7 @@ export function createIceRockRiskLayerManager({
   const addZoneOutlineEntities = features => {
     if (!zoneOutlineDataSource) return
     for (const feature of features) {
+      const featureSuId = normalizeSuId(feature.properties?.su_id)
       for (const ring of featureRings(feature.geometry)) {
         const positions = ringPositions(ring)
         if (!positions) continue
@@ -652,6 +843,7 @@ export function createIceRockRiskLayerManager({
           },
         })
         entity.iceRockRiskDecorTag = true
+        entity.iceRockRiskSuId = featureSuId
       }
     }
   }
@@ -711,6 +903,8 @@ export function createIceRockRiskLayerManager({
     if (evidenceDataSource) evidenceDataSource.show = showRisk
     if (pointDataSource) pointDataSource.show = showRisk
     if (highlightDataSource) highlightDataSource.show = true
+    if (relatedSuId) highlightRelatedScope(relatedSuId)
+    onDisplayModeChange?.(next)
   }
 
   const load = async payload => {
@@ -786,6 +980,9 @@ export function createIceRockRiskLayerManager({
     viewer.dataSources.raiseToTop(pointDataSource)
     viewer.dataSources.raiseToTop(highlightDataSource)
     setDisplayMode('overlay')
+    relatedSuId = ''
+    applyScopeToLayers('')
+    onRelatedScopeChange?.('')
     ensureClickHandler()
     onLegendChange?.(true)
 
@@ -813,8 +1010,8 @@ export function createIceRockRiskLayerManager({
     const lonLat = positionLonLat(position)
     if (!lonLat) return false
     if (displayMode !== 'base' && (
-      findFeatureAt(evidenceEntries, lonLat[0], lonLat[1]) ||
-      findFeatureAt(zoneEntries, lonLat[0], lonLat[1])
+      findFeatureAt(evidenceEntries.filter(entry => scopeMatches(entry.feature)), lonLat[0], lonLat[1]) ||
+      findFeatureAt(zoneEntries.filter(entry => scopeMatches(entry.feature)), lonLat[0], lonLat[1])
     )) return true
     return displayMode !== 'risk' && Boolean(findFeatureAt(slopeEntries, lonLat[0], lonLat[1]))
   }
@@ -848,9 +1045,13 @@ export function createIceRockRiskLayerManager({
     load,
     remove,
     setDisplayMode,
+    setRelatedScope,
+    focusSlopeUnit,
+    focusZone,
     applyPointTrial,
     containsPosition,
     isActive: () => Boolean(zoneDataSource),
     getDisplayMode: () => displayMode,
+    getRelatedScope: () => relatedSuId,
   }
 }
