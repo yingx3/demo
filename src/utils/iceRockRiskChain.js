@@ -571,7 +571,6 @@ export function expandBuiltInIceRockData(compact) {
     riskZones: { type: 'FeatureCollection', features: riskZones },
     evidence: { type: 'FeatureCollection', features: evidence },
     points: { type: 'FeatureCollection', features: points },
-    inputs: compact.inputs || [],
   }
 }
 

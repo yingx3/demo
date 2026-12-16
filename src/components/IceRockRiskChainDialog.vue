@@ -19,7 +19,7 @@
             <span class="model-dialog-title">{{ ICE_ROCK_MODEL_NAME }}</span>
             <span class="model-dialog-subtitle">配套输入参数 · 四步判识流程 · 内置结果 · V–Q 堵江试算</span>
           </div>
-          <el-tooltip content="使用配套输入目录数据并预置结果图层，V–Q 堵江潜势支持单点在线试算" placement="top">
+          <el-tooltip content="请选择配套输入目录中的三个输入文件；结果图层已内置，V–Q 堵江潜势支持单点在线试算" placement="top">
             <el-icon class="help-icon"><QuestionFilled /></el-icon>
           </el-tooltip>
         </div>
@@ -28,23 +28,45 @@
       <div class="ice-risk-body">
         <section class="ice-risk-section">
           <div class="ice-risk-section-head">
-            <span>1. 模型输入数据（配套输入目录）</span>
-            <small>02_四步判识模型算法包/配套输入 · 参数输入已预置</small>
+            <span>1. 模型输入参数</span>
+            <small>请从配套输入目录选择基准.tif、细尺度.tif、水系.shp</small>
           </div>
-          <div class="ice-risk-input-grid">
-            <div v-for="item in builtInInputs" :key="item.file" class="ice-risk-input-card">
-              <div class="ice-risk-input-head">
-                <span class="ice-risk-input-file">{{ item.file }}</span>
-                <span class="ice-risk-input-step">{{ item.step }}</span>
+          <div class="ice-risk-param-upload-grid">
+            <div
+              v-for="item in uploadDefs"
+              :key="item.key"
+              class="ice-risk-upload-card"
+              :class="{ 'is-ready': paramFiles[item.key]?.length }"
+            >
+              <div class="ice-risk-upload-head">
+                <span class="ice-risk-upload-title">{{ item.title }}</span>
+                <span class="ice-risk-upload-tag">{{ item.label }}</span>
               </div>
-              <div class="ice-risk-input-role">{{ item.role }}</div>
-              <div class="ice-risk-input-meta">
-                <span>{{ item.detail }}</span>
-                <b>{{ item.count }}</b>
+              <div class="ice-risk-upload-row">
+                <el-input
+                  :model-value="fileSummary(item.key)"
+                  readonly
+                  placeholder="未选择文件"
+                  class="ice-risk-file-input"
+                  size="small"
+                />
+                <el-upload
+                  :ref="el => setUploadRef(item.key, el)"
+                  action="#"
+                  :auto-upload="false"
+                  :multiple="item.multiple"
+                  :show-file-list="false"
+                  :accept="item.accept"
+                  @change="(_file, files) => handleUploadChange(item.key, files)"
+                >
+                  <el-button class="ice-risk-choose-btn" size="small" @click.stop="triggerUpload(item.key)">选择</el-button>
+                </el-upload>
+                <el-button link class="ice-risk-clear-btn" @click="clearUpload(item.key)">清除</el-button>
               </div>
+              <div class="ice-risk-upload-note">{{ item.note }}</div>
             </div>
           </div>
-          <div class="ice-risk-input-note">结果展示数据已提前内置，点击“运行判识模型”即可叠加结果并进行交互查询。</div>
+          <div class="ice-risk-input-note">输入参数不内置，需选择配套输入目录文件；计算结果图层已提前内置，运行后直接加载展示。</div>
         </section>
         <section class="ice-risk-section">
           <div class="ice-risk-section-head">
@@ -262,7 +284,7 @@ import {
 } from '../utils/iceRockRiskChain.js'
 
 const PIPELINE_TEMPLATE = [
-  { key: 'load', label: '加载配套输入与内置判识成果', state: 'pending', detail: '' },
+  { key: 'load', label: '校验模型输入并加载内置判识成果', state: 'pending', detail: '' },
   { key: 'step1', label: '步骤一：斜坡单元划分', state: 'pending', detail: '' },
   { key: 'step2', label: '步骤二：崩滑易发识别', state: 'pending', detail: '' },
   { key: 'step3', label: '步骤三：冰岩崩风险区筛选', state: 'pending', detail: '' },
@@ -270,17 +292,32 @@ const PIPELINE_TEMPLATE = [
   { key: 'overlay', label: '内置结果加载与地图叠加', state: 'pending', detail: '' },
 ]
 
-const BUILT_IN_INPUTS = [
-  { file: '基准.tif', role: '基准斜坡单元栅格', detail: '90 m 基准尺度', step: '步骤一', count: '1 景' },
-  { file: '细尺度.tif', role: '细尺度斜坡单元栅格', detail: '90 m 细分尺度', step: '步骤一', count: '1 景' },
-  { file: '水系.shp', role: '水系约束向量', detail: '沟道与边界约束', step: '步骤一', count: '68 条' },
-  { file: '117个大型滑坡.xls', role: '历史滑坡样本', detail: '前 111 条用于训练', step: '步骤二', count: '117 条' },
-  { file: '7处隐伏型滑坡t.shp', role: '前期调查隐伏风险源', detail: '严格隔离，不参与训练', step: '步骤二/四', count: '7 处' },
-  { file: '区域冰岩崩.shp', role: '历史冰岩崩/岩崩记录', detail: '步骤三补入与步骤四核对', step: '步骤三/四', count: '11 条' },
-  { file: 'Second_Glacier_Inventory_China.shp', role: '第二次中国冰川编目', detail: '研究区裁剪范围', step: '步骤三', count: '3,126 面' },
-  { file: 'GRASS基础算法.zip', role: '斜坡划分基础算法', detail: '基准/细尺度重算时使用', step: '步骤一辅助', count: '1 套' },
+const PARAM_INPUT_DEFS = [
+  {
+    key: 'baseTif',
+    title: '基准.tif',
+    label: '基准栅格',
+    accept: '.tif,.tiff',
+    multiple: false,
+    note: '配套输入中的 90 m 基准斜坡单元栅格',
+  },
+  {
+    key: 'fineTif',
+    title: '细尺度.tif',
+    label: '细尺度栅格',
+    accept: '.tif,.tiff',
+    multiple: false,
+    note: '配套输入中的 90 m 细尺度斜坡单元栅格',
+  },
+  {
+    key: 'riverShp',
+    title: '水系.shp',
+    label: '水系约束',
+    accept: '.shp,.dbf,.shx,.prj,.cpg,.zip',
+    multiple: true,
+    note: '选择水系同名 SHP 五件套，或包含单图层 SHP 的 ZIP',
+  },
 ]
-
 const DEFAULT_PARAMS = () => ({
   gridSize: 90,
   aspectCv: 0.25,
@@ -310,7 +347,9 @@ const vqV = ref('')
 const vqQ = ref('')
 const vqResult = ref(null)
 const vqSectionRef = ref(null)
-const builtInInputs = BUILT_IN_INPUTS
+const uploadRefs = {}
+const paramFiles = reactive({ baseTif: [], fineTif: [], riverShp: [] })
+const uploadDefs = PARAM_INPUT_DEFS
 const displayModes = DISPLAY_MODES
 
 let builtInResultCache = null
@@ -355,6 +394,63 @@ const resetParams = () => {
 
 const openDialog = () => {
   dialogVisible.value = true
+}
+
+const setUploadRef = (key, instance) => {
+  if (instance) uploadRefs[key] = instance
+  else delete uploadRefs[key]
+}
+
+const triggerUpload = key => {
+  uploadRefs[key]?.$el?.querySelector?.('input[type=file]')?.click()
+}
+
+const handleUploadChange = (key, uploadFiles) => {
+  const definition = PARAM_INPUT_DEFS.find(item => item.key === key)
+  const files = Array.from(uploadFiles || []).map(item => item.raw || item).filter(Boolean)
+  paramFiles[key] = definition?.multiple ? files : files.slice(-1)
+}
+
+const clearUpload = key => {
+  paramFiles[key] = []
+  uploadRefs[key]?.clearFiles?.()
+}
+
+const fileSummary = key => {
+  const files = paramFiles[key] || []
+  if (!files.length) return ''
+  if (files.length === 1) return files[0].name || '已选择文件'
+  const zip = files.find(file => /\.zip$/i.test(file.name || ''))
+  if (zip) return zip.name
+  const shp = files.find(file => /\.shp$/i.test(file.name || ''))
+  if (shp) return `${shp.name} 等 ${files.length} 个文件`
+  return `已选择 ${files.length} 个文件`
+}
+
+const validateInputFiles = () => {
+  const baseFiles = paramFiles.baseTif || []
+  const fineFiles = paramFiles.fineTif || []
+  const riverFiles = paramFiles.riverShp || []
+  if (!baseFiles.some(file => /\.tiff?$/i.test(file.name || ''))) {
+    ElMessage.warning('请选择模型输入参数：基准.tif')
+    return false
+  }
+  if (!fineFiles.some(file => /\.tiff?$/i.test(file.name || ''))) {
+    ElMessage.warning('请选择模型输入参数：细尺度.tif')
+    return false
+  }
+  const hasZip = riverFiles.some(file => /\.zip$/i.test(file.name || ''))
+  const hasShp = riverFiles.some(file => /\.shp$/i.test(file.name || ''))
+  const hasDbf = riverFiles.some(file => /\.dbf$/i.test(file.name || ''))
+  if (!hasZip && !hasShp) {
+    ElMessage.warning('请选择模型输入参数：水系.shp（或 ZIP）')
+    return false
+  }
+  if (!hasZip && !hasDbf) {
+    ElMessage.warning('水系 SHP 缺少同名 .dbf 属性表，请选择完整五件套或 ZIP')
+    return false
+  }
+  return true
 }
 
 const validateModelParams = () => {
@@ -423,6 +519,7 @@ const clearMapResults = () => {
 const resetAll = () => {
   runSequence += 1
   running.value = false
+  for (const item of PARAM_INPUT_DEFS) clearUpload(item.key)
   resetParams()
   resetPipeline()
   resultSummary.value = null
@@ -437,6 +534,7 @@ const resetAll = () => {
 
 const runModel = async () => {
   if (running.value) return
+  if (!validateInputFiles()) return
   if (!validateModelParams()) return
   const runId = ++runSequence
   running.value = true
@@ -451,7 +549,7 @@ const runModel = async () => {
   emitter.emit('ice-rock-risk:clear')
 
   try {
-    setStepState(0, 'running', '正在读取配套输入与内置判识成果...')
+    setStepState(0, 'running', '正在校验模型输入并加载内置判识成果...')
     const prepared = await loadBuiltInIceRockResults()
     await wait(350)
     if (runId !== runSequence) return
@@ -461,7 +559,7 @@ const runModel = async () => {
     setStepState(
       0,
       'done',
-      `配套输入 ${builtInInputs.length} 项 · 斜坡单元 ${prepared.summary.slopeCount} · 风险区 ${prepared.summary.zoneCount} · 点位 ${prepared.summary.pointCount} · 证据面 ${prepared.summary.evidenceCount}`,
+      `已校验 3 项输入 · 内置斜坡单元 ${prepared.summary.slopeCount} · 风险区 ${prepared.summary.zoneCount} · 点位 ${prepared.summary.pointCount} · 证据面 ${prepared.summary.evidenceCount}`,
     )
 
     const simulated = [
@@ -1098,6 +1196,16 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 760px) {
   .ice-risk-input-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.ice-risk-param-upload-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 900px) {
+  .ice-risk-param-upload-grid {
     grid-template-columns: 1fr;
   }
 }
