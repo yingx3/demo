@@ -700,6 +700,7 @@ export function createIceRockRiskLayerManager({
   const setDisplayMode = mode => {
     const next = ['overlay', 'risk', 'base'].includes(mode) ? mode : 'overlay'
     displayMode = next
+    clearHighlight()
     if (baseImageryLayer) {
       baseImageryLayer.show = next !== 'risk'
       baseImageryLayer.alpha = next === 'overlay' ? 0.9 : 1

@@ -343,6 +343,7 @@ const UPLOAD_DEFS = [
   },
 ]
 
+// 展示参数：当前版本按交付模型口径预置，不参与上传成果的筛选或计算。
 const DEFAULT_PARAMS = () => ({
   gridSize: 90,
   aspectCv: 0.25,
@@ -382,7 +383,6 @@ const vqQ = ref('')
 const vqResult = ref(null)
 const vqSectionRef = ref(null)
 
-let preparedResult = null
 let runSequence = 0
 
 const uploadDefs = UPLOAD_DEFS
@@ -517,8 +517,8 @@ const simulateStep = async (runId, index, milliseconds, detail) => {
 const clearMapResults = () => {
   runSequence += 1
   running.value = false
+  resetPipeline()
   emitter.emit('ice-rock-risk:clear')
-  preparedResult = null
   resultSummary.value = null
   pointOptions.value = []
   selectedVqPtId.value = ''
@@ -534,7 +534,6 @@ const resetAll = () => {
   for (const item of UPLOAD_DEFS) clearUpload(item.key)
   resetParams()
   resetPipeline()
-  preparedResult = null
   resultSummary.value = null
   pointOptions.value = []
   selectedVqPtId.value = ''
@@ -558,7 +557,6 @@ const runModel = async () => {
   vqV.value = ''
   vqQ.value = ''
   vqResult.value = null
-  preparedResult = null
   emitter.emit('ice-rock-risk:clear')
 
   try {
@@ -581,7 +579,6 @@ const runModel = async () => {
       pointRows,
     })
     if (runId !== runSequence) return
-    preparedResult = prepared
     pointOptions.value = prepared.points.features.map(feature => ({ ...feature.properties }))
     resultSummary.value = prepared.summary
     selectedVqPtId.value = pointOptions.value.length ? String(pointOptions.value[0].pt_id) : ''
