@@ -5366,13 +5366,13 @@ const runProJob = async (config, extra = {}) => {
     }
     ElMessage.closeAll()
     // 长时段模拟（Tmax 大）墙钟耗时成倍增长：按「约 9 秒墙钟 / 1 秒模拟」估算前端等待上限，
-    // 最少 60 分钟、最多 4 小时，避免结果还没出来就先报「等待超时」。
-    // 后端同口径（12*Tmax+300s）会先一步终止进程并把原因写进 message，因此前端再多留 300s，
-    // 让用户看到的是「后端为何没算完」，而不是笼统的「等待结果超时」。
+    // 最少约 2 小时 5 分钟、最多约 8 小时 5 分钟，避免结果还没出来就先报「等待超时」。
+    // 后端同口径（基础 7200s、12*Tmax+300s、动态上限 28800s）会先一步终止进程并把原因写进 message，
+    // 因此前端再多留 300s，让用户看到的是「后端为何没算完」，而不是笼统的「等待结果超时」。
     const proTmaxHint = proNumber(params.Tmax, 200)
     const proWaitLimitMs = Math.min(
-      4 * 60 * 60 * 1000,
-      Math.max(60 * 60 * 1000, (Math.round(proTmaxHint * 12) + 600) * 1000),
+      (8 * 60 * 60 + 300) * 1000,
+      Math.max((2 * 60 * 60 + 300) * 1000, (Math.round(proTmaxHint * 12) + 600) * 1000),
     )
     ElMessage({
       message:
