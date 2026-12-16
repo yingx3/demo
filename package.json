@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test:avainit": "node --test src/utils/avainitChain.test.js",
     "test:sdp-alpha": "node --test src/utils/sdpAlphaChain.test.js",
-    "test:risk-chain": "node --test src/utils/glacierRiskChain.test.js"
+    "test:risk-chain": "node --test src/utils/glacierRiskChain.test.js",
+    "test:ice-rock": "node --test src/utils/iceRockRiskChain.test.js"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",

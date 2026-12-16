@@ -561,6 +561,7 @@
             </div>
           </el-dialog>
         </div>
+        <IceRockRiskChainDialog />
         <!-- 静态数据卡片：区域灾害本底数据点位（与资源目录勾选同源） -->
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
@@ -2881,6 +2882,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } fr
 import { reactive } from 'vue'
 import axios from 'axios'
 import modelService from '../services/modelService'
+import IceRockRiskChainDialog from './IceRockRiskChainDialog.vue'
 import {
   AVAINIT_MODE_LABELS,
   buildAvainitChainProParams,

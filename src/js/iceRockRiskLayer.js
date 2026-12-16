@@ -1,0 +1,855 @@
+import * as Cesium from 'cesium'
+import {
+  ICE_ROCK_CODE_LABELS,
+  ICE_ROCK_EVIDENCE_STYLES,
+  ICE_ROCK_ORIGIN_COLORS,
+  ICE_ROCK_ORIGIN_LABELS,
+  ICE_ROCK_SUSC_COLORS,
+  ICE_ROCK_SUSC_LABELS,
+} from '../utils/iceRockRiskChain.js'
+
+export const ICE_ROCK_RISK_LEGEND_ID = 'ice-rock-risk-result-legend'
+
+const SOURCE_NAMES = {
+  zone: 'IceRockRiskZones',
+  zoneOutline: 'IceRockRiskZoneOutlines',
+  evidence: 'IceRockRiskEvidence',
+  points: 'IceRockRiskPoints',
+  highlight: 'IceRockRiskHighlight',
+}
+const ZONE_COLOR = '#ff7a18'
+const ZONE_OUTLINE_COLOR = '#111827'
+const BASE_CANVAS_WIDTH = 2048
+const BASE_STROKE_COLOR = 'rgba(10, 24, 42, 0.42)'
+const BASE_FILLS = {
+  1: 'rgba(76, 155, 232, 0.54)',
+  2: 'rgba(242, 184, 75, 0.54)',
+  3: 'rgba(228, 91, 91, 0.58)',
+}
+const BASE_DEFAULT_FILL = 'rgba(148, 163, 184, 0.46)'
+
+const escapeHtml = value => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+
+const pointInRing = (point, ring) => {
+  let inside = false
+  for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index, index += 1) {
+    const xi = Number(ring[index]?.[0])
+    const yi = Number(ring[index]?.[1])
+    const xj = Number(ring[previous]?.[0])
+    const yj = Number(ring[previous]?.[1])
+    if (![xi, yi, xj, yj].every(Number.isFinite)) continue
+    const intersects = ((yi > point[1]) !== (yj > point[1])) &&
+      (point[0] < ((xj - xi) * (point[1] - yi)) / ((yj - yi) || Number.EPSILON) + xi)
+    if (intersects) inside = !inside
+  }
+  return inside
+}
+
+const pointInPolygon = (point, polygon) => {
+  if (!Array.isArray(polygon) || !polygon.length) return false
+  if (!pointInRing(point, polygon[0])) return false
+  for (let index = 1; index < polygon.length; index += 1) {
+    if (pointInRing(point, polygon[index])) return false
+  }
+  return true
+}
+
+const pointInGeometry = (geometry, point) => {
+  if (!geometry) return false
+  if (geometry.type === 'Polygon') return pointInPolygon(point, geometry.coordinates)
+  if (geometry.type === 'MultiPolygon') {
+    return (geometry.coordinates || []).some(polygon => pointInPolygon(point, polygon))
+  }
+  return false
+}
+
+const geometryBounds = geometry => {
+  let minLon = Infinity
+  let minLat = Infinity
+  let maxLon = -Infinity
+  let maxLat = -Infinity
+  const visit = value => {
+    if (!Array.isArray(value)) return
+    if (typeof value[0] === 'number' && typeof value[1] === 'number') {
+      const lon = value[0]
+      const lat = value[1]
+      if (Number.isFinite(lon) && Number.isFinite(lat)) {
+        minLon = Math.min(minLon, lon)
+        maxLon = Math.max(maxLon, lon)
+        minLat = Math.min(minLat, lat)
+        maxLat = Math.max(maxLat, lat)
+      }
+      return
+    }
+    for (const child of value) visit(child)
+  }
+  visit(geometry?.coordinates)
+  return Number.isFinite(minLon) ? { minLon, minLat, maxLon, maxLat } : null
+}
+
+const featureEntries = collection => (collection?.features || []).map(feature => ({
+  feature,
+  bounds: feature.properties?.bounds || geometryBounds(feature.geometry),
+}))
+
+const findPointAt = (features, longitude, latitude, tolerance = 0.0015) => {
+  let best = null
+  let bestDistance = tolerance * tolerance
+  for (const feature of features || []) {
+    const props = feature.properties || {}
+    const x = Number(props.lon ?? (feature.geometry?.type === 'Point' ? feature.geometry.coordinates?.[0] : NaN))
+    const y = Number(props.lat ?? (feature.geometry?.type === 'Point' ? feature.geometry.coordinates?.[1] : NaN))
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+    const distance = (x - longitude) ** 2 + (y - latitude) ** 2
+    if (distance <= bestDistance) {
+      best = feature
+      bestDistance = distance
+    }
+  }
+  return best
+}
+
+const findFeatureAt = (entries, longitude, latitude) => {
+  const point = [longitude, latitude]
+  for (const entry of entries || []) {
+    const bounds = entry.bounds
+    if (!bounds) continue
+    if (longitude < bounds.minLon || longitude > bounds.maxLon || latitude < bounds.minLat || latitude > bounds.maxLat) continue
+    if (pointInGeometry(entry.feature.geometry, point)) return entry.feature
+  }
+  return null
+}
+
+const featureRings = geometry => {
+  if (!geometry) return []
+  if (geometry.type === 'Polygon') return geometry.coordinates || []
+  if (geometry.type === 'MultiPolygon') {
+    return (geometry.coordinates || []).flatMap(polygon => polygon || [])
+  }
+  return []
+}
+
+const featurePolygons = geometry => {
+  if (!geometry) return []
+  if (geometry.type === 'Polygon') return [geometry.coordinates]
+  if (geometry.type === 'MultiPolygon') return geometry.coordinates || []
+  return []
+}
+
+const ringPositions = ring => {
+  if (!Array.isArray(ring) || ring.length < 3) return null
+  const values = []
+  for (const point of ring) {
+    const lon = Number(point?.[0])
+    const lat = Number(point?.[1])
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue
+    values.push(lon, lat)
+  }
+  return values.length >= 6 ? Cesium.Cartesian3.fromDegreesArray(values) : null
+}
+
+const polygonHierarchy = polygon => {
+  if (!Array.isArray(polygon) || !polygon.length) return null
+  const outerPositions = ringPositions(polygon[0])
+  if (!outerPositions) return null
+  const holes = polygon.slice(1)
+    .map(ringPositions)
+    .filter(Boolean)
+    .map(positions => new Cesium.PolygonHierarchy(positions))
+  return new Cesium.PolygonHierarchy(outerPositions, holes)
+}
+
+const traceCanvasRing = (ctx, ring, projectX, projectY) => {
+  if (!Array.isArray(ring) || ring.length < 3) return
+  let started = false
+  for (const point of ring) {
+    const lon = Number(point?.[0])
+    const lat = Number(point?.[1])
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue
+    const x = projectX(lon)
+    const y = projectY(lat)
+    if (!started) {
+      ctx.moveTo(x, y)
+      started = true
+    } else {
+      ctx.lineTo(x, y)
+    }
+  }
+  if (started) ctx.closePath()
+}
+
+const drawSlopeUnitsCanvas = (slopeUnits, bounds) => {
+  if (!bounds) return null
+  const lonSpan = Math.max(bounds.maxLon - bounds.minLon, 0.0001)
+  const latSpan = Math.max(bounds.maxLat - bounds.minLat, 0.0001)
+  const width = BASE_CANVAS_WIDTH
+  const height = Math.max(256, Math.min(BASE_CANVAS_WIDTH, Math.round(width * (latSpan / lonSpan))))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.clearRect(0, 0, width, height)
+  ctx.globalCompositeOperation = 'source-over'
+  const projectX = lon => ((lon - bounds.minLon) / lonSpan) * width
+  const projectY = lat => ((bounds.maxLat - lat) / latSpan) * height
+
+  for (const feature of slopeUnits.features || []) {
+    const level = Number(feature.properties?.susc_lvl)
+    const fill = BASE_FILLS[level] || BASE_DEFAULT_FILL
+    for (const polygon of featurePolygons(feature.geometry)) {
+      if (!Array.isArray(polygon) || !polygon.length) continue
+      ctx.beginPath()
+      for (const ring of polygon) traceCanvasRing(ctx, ring, projectX, projectY)
+      ctx.fillStyle = fill
+      ctx.fill('evenodd')
+      ctx.strokeStyle = BASE_STROKE_COLOR
+      ctx.lineWidth = 0.45
+      ctx.stroke()
+    }
+  }
+  return { canvas, width, height }
+}
+
+const formatBoolean = value => {
+  if (value === null || value === undefined || value === '') return '—'
+  return value ? '是' : '否'
+}
+
+const toDisplayNumber = (value, digits = 2) => {
+  if (value === null || value === undefined || value === '') return '—'
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed.toFixed(digits) : '—'
+}
+
+const normalizeCompareId = value => {
+  const text = String(value ?? '').trim()
+  if (/^-?\d+(?:\.0+)?$/.test(text)) return String(Math.trunc(Number(text)))
+  return text
+}
+
+export function createIceRockRiskLayerManager({
+  getViewer,
+  showPopup,
+  formatValue,
+  onResultClick,
+  onOpenVq,
+  onLegendChange,
+}) {
+  let baseImageryLayer = null
+  let zoneDataSource = null
+  let zoneOutlineDataSource = null
+  let evidenceDataSource = null
+  let pointDataSource = null
+  let highlightDataSource = null
+  let clickHandler = null
+  let slopeFeatures = []
+  let zoneFeatures = []
+  let evidenceFeatures = []
+  let pointFeatures = []
+  let slopeEntries = []
+  let zoneEntries = []
+  let evidenceEntries = []
+  let displayMode = 'overlay'
+  let trialByPointId = new Map()
+
+  const safeFormat = value => {
+    if (value === null || value === undefined || value === '') return '—'
+    const formatted = typeof formatValue === 'function' ? formatValue(value) : String(value)
+    return escapeHtml(formatted)
+  }
+  const safeText = value => escapeHtml(value === null || value === undefined || value === '' ? '—' : value)
+  const pointBySu = suId => pointFeatures.find(feature => normalizeCompareId(feature.properties?.su_id) === normalizeCompareId(suId)) || null
+  const zoneBySu = suId => zoneFeatures.find(feature => normalizeCompareId(feature.properties?.su_id) === normalizeCompareId(suId)) || null
+
+  const removeDataSource = source => {
+    const viewer = getViewer()
+    if (!viewer?.dataSources || !source) return
+    try {
+      viewer.dataSources.remove(source, true)
+    } catch (error) {
+      console.warn('[ice-rock-risk] 移除结果图层失败:', error)
+    }
+  }
+
+  const remove = () => {
+    const viewer = getViewer()
+    if (baseImageryLayer && viewer?.scene?.imageryLayers) {
+      try {
+        viewer.scene.imageryLayers.remove(baseImageryLayer, true)
+      } catch (error) {
+        console.warn('[ice-rock-risk] 移除斜坡单元底图失败:', error)
+      }
+    }
+    removeDataSource(zoneDataSource)
+    removeDataSource(zoneOutlineDataSource)
+    removeDataSource(evidenceDataSource)
+    removeDataSource(pointDataSource)
+    removeDataSource(highlightDataSource)
+    if (clickHandler) {
+      clickHandler.destroy()
+      clickHandler = null
+    }
+    baseImageryLayer = null
+    zoneDataSource = null
+    zoneOutlineDataSource = null
+    evidenceDataSource = null
+    pointDataSource = null
+    highlightDataSource = null
+    slopeFeatures = []
+    zoneFeatures = []
+    evidenceFeatures = []
+    pointFeatures = []
+    slopeEntries = []
+    zoneEntries = []
+    evidenceEntries = []
+    displayMode = 'overlay'
+    trialByPointId = new Map()
+    onLegendChange?.(false)
+  }
+
+  const positionLonLat = position => {
+    const viewer = getViewer()
+    const scene = viewer?.scene
+    if (!scene || !position) return null
+    const ray = scene.camera.getPickRay(position)
+    const cartesian = ray
+      ? scene.globe.pick(ray, scene) || scene.camera.pickEllipsoid(position, scene.globe.ellipsoid)
+      : scene.camera.pickEllipsoid(position, scene.globe.ellipsoid)
+    if (!cartesian) return null
+    const carto = Cesium.Cartographic.fromCartesian(cartesian)
+    return [Cesium.Math.toDegrees(carto.longitude), Cesium.Math.toDegrees(carto.latitude)]
+  }
+
+  const clearHighlight = () => {
+    highlightDataSource?.entities.removeAll()
+  }
+
+  const highlightPolygonFeature = feature => {
+    clearHighlight()
+    if (!feature || !highlightDataSource) return
+    for (const ring of featureRings(feature.geometry)) {
+      const positions = ringPositions(ring)
+      if (!positions) continue
+      highlightDataSource.entities.add({
+        iceRockRiskHighlightTag: true,
+        polyline: {
+          positions,
+          width: 4,
+          material: Cesium.Color.fromCssColorString('#ffe066'),
+          clampToGround: true,
+        },
+      })
+    }
+  }
+
+  const highlightPointFeature = feature => {
+    clearHighlight()
+    if (!feature || !highlightDataSource) return
+    const props = feature.properties || {}
+    const geometry = feature.geometry
+    const lon = Number(props.lon ?? geometry?.coordinates?.[0])
+    const lat = Number(props.lat ?? geometry?.coordinates?.[1])
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) return
+    highlightDataSource.entities.add({
+      iceRockRiskHighlightTag: true,
+      position: Cesium.Cartesian3.fromDegrees(lon, lat),
+      point: {
+        pixelSize: 21,
+        color: Cesium.Color.YELLOW.withAlpha(0.2),
+        outlineColor: Cesium.Color.fromCssColorString('#ffe066'),
+        outlineWidth: 3,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    })
+  }
+
+  const showPointPopup = props => {
+    if (!props) return
+    const origin = props.origin || ''
+    const relatedTrial = trialByPointId.get(normalizeCompareId(props.pt_id)) || null
+    const useTrial = relatedTrial || props
+    const referenceVolume = Number(props.reference_vol_m3)
+    const rows = [
+      ['点位编号', safeText(props.pt_id)],
+      ['跨批关联编号', safeText(props.ref_id)],
+      ['所属斜坡单元', `SU_${safeText(props.su_id)}`],
+      ['风险源类型', safeText(props.type_cn)],
+      ['来源', safeText(props.origin_cn || ICE_ROCK_ORIGIN_LABELS[origin] || origin)],
+      ['时间或来源说明', safeText(props.time_desc)],
+      ['经度', safeFormat(props.lon)],
+      ['纬度', safeFormat(props.lat)],
+      ['滑坡易发等级', safeText(props.susc_cn)],
+      ['冰川最大流速 (m/a)', safeFormat(props.v_max)],
+      ['后端汇水面积比', safeFormat(props.rear_rat)],
+      ['具备连续缓坡', formatBoolean(props.has_flat)],
+      ['陡坡源斑面积 (km²)', safeFormat(props.src_km2)],
+      ['参考失稳体积', Number.isFinite(referenceVolume) && referenceVolume > 0 ? `${safeFormat(referenceVolume / 10000)} 万m³` : '—'],
+      ['参考体积来源', safeText(props.reference_vol_source)],
+      ['试算体积 V (m³)', safeFormat(useTrial.vol_m3)],
+      ['主河年径流 Q (m³/s)', safeFormat(useTrial.q_m3s)],
+      ['堵江试算结论', safeText(useTrial.vq_grade || (useTrial.vol_m3 && useTrial.q_m3s ? '已输入 V/Q' : '尚未试算'))],
+    ]
+    if (Number.isFinite(referenceVolume) && referenceVolume > 0) {
+      rows[13] = ['参考失稳体积', `${safeFormat(referenceVolume / 10000)} 万m³`]
+    } else {
+      rows[13] = ['参考失稳体积', '—（需手动填写 V）']
+    }
+    showPopup({
+      title: `PT-${safeText(props.pt_id)} · ${safeText(props.name || '风险源点')}`,
+      badge: safeText(props.origin_cn || ICE_ROCK_ORIGIN_LABELS[origin] || '风险源点'),
+      badgeColor: ICE_ROCK_ORIGIN_COLORS[origin] || '#38bdf8',
+      rows,
+      hint: Number.isFinite(referenceVolume) && referenceVolume > 0
+        ? '可打开 V–Q 堵江试算并一键带入参考体积；原始上传文件不会被修改。'
+        : '该点位没有参考失稳体积，请在 V–Q 堵江试算中手动填写 V 与 Q。',
+      actions: [{
+        label: 'V–Q 堵江试算',
+        onClick: () => onOpenVq?.({ ...props, ...useTrial }),
+      }],
+    })
+  }
+
+  const showZonePopup = props => {
+    if (!props) return
+    const suId = props.su_id
+    const relatedPoint = pointBySu(suId)
+    const rows = [
+      ['斜坡单元', `SU_${safeText(suId)}`],
+      ['单元面积 (km²)', safeFormat(props.area_km2)],
+      ['滑坡易发等级', safeText(props.susc_cn || ICE_ROCK_SUSC_LABELS[props.susc_lvl])],
+      ['冰川覆盖像元数', safeFormat(props.n_ice)],
+      ['有效流速像元数', safeFormat(props.n_speed)],
+      ['冰川平均流速 (m/a)', safeFormat(props.v_mean)],
+      ['冰川最大流速 (m/a)', safeFormat(props.v_max)],
+      ['历史冰岩崩记录数', safeFormat(props.hist_n)],
+      ['风险区代码', safeText(props.ice_code)],
+      ['风险区类别', safeText(props.ice_cn || ICE_ROCK_CODE_LABELS[props.ice_code])],
+      ['代表源斑面积 (km²)', safeFormat(props.src_km2)],
+      ['后端汇水面积 (km²)', safeFormat(props.rear_km2)],
+      ['后端缓坡面积 (km²)', safeFormat(props.flat_km2)],
+      ['后端汇水面积比', safeFormat(props.ratio)],
+      ['具备连续缓坡', formatBoolean(props.gentle)],
+    ]
+    showPopup({
+      title: `冰岩崩风险区 SU_${safeText(suId)}`,
+      badge: safeText(props.ice_cn || ICE_ROCK_CODE_LABELS[props.ice_code] || '风险区'),
+      badgeColor: ZONE_COLOR,
+      rows,
+      hint: props.ratio !== null && props.ratio !== undefined
+        ? `步骤四汇水核查：${Number(props.ratio) > 4 ? '后端汇水面积比大于 4' : '后端汇水面积比未超过 4'}。`
+        : '该单元未提取到符合条带的代表陡坡源斑，步骤四指标留空。',
+      actions: relatedPoint ? [{
+        label: 'V–Q 堵江试算',
+        onClick: () => onOpenVq?.({ ...relatedPoint.properties }),
+      }] : [],
+    })
+  }
+
+  const showSlopePopup = props => {
+    if (!props) return
+    const zone = zoneBySu(props.su_id)
+    const relatedPoint = pointBySu(props.su_id)
+    const rows = [
+      ['斜坡单元编号', `SU_${safeText(props.su_id)}`],
+      ['单元面积 (km²)', safeFormat(props.area_km2)],
+      ['滑坡易发代码', safeText(props.susc_lvl)],
+      ['滑坡易发等级', safeText(props.susc_cn || ICE_ROCK_SUSC_LABELS[props.susc_lvl])],
+      ['冰岩崩风险区代码', safeText(props.ice_code)],
+      ['冰岩崩风险区类别', safeText(props.ice_cn || ICE_ROCK_CODE_LABELS[props.ice_code])],
+      ['是否入选冰岩崩风险区', props.has_risk_zone ? '是' : '否'],
+      ['关联风险源点', relatedPoint ? `PT-${relatedPoint.properties.pt_id} ${relatedPoint.properties.name || ''}` : '无'],
+    ]
+    const actions = []
+    if (zone) {
+      actions.push({
+        label: '查看冰岩崩风险区',
+        onClick: () => {
+          flyToBounds(zone.properties?.bounds)
+          showZonePopup(zone.properties)
+        },
+      })
+    }
+    if (relatedPoint) {
+      actions.push({
+        label: 'V–Q 堵江试算',
+        onClick: () => onOpenVq?.({ ...relatedPoint.properties }),
+      })
+    }
+    showPopup({
+      title: `斜坡单元 SU_${safeText(props.su_id)}`,
+      badge: safeText(props.susc_cn || '斜坡单元'),
+      badgeColor: ICE_ROCK_SUSC_COLORS[props.susc_lvl] || '#38bdf8',
+      rows,
+      hint: props.has_risk_zone
+        ? '该单元已入选冰岩崩风险区，可点击“查看冰岩崩风险区”查看步骤四汇水核查指标。'
+        : '该单元未入选冰岩崩风险区，仍可查看其易发性与冰岩崩代码。',
+      actions,
+    })
+  }
+
+  const showEvidencePopup = props => {
+    if (!props) return
+    const style = ICE_ROCK_EVIDENCE_STYLES[props.evid_type] || { label: props.evid_cn || '地形证据', color: '#38bdf8' }
+    const relatedPoint = pointBySu(props.su_id)
+    showPopup({
+      title: `地形证据 · SU_${safeText(props.su_id)}`,
+      badge: safeText(props.evid_cn || style.label),
+      badgeColor: style.color,
+      rows: [
+        ['证据类型', safeText(props.evid_cn || style.label)],
+        ['证据说明', safeText(props.evid_desc)],
+        ['所属斜坡单元', `SU_${safeText(props.su_id)}`],
+        ['证据区面积 (km²)', safeFormat(props.area_km2)],
+        ['源斑面积 (km²)', safeFormat(props.src_km2)],
+        ['后端汇水面积 (km²)', safeFormat(props.rear_km2)],
+        ['后端缓坡面积 (km²)', safeFormat(props.flat_km2)],
+        ['后端汇水面积比', safeFormat(props.ratio)],
+        ['冰川最大流速 (m/a)', safeFormat(props.v_max_ma)],
+      ],
+      hint: '地形证据面来自交付成果，颜色对应陡坡源斑、后端汇水和后端缓坡。',
+      actions: relatedPoint ? [{
+        label: 'V–Q 堵江试算',
+        onClick: () => onOpenVq?.({ ...relatedPoint.properties }),
+      }] : [],
+    })
+  }
+
+  const flyToBounds = bounds => {
+    const viewer = getViewer()
+    if (!viewer || !bounds) return
+    const lonPad = Math.max((bounds.maxLon - bounds.minLon) * 0.18, 0.015)
+    const latPad = Math.max((bounds.maxLat - bounds.minLat) * 0.18, 0.015)
+    viewer.camera.flyTo({
+      destination: Cesium.Rectangle.fromDegrees(
+        bounds.minLon - lonPad,
+        bounds.minLat - latPad,
+        bounds.maxLon + lonPad,
+        bounds.maxLat + latPad,
+      ),
+      duration: 1.1,
+    })
+  }
+
+  const ensureClickHandler = () => {
+    const viewer = getViewer()
+    if (clickHandler || !viewer?.scene) return
+    clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
+    clickHandler.setInputAction(movement => {
+      const picked = viewer.scene.pick(movement.position)
+      const entity = Cesium.defined(picked) && picked.id ? picked.id : null
+      const lonLat = positionLonLat(movement.position)
+      const visibleRiskLayers = displayMode !== 'base'
+
+      if (visibleRiskLayers) {
+        if (entity?.iceRockRiskPointTag) {
+          onResultClick?.()
+          highlightPointFeature({ geometry: entity.iceRockRiskGeometry, properties: entity.iceRockRiskProps })
+          showPointPopup(entity.iceRockRiskProps)
+          viewer.selectedEntity = undefined
+          return
+        }
+        if (entity?.iceRockRiskZoneTag) {
+          onResultClick?.()
+          highlightPolygonFeature({ geometry: entity.iceRockRiskGeometry, properties: entity.iceRockRiskProps })
+          showZonePopup(entity.iceRockRiskProps)
+          viewer.selectedEntity = undefined
+          return
+        }
+        if (entity?.iceRockRiskEvidenceTag) {
+          onResultClick?.()
+          highlightPolygonFeature({ geometry: entity.iceRockRiskGeometry, properties: entity.iceRockRiskProps })
+          showEvidencePopup(entity.iceRockRiskProps)
+          viewer.selectedEntity = undefined
+          return
+        }
+        if (lonLat) {
+          const pointFeature = findPointAt(pointFeatures, lonLat[0], lonLat[1])
+          if (pointFeature) {
+            onResultClick?.()
+            highlightPointFeature(pointFeature)
+            showPointPopup(pointFeature.properties)
+            viewer.selectedEntity = undefined
+            return
+          }
+          const evidenceFeature = findFeatureAt(evidenceEntries, lonLat[0], lonLat[1])
+          if (evidenceFeature) {
+            onResultClick?.()
+            highlightPolygonFeature(evidenceFeature)
+            showEvidencePopup(evidenceFeature.properties)
+            viewer.selectedEntity = undefined
+            return
+          }
+          const zoneFeature = findFeatureAt(zoneEntries, lonLat[0], lonLat[1])
+          if (zoneFeature) {
+            onResultClick?.()
+            highlightPolygonFeature(zoneFeature)
+            showZonePopup(zoneFeature.properties)
+            viewer.selectedEntity = undefined
+            return
+          }
+        }
+      }
+
+      if (displayMode !== 'risk' && lonLat) {
+        const slopeFeature = findFeatureAt(slopeEntries, lonLat[0], lonLat[1])
+        if (slopeFeature) {
+          onResultClick?.()
+          highlightPolygonFeature(slopeFeature)
+          showSlopePopup(slopeFeature.properties)
+          viewer.selectedEntity = undefined
+          return
+        }
+      }
+      clearHighlight()
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+  }
+
+  const addAreaEntities = (dataSource, features, tagName, styleFor) => {
+    for (const feature of features) {
+      const props = feature.properties || {}
+      const style = styleFor(props) || {}
+      const fill = Cesium.Color.fromCssColorString(style.fill || '#38bdf8').withAlpha(style.fillAlpha ?? 0.5)
+      const outline = Cesium.Color.fromCssColorString(style.outline || style.fill || '#38bdf8').withAlpha(style.outlineAlpha ?? 0.9)
+      for (const polygon of featurePolygons(feature.geometry)) {
+        const hierarchy = polygonHierarchy(polygon)
+        if (!hierarchy) continue
+        const entity = dataSource.entities.add({
+          polygon: {
+            hierarchy,
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            material: new Cesium.ColorMaterialProperty(fill),
+            outline: Boolean(style.outlineAlpha),
+            outlineColor: outline,
+            outlineWidth: style.outlineWidth ?? 1.5,
+          },
+        })
+        entity.iceRockRiskTag = true
+        entity[tagName] = true
+        entity.iceRockRiskProps = props
+        entity.iceRockRiskGeometry = { type: 'Polygon', coordinates: polygon }
+      }
+    }
+  }
+
+  const addZoneOutlineEntities = features => {
+    if (!zoneOutlineDataSource) return
+    for (const feature of features) {
+      for (const ring of featureRings(feature.geometry)) {
+        const positions = ringPositions(ring)
+        if (!positions) continue
+        const entity = zoneOutlineDataSource.entities.add({
+          polyline: {
+            positions,
+            width: 3,
+            material: Cesium.Color.fromCssColorString(ZONE_OUTLINE_COLOR).withAlpha(0.95),
+            clampToGround: true,
+          },
+        })
+        entity.iceRockRiskDecorTag = true
+      }
+    }
+  }
+
+  const addPointEntities = features => {
+    if (!pointDataSource) return
+    for (const feature of features) {
+      const props = feature.properties || {}
+      const geometryCoords = feature.geometry?.type === 'Point' ? feature.geometry.coordinates : null
+      const lon = Number(props.lon ?? geometryCoords?.[0])
+      const lat = Number(props.lat ?? geometryCoords?.[1])
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue
+      const color = Cesium.Color.fromCssColorString(ICE_ROCK_ORIGIN_COLORS[props.origin] || '#38bdf8')
+      const entity = pointDataSource.entities.add({
+        position: Cesium.Cartesian3.fromDegrees(lon, lat),
+        point: {
+          pixelSize: 11,
+          color,
+          outlineColor: Cesium.Color.WHITE,
+          outlineWidth: 2,
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+        label: {
+          text: `PT-${props.pt_id || ''}`,
+          font: '12px sans-serif',
+          fillColor: Cesium.Color.WHITE,
+          outlineColor: Cesium.Color.fromCssColorString('#06192b'),
+          outlineWidth: 3,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          pixelOffset: new Cesium.Cartesian2(0, -18),
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          showBackground: true,
+          backgroundColor: Cesium.Color.fromCssColorString('#06192b').withAlpha(0.72),
+          backgroundPadding: new Cesium.Cartesian2(4, 2),
+        },
+      })
+      entity.iceRockRiskTag = true
+      entity.iceRockRiskPointTag = true
+      entity.iceRockRiskProps = props
+      entity.iceRockRiskGeometry = { type: 'Point', coordinates: [lon, lat] }
+    }
+  }
+
+  const setDisplayMode = mode => {
+    const next = ['overlay', 'risk', 'base'].includes(mode) ? mode : 'overlay'
+    displayMode = next
+    if (baseImageryLayer) {
+      baseImageryLayer.show = next !== 'risk'
+      baseImageryLayer.alpha = next === 'overlay' ? 0.9 : 1
+    }
+    const showRisk = next !== 'base'
+    if (zoneDataSource) zoneDataSource.show = showRisk
+    if (zoneOutlineDataSource) zoneOutlineDataSource.show = showRisk
+    if (evidenceDataSource) evidenceDataSource.show = showRisk
+    if (pointDataSource) pointDataSource.show = showRisk
+    if (highlightDataSource) highlightDataSource.show = true
+  }
+
+  const load = async payload => {
+    if (!payload?.slopeUnits?.features?.length) throw new Error('没有可显示的斜坡单元结果')
+    if (!payload?.riskZones?.features?.length) throw new Error('没有可显示的冰岩崩风险区结果')
+    if (!payload?.points?.features?.length) throw new Error('没有可显示的风险源点结果')
+    const viewer = getViewer()
+    if (!viewer?.scene || !viewer?.dataSources) throw new Error('地图尚未初始化')
+
+    remove()
+    slopeFeatures = payload.slopeUnits.features
+    zoneFeatures = payload.riskZones.features
+    evidenceFeatures = payload.evidence?.features || []
+    pointFeatures = payload.points.features
+    slopeEntries = featureEntries(payload.slopeUnits)
+    zoneEntries = featureEntries(payload.riskZones)
+    evidenceEntries = featureEntries(payload.evidence || { features: [] })
+    trialByPointId = new Map()
+
+    const slopeBounds = slopeFeatures.reduce((acc, feature) => {
+      const bounds = feature.properties?.bounds || geometryBounds(feature.geometry)
+      if (!bounds) return acc
+      return acc ? {
+        minLon: Math.min(acc.minLon, bounds.minLon),
+        minLat: Math.min(acc.minLat, bounds.minLat),
+        maxLon: Math.max(acc.maxLon, bounds.maxLon),
+        maxLat: Math.max(acc.maxLat, bounds.maxLat),
+      } : { ...bounds }
+    }, null)
+    const canvasInfo = drawSlopeUnitsCanvas(payload.slopeUnits, slopeBounds)
+    if (canvasInfo) {
+      const provider = new Cesium.SingleTileImageryProvider({
+        url: canvasInfo.canvas.toDataURL('image/png'),
+        rectangle: Cesium.Rectangle.fromDegrees(slopeBounds.minLon, slopeBounds.minLat, slopeBounds.maxLon, slopeBounds.maxLat),
+        tileWidth: canvasInfo.width,
+        tileHeight: canvasInfo.height,
+      })
+      baseImageryLayer = viewer.scene.imageryLayers.addImageryProvider(provider)
+      baseImageryLayer.iceRockRiskBaseTag = true
+    }
+
+    zoneDataSource = new Cesium.CustomDataSource(SOURCE_NAMES.zone)
+    zoneOutlineDataSource = new Cesium.CustomDataSource(SOURCE_NAMES.zoneOutline)
+    evidenceDataSource = new Cesium.CustomDataSource(SOURCE_NAMES.evidence)
+    pointDataSource = new Cesium.CustomDataSource(SOURCE_NAMES.points)
+    highlightDataSource = new Cesium.CustomDataSource(SOURCE_NAMES.highlight)
+    await viewer.dataSources.add(zoneDataSource)
+    await viewer.dataSources.add(zoneOutlineDataSource)
+    await viewer.dataSources.add(evidenceDataSource)
+    await viewer.dataSources.add(pointDataSource)
+    await viewer.dataSources.add(highlightDataSource)
+
+    addAreaEntities(zoneDataSource, zoneFeatures, 'iceRockRiskZoneTag', () => ({
+      fill: ZONE_COLOR,
+      fillAlpha: 0.52,
+      outline: ZONE_OUTLINE_COLOR,
+      outlineAlpha: 0.95,
+      outlineWidth: 2.5,
+    }))
+    addZoneOutlineEntities(zoneFeatures)
+    addAreaEntities(evidenceDataSource, evidenceFeatures, 'iceRockRiskEvidenceTag', props => {
+      const style = ICE_ROCK_EVIDENCE_STYLES[props.evid_type] || { color: '#38bdf8' }
+      return {
+        fill: style.color,
+        fillAlpha: 0.45,
+        outline: style.color,
+        outlineAlpha: 0.95,
+        outlineWidth: 2,
+      }
+    })
+    addPointEntities(pointFeatures)
+
+    viewer.dataSources.raiseToTop(pointDataSource)
+    viewer.dataSources.raiseToTop(highlightDataSource)
+    setDisplayMode('overlay')
+    ensureClickHandler()
+    onLegendChange?.(true)
+
+    if (zoneBoundsFromFeatures(zoneFeatures)) flyToBounds(zoneBoundsFromFeatures(zoneFeatures))
+    return { slopeCount: slopeFeatures.length, zoneCount: zoneFeatures.length }
+  }
+
+  const zoneBoundsFromFeatures = features => features.reduce((acc, feature) => {
+    const bounds = feature.properties?.bounds || geometryBounds(feature.geometry)
+    if (!bounds) return acc
+    return acc ? {
+      minLon: Math.min(acc.minLon, bounds.minLon),
+      minLat: Math.min(acc.minLat, bounds.minLat),
+      maxLon: Math.max(acc.maxLon, bounds.maxLon),
+      maxLat: Math.max(acc.maxLat, bounds.maxLat),
+    } : { ...bounds }
+  }, null)
+
+  const containsPosition = position => {
+    const viewer = getViewer()
+    if (!viewer?.scene || !position) return false
+    const picked = viewer.scene.pick(position)
+    const entity = Cesium.defined(picked) && picked.id ? picked.id : null
+    if (entity?.iceRockRiskTag || entity?.iceRockRiskDecorTag) return true
+    const lonLat = positionLonLat(position)
+    if (!lonLat) return false
+    if (displayMode !== 'base' && (
+      findFeatureAt(evidenceEntries, lonLat[0], lonLat[1]) ||
+      findFeatureAt(zoneEntries, lonLat[0], lonLat[1])
+    )) return true
+    return displayMode !== 'risk' && Boolean(findFeatureAt(slopeEntries, lonLat[0], lonLat[1]))
+  }
+
+  const applyPointTrial = ({ ptId, v, q, result } = {}) => {
+    const id = normalizeCompareId(ptId)
+    if (!id) return false
+    trialByPointId.set(id, {
+      ...(result || {}),
+      vol_m3: v,
+      q_m3s: q,
+      vq_grade: result?.gradeLabel || '',
+      vq_ratio: result?.ratio,
+    })
+    const feature = pointFeatures.find(item => normalizeCompareId(item.properties?.pt_id) === id)
+    if (feature) {
+      feature.properties = {
+        ...feature.properties,
+        vol_m3: v,
+        q_m3s: q,
+        vq_grade: result?.gradeLabel || '',
+        vq_ratio: result?.ratio,
+      }
+      const entity = pointDataSource?.entities?.values?.find(item => normalizeCompareId(item.iceRockRiskProps?.pt_id) === id)
+      if (entity) entity.iceRockRiskProps = { ...feature.properties }
+    }
+    return Boolean(feature)
+  }
+
+  return {
+    load,
+    remove,
+    setDisplayMode,
+    applyPointTrial,
+    containsPosition,
+    isActive: () => Boolean(zoneDataSource),
+    getDisplayMode: () => displayMode,
+  }
+}

@@ -813,6 +813,7 @@ import {
 import proj4 from 'proj4'
 import Dialog from '../js/dialog.js'
 import { createGullyDamResultLayerManager, GULLY_DAM_RESULT_LEGEND_ID } from '../js/gullyDamResultLayer.js'
+import { createIceRockRiskLayerManager, ICE_ROCK_RISK_LEGEND_ID } from '../js/iceRockRiskLayer.js'
 import {
   attachDzdDevicePopup,
   buildDzdCameraView,
@@ -2126,6 +2127,7 @@ const GULLY_DAM_RESULT_LEGEND_ID_VALUE = GULLY_DAM_RESULT_LEGEND_ID
 let suscResultDataSource = null
 let suscLegendDefinition = null
 let gullyDamLegendDefinition = null
+let iceRockLegendDefinition = null
 const riskResultStage1Available = ref(false)
 const riskResultStage2Available = ref(false)
 const riskResultStage2Loaded = ref(false)
@@ -2171,7 +2173,9 @@ function installSuscResultDataSource(dataSource) {
 
 function refreshRiskResultLegends() {
   const base = legendLayers.value.filter(item =>
-    item.id !== SUSC_RESULT_LEGEND_ID && item.id !== GULLY_DAM_RESULT_LEGEND_ID_VALUE,
+    item.id !== SUSC_RESULT_LEGEND_ID &&
+    item.id !== GULLY_DAM_RESULT_LEGEND_ID_VALUE &&
+    item.id !== ICE_ROCK_RISK_LEGEND_ID,
   )
   const mode = riskResultDisplayMode.value
   if (mode !== 'stage2' && riskResultStage1Available.value && suscLegendDefinition) {
@@ -2184,6 +2188,7 @@ function refreshRiskResultLegends() {
       ? { ...gullyDamLegendDefinition, title: '堵江预测等级（叠加前景）' }
       : gullyDamLegendDefinition)
   }
+  if (iceRockLegendDefinition) base.push(iceRockLegendDefinition)
   legendLayers.value = base
 }
 
@@ -6804,6 +6809,39 @@ const gullyDamResultManager = createGullyDamResultLayerManager({
   },
 })
 
+const iceRockRiskLayerManager = createIceRockRiskLayerManager({
+  getViewer: () => viewer.value,
+  showPopup: options => showPointInfoPopup(options),
+  formatValue: fmtWmsValue,
+  onResultClick: () => {
+    gullyDamPopupGuardUntil = performance.now() + 2000
+  },
+  onOpenVq: props => {
+    emitter.emit('ice-rock-risk:open-vq', props)
+  },
+  onLegendChange: visible => {
+    iceRockLegendDefinition = visible
+      ? {
+          id: ICE_ROCK_RISK_LEGEND_ID,
+          title: '冰岩崩—滑坡风险源',
+          items: [
+            { label: '低易发斜坡单元', color: '#4c9be8', shape: 'polygon' },
+            { label: '中易发斜坡单元', color: '#f2b84b', shape: 'polygon' },
+            { label: '高易发斜坡单元', color: '#e45b5b', shape: 'polygon' },
+            { label: '冰岩崩风险区', color: '#ff7a18', shape: 'polygon' },
+            { label: '陡坡源斑', color: '#ef4444', shape: 'polygon' },
+            { label: '后端汇水', color: '#3b82f6', shape: 'polygon' },
+            { label: '后端缓坡', color: '#22c55e', shape: 'polygon' },
+            { label: '历史冰岩崩点', color: '#ef4444', shape: 'point' },
+            { label: '隐伏调查点', color: '#f59e0b', shape: 'point' },
+            { label: '新增核查点', color: '#38bdf8', shape: 'point' },
+          ],
+        }
+      : null
+    refreshRiskResultLegends()
+  },
+})
+
 const riskChainLevelColor = {
   极低: '#43a047',
   低: '#2a82e4',
@@ -6923,10 +6961,40 @@ const showRiskChainResults = async payload => {
 }
 
 
+const showIceRockRiskResults = async payload => {
+  if (!payload) return false
+  try {
+    await iceRockRiskLayerManager.load(payload)
+    raiseRiskSourceOverlayLayers()
+    return true
+  } catch (error) {
+    console.error('[ice-rock-risk] 结果图层加载失败:', error)
+    ElMessage.error('冰岩崩—滑坡风险源结果加载失败：' + (error?.message || String(error)))
+    return false
+  }
+}
+
+const setIceRockRiskDisplayMode = mode => {
+  iceRockRiskLayerManager.setDisplayMode(mode)
+  raiseRiskSourceOverlayLayers()
+}
+
+const applyIceRockRiskPointTrial = payload => {
+  iceRockRiskLayerManager.applyPointTrial(payload)
+}
+
+const clearIceRockRiskResults = () => {
+  iceRockRiskLayerManager.remove()
+}
+
 emitter.on('risk-chain:basin-scenario-applied', applyBasinScenarioResultToMap)
 emitter.on('risk-chain:gully-scenario-applied', applyGullyScenarioResultToMap)
 emitter.on('risk-chain:focus-basin-on-map', focusRiskChainBasinOnMap)
 emitter.on('risk-chain:show-results', showRiskChainResults)
+emitter.on('ice-rock-risk:show-results', showIceRockRiskResults)
+emitter.on('ice-rock-risk:set-mode', setIceRockRiskDisplayMode)
+emitter.on('ice-rock-risk:trial-applied', applyIceRockRiskPointTrial)
+emitter.on('ice-rock-risk:clear', clearIceRockRiskResults)
 
 /** 当前显示中的 WMS 图层名（从上层往下的顺序），用于逐层查询要素 */
 const wmsVisibleLayersTopDown = () => {
@@ -7047,6 +7115,7 @@ const ensureWmsFeatureClickHandler = () => {
   wmsFeatureClickHandler.setInputAction(async movement => {
     if (performance.now() < gullyDamPopupGuardUntil) return
     if (gullyDamResultManager.containsPosition(movement.position)) return
+    if (iceRockRiskLayerManager.containsPosition(movement.position)) return
     // ① 关掉 Cesium 自带 InfoBox（点 WMS 影像时会选中图层对象）
     viewer.value.selectedEntity = undefined
     // ② 点位类图层有自己的平台弹窗，这里不抢
@@ -7059,6 +7128,7 @@ const ensureWmsFeatureClickHandler = () => {
         pid.suscResultTag ||
         pid.riskSourcePointTag ||
         pid.riskSourceLineTag ||
+        pid.iceRockRiskTag ||
         pid.gullyDamTag ||
         pid.isDzdDevice ||
         pid.isWeatherStation ||
@@ -7179,10 +7249,11 @@ const ensureWmsFeatureClickHandler = () => {
 const handleDujiangClick = movement => {
   if (performance.now() < gullyDamPopupGuardUntil) return
   if (gullyDamResultManager.containsPosition(movement.position)) return
+  if (iceRockRiskLayerManager.containsPosition(movement.position)) return
   const picked = viewer.value.scene.pick(movement.position)
   const entity = Cesium.defined(picked) && picked.id ? picked.id : null
   // 冰川 / 水系使用自己的详情卡片，不能被历史点位处理器关闭
-  if (entity?.riverTag || entity?.glacierTag || entity?.riskSourcePointTag || entity?.riskSourceLineTag || entity?.gullyDamTag || entity?.suscResultTag) return
+  if (entity?.riverTag || entity?.glacierTag || entity?.riskSourcePointTag || entity?.riskSourceLineTag || entity?.iceRockRiskTag || entity?.gullyDamTag || entity?.suscResultTag) return
   // 点到地图空白处（或其它非堵江点要素）时，关闭历史堵江点信息弹窗
   if (!entity || (!entity.dujiangTag && !entity.noDujiangTag)) {
     closeDujiangImagePopup()
@@ -10278,6 +10349,7 @@ const cleanentity = () => {
   removeLayer_DZDdevice()
   // 5. 移除所有模拟相关的 DataSource
   gullyDamResultManager.remove()
+  iceRockRiskLayerManager.remove()
   removeAllRiskSourceLayers()
   removeAllSimulationDataSources()
   // 6. 清空所有实体
@@ -10309,6 +10381,7 @@ const cleanentity = () => {
   suscResultDataSource = null
   suscLegendDefinition = null
   gullyDamLegendDefinition = null
+  iceRockLegendDefinition = null
   riskResultStage1Available.value = false
   riskResultStage2Available.value = false
   riskResultStage2Loaded.value = false
@@ -10698,6 +10771,10 @@ onBeforeUnmount(() => {
   emitter.off('risk-chain:gully-scenario-applied', applyGullyScenarioResultToMap)
   emitter.off('risk-chain:focus-basin-on-map', focusRiskChainBasinOnMap)
   emitter.off('risk-chain:show-results', showRiskChainResults)
+  emitter.off('ice-rock-risk:show-results', showIceRockRiskResults)
+  emitter.off('ice-rock-risk:set-mode', setIceRockRiskDisplayMode)
+  emitter.off('ice-rock-risk:trial-applied', applyIceRockRiskPointTrial)
+  emitter.off('ice-rock-risk:clear', clearIceRockRiskResults)
   removePopulationLegend()
   stopKuijueBreachPick()
   if (hydroFeatureClickHandler) {
