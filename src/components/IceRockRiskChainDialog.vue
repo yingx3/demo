@@ -1215,4 +1215,11 @@ onBeforeUnmount(() => {
     grid-template-columns: 1fr;
   }
 }
+.ice-risk-entry > img {
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  filter: grayscale(100%) brightness(100%);
+  vertical-align: middle;
+}
 </style>
