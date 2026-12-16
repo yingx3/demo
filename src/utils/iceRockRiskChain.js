@@ -406,6 +406,11 @@ export function prepareIceRockResultData({
     }
     return { ...feature, properties: normalized }
   })
+  const zoneBySu = new Map(
+    normalizedRiskZones.features
+      .map(feature => [feature.properties?.su_id, feature.properties])
+      .filter(([suId]) => suId),
+  )
 
   const normalizedEvidence = mapFeatures(evidence, feature => {
     const props = feature.properties || {}
@@ -435,6 +440,7 @@ export function prepareIceRockResultData({
     const detail = pointDetailByPt.get(ptId) || {}
     const suId = normalizeId(pickValue(props, ['su_id', 'SU_ID', '斜坡单元编号_SU_ID']) || detail.su_id)
     const audit = auditBySu.get(suId) || {}
+    const zone = zoneBySu.get(suId) || {}
     const slope = slopeById.get(suId) || {}
     const [geomLon, geomLat] = pointCoordinate(feature)
     const originRaw = pickValue(props, ['origin', '来源代码', 'ORIGIN'])
@@ -455,20 +461,20 @@ export function prepareIceRockResultData({
       time_desc: String(detail.time_desc || pickValue(props, ['time_desc']) || '').trim(),
       lon,
       lat,
-      susc_lvl: slope.susc_lvl ?? audit.susc_lvl ?? null,
-      susc_cn: slope.susc_cn || ICE_ROCK_SUSC_LABELS[slope.susc_lvl] || '',
-      v_max: toFiniteNumber(pickValue(props, ['v_max', 'V_MAX', 'v_max_ma'])) ?? detail.v_max ?? audit.v_max ?? null,
-      rear_rat: toFiniteNumber(pickValue(props, ['rear_rat', 'RATIO', 'rear_ratio'])) ?? detail.rear_rat ?? audit.ratio ?? null,
-      has_flat: toBooleanFlag(pickValue(props, ['has_flat', 'GENTLE', 'gentle']) ?? detail.has_flat ?? audit.gentle),
-      ratio_gt4: toBooleanFlag(pickValue(props, ['r_gt4', 'R_GT4', 'ratio_gt4']) ?? detail.ratio_gt4 ?? audit.ratio_gt4),
-      src_km2: audit.src_km2 ?? null,
-      rear_km2: audit.rear_km2 ?? null,
-      flat_km2: audit.flat_km2 ?? null,
+      susc_lvl: slope.susc_lvl ?? zone.susc_lvl ?? audit.susc_lvl ?? null,
+      susc_cn: slope.susc_cn || zone.susc_cn || ICE_ROCK_SUSC_LABELS[zone.susc_lvl] || '',
+      v_max: toFiniteNumber(pickValue(props, ['v_max', 'V_MAX', 'v_max_ma'])) ?? zone.v_max ?? detail.v_max ?? audit.v_max ?? null,
+      rear_rat: toFiniteNumber(pickValue(props, ['rear_rat', 'RATIO', 'rear_ratio'])) ?? zone.ratio ?? detail.rear_rat ?? audit.ratio ?? null,
+      has_flat: toBooleanFlag(pickValue(props, ['has_flat', 'GENTLE', 'gentle']) ?? zone.gentle ?? detail.has_flat ?? audit.gentle),
+      ratio_gt4: toBooleanFlag(pickValue(props, ['r_gt4', 'R_GT4', 'ratio_gt4']) ?? zone.ratio_gt4 ?? detail.ratio_gt4 ?? audit.ratio_gt4),
+      src_km2: zone.src_km2 ?? audit.src_km2 ?? null,
+      rear_km2: zone.rear_km2 ?? audit.rear_km2 ?? null,
+      flat_km2: zone.flat_km2 ?? audit.flat_km2 ?? null,
       vol_m3: toFiniteNumber(pickValue(props, ['vol_m3', 'VOL_M3'])) ?? detail.vol_m3 ?? null,
       q_m3s: toFiniteNumber(pickValue(props, ['q_m3s', 'Q_M3S'])) ?? detail.q_m3s ?? null,
       reference_vol_m3: refVol,
       reference_vol_10k: detail.reference_vol_10k ?? (refVol !== null ? refVol / 10000 : null),
-      reference_vol_source: String(detail.reference_vol_source || '').trim(),
+      reference_vol_source: String(detail.reference_vol_source || pickValue(props, ['reference_vol_source']) || '').trim(),
     }
     return { ...feature, properties: normalized }
   })
@@ -499,6 +505,73 @@ export function prepareIceRockResultData({
     evidence: normalizedEvidence,
     points: normalizedPoints,
     summary,
+  }
+}
+
+export function expandBuiltInIceRockData(compact) {
+  if (!compact || !Array.isArray(compact.slopeUnits)) {
+    throw new Error('内置冰岩崩—滑坡风险源数据格式无效')
+  }
+  const scale = Number(compact.slopeScale) || 100000
+  const geometryBySu = new Map()
+  const slopeFeatures = []
+
+  for (const row of compact.slopeUnits) {
+    if (!Array.isArray(row) || row.length < 5) continue
+    const suId = normalizeId(row[0])
+    const rings = Array.isArray(row[4]) ? row[4] : []
+    const coordinates = rings.map(flat => {
+      if (!Array.isArray(flat)) return []
+      const ring = []
+      for (let index = 0; index + 1 < flat.length; index += 2) {
+        const lon = Number(flat[index]) / scale
+        const lat = Number(flat[index + 1]) / scale
+        if (Number.isFinite(lon) && Number.isFinite(lat)) ring.push([lon, lat])
+      }
+      return ring
+    }).filter(ring => ring.length >= 4)
+    if (!coordinates.length) continue
+    const geometry = { type: 'Polygon', coordinates }
+    geometryBySu.set(suId, geometry)
+    slopeFeatures.push({
+      type: 'Feature',
+      geometry,
+      properties: {
+        su_id: suId,
+        area_km2: toFiniteNumber(row[1]),
+        susc_lvl: normalizeSuscLevel(row[2]),
+        ice_code: normalizeIceCode(row[3]),
+      },
+    })
+  }
+
+  const riskZones = (compact.riskZones || []).map(zone => ({
+    type: 'Feature',
+    geometry: geometryBySu.get(normalizeId(zone?.su_id)) || null,
+    properties: { ...(zone || {}) },
+  })).filter(feature => feature.geometry)
+
+  const evidence = (compact.evidence || []).map(item => ({
+    type: 'Feature',
+    geometry: item?.geometry || null,
+    properties: { ...(item?.properties || {}) },
+  })).filter(feature => feature.geometry)
+
+  const points = (compact.points || []).map(point => ({
+    type: 'Feature',
+    geometry: {
+      type: 'Point',
+      coordinates: [toFiniteNumber(point?.lon), toFiniteNumber(point?.lat)],
+    },
+    properties: { ...(point || {}) },
+  })).filter(feature => feature.geometry.coordinates.every(Number.isFinite))
+
+  return {
+    slopeUnits: { type: 'FeatureCollection', features: slopeFeatures },
+    riskZones: { type: 'FeatureCollection', features: riskZones },
+    evidence: { type: 'FeatureCollection', features: evidence },
+    points: { type: 'FeatureCollection', features: points },
+    inputs: compact.inputs || [],
   }
 }
 

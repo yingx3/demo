@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   buildVqPropertyPatch,
   computeVqTrial,
+  expandBuiltInIceRockData,
   normalizeId,
   parseCsv,
   prepareIceRockResultData,
@@ -86,4 +87,19 @@ test('prepareIceRockResultData joins audit CSV and point CSV without changing ge
   assert.equal(prepared.summary.slopeCount, 1)
   assert.equal(prepared.summary.reviewCount, 1)
   assert.equal(prepared.summary.withReferenceVolumeCount, 1)
+})
+test('expandBuiltInIceRockData rebuilds built-in GeoJSON collections', () => {
+  const expanded = expandBuiltInIceRockData({
+    slopeScale: 100000,
+    slopeUnits: [[5863, 3.62, 3, 1, [[9500000, 2980000, 9501000, 2980000, 9501000, 2981000, 9500000, 2981000]]]],
+    riskZones: [{ su_id: '5863', v_max: 117.3, ratio: 5.3 }],
+    evidence: [{ geometry: { type: 'Polygon', coordinates: [[[95, 29], [95.1, 29], [95.1, 29.1], [95, 29]]] }, properties: { su_id: '5863', evid_type: 'rear_catch' } }],
+    points: [{ pt_id: '19', su_id: '5863', lon: 95.03, lat: 29.83, reference_vol_m3: 2500000 }],
+  })
+  assert.equal(expanded.slopeUnits.features.length, 1)
+  assert.deepEqual(expanded.slopeUnits.features[0].geometry.coordinates[0][0], [95, 29.8])
+  assert.equal(expanded.riskZones.features[0].geometry.type, 'Polygon')
+  assert.equal(expanded.riskZones.features[0].properties.ratio, 5.3)
+  assert.equal(expanded.evidence.features.length, 1)
+  assert.deepEqual(expanded.points.features[0].geometry.coordinates, [95.03, 29.83])
 })
