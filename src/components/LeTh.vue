@@ -677,25 +677,32 @@
           >
           <el-dialog
             v-model="dialogAlpha"
-            title="冰川泥石流灾害链全过程模拟"
-            width="660"
+            :width="simulationMode === 'kuijue' ? '820px' : '660px'"
             :close-on-click-modal="false"
             class="dialog_quanyu dialog_fullRisk"
-            @open="resetAlphaInputs"
+            @open="handleChainSimulationDialogOpen"
           >
             <template #header>
               <div class="model-dialog-header">
                 <div class="model-dialog-heading">
-                  <span class="model-dialog-title">冰川泥石流灾害链全过程模拟</span>
-                  <span class="model-dialog-subtitle">物源启动 + 深度平均二维动力学参数配置</span>
+                  <span class="model-dialog-title">{{ activeChainSimulationConfig.title }}</span>
+                  <span class="model-dialog-subtitle">{{ activeChainSimulationConfig.subtitle }}</span>
                 </div>
                 <el-tooltip content="查看参数说明" placement="top">
-                  <el-icon class="help-icon" @click="openHelpDialog_alpha = true">
+                  <el-icon class="help-icon" @click="openChainSimulationHelp">
                     <QuestionFilled />
                   </el-icon>
                 </el-tooltip>
               </div>
             </template>
+            <div class="seismic-mode-switch chain-simulation-mode-switch">
+              <span class="seismic-mode-label">模拟类型</span>
+              <el-radio-group v-model="simulationMode" size="small">
+                <el-radio value="glacier">冰川泥石流灾害链全过程模拟</el-radio>
+                <el-radio value="kuijue">堵江溃决灾害链模型</el-radio>
+              </el-radio-group>
+            </div>
+            <template v-if="simulationMode === 'glacier'">
             <el-dialog
               v-model="openHelpDialog_alpha"
               class="model-help-dialog"
@@ -876,6 +883,156 @@
                 </table>
               </div>
             </el-dialog>
+            </template>
+            <template v-else>
+            <el-dialog
+              v-model="openHelpDialog_kuijue"
+              class="model-help-dialog"
+              width="900px"
+              :close-on-click-modal="false"
+              top="70px"
+            >
+              <template #title>
+                <div class="model-help-head">
+                  <span class="model-help-title">堵江溃决灾害链模型</span>
+                  <span class="model-help-subtitle">参数说明</span>
+                </div>
+              </template>
+              <div class="help-body">
+                <h2>一、功能目的</h2>
+                <p>围绕泥石流运动、堰塞湖形成和溃决洪水传播全过程，配置地形、溃口位置及三阶段参数并加载对应示例帧。</p>
+                <h2>二、界面输入参数</h2>
+                <table>
+                  <tbody>
+                    <tr><td>参数</td><td>格式 / 取值</td><td>说明</td></tr>
+                    <tr><td>地形高程数据 DEM</td><td>.tif / .tiff</td><td>用于确认模拟区域地形</td></tr>
+                    <tr><td>溃口位置</td><td>地图选点</td><td>在地图上选择溃口经纬度</td></tr>
+                    <tr><td>阶段一 · 堰塞湖形成</td><td>数值</td><td>初始水深、上游入湖流量、泥沙体积分数、坝体渗透系数</td></tr>
+                    <tr><td>阶段二 · 溃口发展与溃决</td><td>数值</td><td>溃决洪水总水量、初始溃口宽度、下切速率、曼宁糙率</td></tr>
+                    <tr><td>阶段三 · 溃决洪水传播</td><td>数值</td><td>计算网格分辨率、模拟总时长、下游河床坡度、洪水峰值流量</td></tr>
+                  </tbody>
+                </table>
+                <p>以下三阶段参数用于完善方案输入界面，仅作输入展示，不参与当前示例帧的计算逻辑。</p>
+              </div>
+            </el-dialog>
+              <el-form :model="formKuijue" label-position="top" class="form_flood form_avainit kuijue-stage-form">
+                <el-form-item label="地形高程数据 DEM" class="form1_flood" style="grid-column: 1 / -1">
+                  <el-input v-model="kuijueDemName" placeholder="上传 .tif / .tiff" readonly>
+                    <template #append>
+                      <el-upload
+                        ref="kuijueDemUploadRef"
+                        :auto-upload="false"
+                        :show-file-list="false"
+                        accept=".tif,.tiff"
+                        @change="handleKuijueDem"
+                      >
+                        <el-button class="quanyu-upload-trigger" @click.stop="triggerKuijueDem">
+                          <i class="iconfont icon-daoru"></i>
+                        </el-button>
+                      </el-upload>
+                    </template>
+                  </el-input>
+                </el-form-item>
+                <el-form-item label="溃口位置" class="form1_flood" style="grid-column: 1 / -1">
+                  <div class="kuijue-breach-picker">
+                    <el-button type="primary" plain @click="startKuijueBreachPick">
+                      在地图上选取溃口位置
+                    </el-button>
+                    <span v-if="formKuijue.breach_lon && formKuijue.breach_lat" class="kuijue-breach-coord">
+                      经度 {{ formKuijue.breach_lon }}，纬度 {{ formKuijue.breach_lat }}
+                    </span>
+                    <span v-else class="kuijue-breach-empty">尚未选取</span>
+                  </div>
+                </el-form-item>
+
+                <div class="kuijue-input-note">
+                  以下三阶段参数用于完善方案输入界面，仅作输入展示，不参与当前示例帧的计算逻辑。
+                </div>
+
+                <section class="kuijue-stage-card kuijue-stage-card--lake">
+                  <div class="kuijue-stage-head">
+                    <span class="kuijue-stage-index">阶段一</span>
+                    <div>
+                      <strong>堰塞湖形成</strong>
+                      <p>描述上游来流、初始蓄水与坝体渗流条件</p>
+                    </div>
+                  </div>
+                  <div class="kuijue-stage-grid">
+                    <el-form-item label="初始水深 (m)" class="form1_flood">
+                      <el-input v-model="formKuijue.initial_depth" placeholder="0" />
+                    </el-form-item>
+                    <el-form-item label="上游入湖流量 (m³/s)" class="form1_flood">
+                      <el-input v-model="formKuijue.inflow_discharge" placeholder="800" />
+                    </el-form-item>
+                    <el-form-item label="泥沙体积分数 (%)" class="form1_flood">
+                      <el-input v-model="formKuijue.sediment_fraction" placeholder="25" />
+                    </el-form-item>
+                    <el-form-item label="坝体渗透系数 (m/s)" class="form1_flood">
+                      <el-input v-model="formKuijue.dam_permeability" placeholder="0.0008" />
+                    </el-form-item>
+                  </div>
+                </section>
+
+                <section class="kuijue-stage-card kuijue-stage-card--breach">
+                  <div class="kuijue-stage-head">
+                    <span class="kuijue-stage-index">阶段二</span>
+                    <div>
+                      <strong>溃口发展与溃决</strong>
+                      <p>描述溃口几何、下切过程和溃决水量</p>
+                    </div>
+                  </div>
+                  <div class="kuijue-stage-grid">
+                    <el-form-item label="溃决洪水总水量 (m³)" class="form1_flood">
+                      <el-input v-model="formKuijue.total_volume" placeholder="请输入总水量" />
+                    </el-form-item>
+                    <el-form-item label="初始溃口宽度 (m)" class="form1_flood">
+                      <el-input v-model="formKuijue.breach_width" placeholder="30" />
+                    </el-form-item>
+                    <el-form-item label="溃口下切速率 (m/min)" class="form1_flood">
+                      <el-input v-model="formKuijue.breach_erosion_rate" placeholder="0.6" />
+                    </el-form-item>
+                    <el-form-item label="溃口段曼宁糙率" class="form1_flood">
+                      <el-input v-model="formKuijue.manning" placeholder="0.035" />
+                    </el-form-item>
+                  </div>
+                </section>
+
+                <section class="kuijue-stage-card kuijue-stage-card--flood">
+                  <div class="kuijue-stage-head">
+                    <span class="kuijue-stage-index">阶段三</span>
+                    <div>
+                      <strong>溃决洪水传播</strong>
+                      <p>描述下游河道传播、计算网格和模拟时序</p>
+                    </div>
+                  </div>
+                  <div class="kuijue-stage-grid">
+                    <el-form-item label="计算网格分辨率 (m)" class="form1_flood">
+                      <el-input v-model="formKuijue.grid_resolution" placeholder="10" />
+                    </el-form-item>
+                    <el-form-item label="模拟总时长 (s)" class="form1_flood">
+                      <el-input v-model="formKuijue.duration" placeholder="3600" />
+                    </el-form-item>
+                    <el-form-item label="下游河床坡度" class="form1_flood">
+                      <el-input v-model="formKuijue.channel_slope" placeholder="0.012" />
+                    </el-form-item>
+                    <el-form-item label="洪水峰值流量 (m³/s)" class="form1_flood">
+                      <el-input v-model="formKuijue.peak_discharge" placeholder="2500" />
+                    </el-form-item>
+                  </div>
+                </section>
+                <div class="avainit-actions">
+                  <el-button class="avainit-cancel" @click="dialogAlpha = false">取消</el-button>
+                  <el-button
+                    type="primary"
+                    class="avainit-submit"
+                    :loading="kuijueLoading"
+                    @click="submitKuijue"
+                  >
+                    运行
+                  </el-button>
+                </div>
+              </el-form>
+            </template>
           </el-dialog>
         </div>
         <!-- 冰岩崩动力学模型（测试）：暂时隐藏，保留代码备查 -->
@@ -935,145 +1092,6 @@
                 <el-button type="primary" @click="onSubmit2Test" class="b_ex_avaflow">运行</el-button>
                 <el-button @click="dialogVisible2Test = false">取消</el-button>
               </el-form-item>
-            </el-form>
-          </el-dialog>
-        </div>
-        <div class="box box-used p_bottom chain-simulation-entry">
-          <img src="../assets/img/云反射率.png" alt="" />
-          <el-button :plain="true" @click="dialogVisibleKuijue = true">
-            <span>泥石流—堰塞湖—溃决洪水灾害链模拟</span>
-          </el-button>
-          <el-dialog
-            v-model="dialogVisibleKuijue"
-            width="820"
-            :close-on-click-modal="false"
-            class="dialog_avainit"
-            @open="resetKuijueInputs"
-          >
-            <template #header>
-              <div class="avainit-header">
-                <div class="avainit-header-text">
-                  <span class="avainit-title">泥石流—堰塞湖—溃决洪水灾害链模拟</span>
-                  <span class="avainit-subtitle">堰塞湖形成—溃口发展—洪水传播三阶段参数配置</span>
-                </div>
-              </div>
-            </template>
-            <el-form :model="formKuijue" label-position="top" class="form_flood form_avainit kuijue-stage-form">
-              <el-form-item label="地形高程数据 DEM" class="form1_flood" style="grid-column: 1 / -1">
-                <el-input v-model="kuijueDemName" placeholder="上传 .tif / .tiff" readonly>
-                  <template #append>
-                    <el-upload
-                      ref="kuijueDemUploadRef"
-                      :auto-upload="false"
-                      :show-file-list="false"
-                      accept=".tif,.tiff"
-                      @change="handleKuijueDem"
-                    >
-                      <el-button class="quanyu-upload-trigger" @click.stop="triggerKuijueDem">
-                        <i class="iconfont icon-daoru"></i>
-                      </el-button>
-                    </el-upload>
-                  </template>
-                </el-input>
-              </el-form-item>
-              <el-form-item label="溃口位置" class="form1_flood" style="grid-column: 1 / -1">
-                <div class="kuijue-breach-picker">
-                  <el-button type="primary" plain @click="startKuijueBreachPick">
-                    在地图上选取溃口位置
-                  </el-button>
-                  <span v-if="formKuijue.breach_lon && formKuijue.breach_lat" class="kuijue-breach-coord">
-                    经度 {{ formKuijue.breach_lon }}，纬度 {{ formKuijue.breach_lat }}
-                  </span>
-                  <span v-else class="kuijue-breach-empty">尚未选取</span>
-                </div>
-              </el-form-item>
-
-              <div class="kuijue-input-note">
-                以下三阶段参数用于完善方案输入界面，仅作输入展示，不参与当前示例帧的计算逻辑。
-              </div>
-
-              <section class="kuijue-stage-card kuijue-stage-card--lake">
-                <div class="kuijue-stage-head">
-                  <span class="kuijue-stage-index">阶段一</span>
-                  <div>
-                    <strong>堰塞湖形成</strong>
-                    <p>描述上游来流、初始蓄水与坝体渗流条件</p>
-                  </div>
-                </div>
-                <div class="kuijue-stage-grid">
-                  <el-form-item label="初始水深 (m)" class="form1_flood">
-                    <el-input v-model="formKuijue.initial_depth" placeholder="0" />
-                  </el-form-item>
-                  <el-form-item label="上游入湖流量 (m³/s)" class="form1_flood">
-                    <el-input v-model="formKuijue.inflow_discharge" placeholder="800" />
-                  </el-form-item>
-                  <el-form-item label="泥沙体积分数 (%)" class="form1_flood">
-                    <el-input v-model="formKuijue.sediment_fraction" placeholder="25" />
-                  </el-form-item>
-                  <el-form-item label="坝体渗透系数 (m/s)" class="form1_flood">
-                    <el-input v-model="formKuijue.dam_permeability" placeholder="0.0008" />
-                  </el-form-item>
-                </div>
-              </section>
-
-              <section class="kuijue-stage-card kuijue-stage-card--breach">
-                <div class="kuijue-stage-head">
-                  <span class="kuijue-stage-index">阶段二</span>
-                  <div>
-                    <strong>溃口发展与溃决</strong>
-                    <p>描述溃口几何、下切过程和溃决水量</p>
-                  </div>
-                </div>
-                <div class="kuijue-stage-grid">
-                  <el-form-item label="溃决洪水总水量 (m³)" class="form1_flood">
-                    <el-input v-model="formKuijue.total_volume" placeholder="请输入总水量" />
-                  </el-form-item>
-                  <el-form-item label="初始溃口宽度 (m)" class="form1_flood">
-                    <el-input v-model="formKuijue.breach_width" placeholder="30" />
-                  </el-form-item>
-                  <el-form-item label="溃口下切速率 (m/min)" class="form1_flood">
-                    <el-input v-model="formKuijue.breach_erosion_rate" placeholder="0.6" />
-                  </el-form-item>
-                  <el-form-item label="溃口段曼宁糙率" class="form1_flood">
-                    <el-input v-model="formKuijue.manning" placeholder="0.035" />
-                  </el-form-item>
-                </div>
-              </section>
-
-              <section class="kuijue-stage-card kuijue-stage-card--flood">
-                <div class="kuijue-stage-head">
-                  <span class="kuijue-stage-index">阶段三</span>
-                  <div>
-                    <strong>溃决洪水传播</strong>
-                    <p>描述下游河道传播、计算网格和模拟时序</p>
-                  </div>
-                </div>
-                <div class="kuijue-stage-grid">
-                  <el-form-item label="计算网格分辨率 (m)" class="form1_flood">
-                    <el-input v-model="formKuijue.grid_resolution" placeholder="10" />
-                  </el-form-item>
-                  <el-form-item label="模拟总时长 (s)" class="form1_flood">
-                    <el-input v-model="formKuijue.duration" placeholder="3600" />
-                  </el-form-item>
-                  <el-form-item label="下游河床坡度" class="form1_flood">
-                    <el-input v-model="formKuijue.channel_slope" placeholder="0.012" />
-                  </el-form-item>
-                  <el-form-item label="洪水峰值流量 (m³/s)" class="form1_flood">
-                    <el-input v-model="formKuijue.peak_discharge" placeholder="2500" />
-                  </el-form-item>
-                </div>
-              </section>
-              <div class="avainit-actions">
-                <el-button class="avainit-cancel" @click="dialogVisibleKuijue = false">取消</el-button>
-                <el-button
-                  type="primary"
-                  class="avainit-submit"
-                  :loading="kuijueLoading"
-                  @click="submitKuijue"
-                >
-                  运行
-                </el-button>
-              </div>
             </el-form>
           </el-dialog>
         </div>
@@ -3451,6 +3469,25 @@ const dialogVisibleSDP = ref(false)
 // 冰川泥石流动力学模型：DepthAveraged2D，仅暴露 z.asc / h.asc / 时间参数
 const dialogAlpha = ref(false)
 const openHelpDialog_alpha = ref(false)
+const openHelpDialog_kuijue = ref(false)
+const CHAIN_SIMULATION_CONFIGS = {
+  glacier: {
+    title: '冰川泥石流灾害链全过程模拟',
+    subtitle: '物源启动 + 深度平均二维动力学参数配置',
+  },
+  kuijue: {
+    title: '堵江溃决灾害链模型',
+    subtitle: '堰塞湖形成—溃口发展—洪水传播三阶段参数配置',
+  },
+}
+const simulationMode = ref('glacier')
+const activeChainSimulationConfig = computed(() =>
+  CHAIN_SIMULATION_CONFIGS[simulationMode.value] || CHAIN_SIMULATION_CONFIGS.glacier,
+)
+const openChainSimulationHelp = () => {
+  if (simulationMode.value === 'kuijue') openHelpDialog_kuijue.value = true
+  else openHelpDialog_alpha.value = true
+}
 const alphaUploadRefs = reactive({})
 const alphaFiles = reactive({})
 const alphaFileNames = reactive({})
@@ -6502,7 +6539,6 @@ const resetAvainitInputs = () => {
 }
 
 // 泥石流—堰塞湖—溃决洪水灾害链模拟（静态示例帧渲染）
-const dialogVisibleKuijue = ref(false)
 const kuijueLoading = ref(false)
 const kuijueDemFile = ref(null)
 const kuijueDemName = ref('')
@@ -6549,6 +6585,16 @@ const resetKuijueInputs = () => {
   kuijueDemName.value = ''
   kuijueDemUploadRef.value?.clearFiles?.()
 }
+const handleChainSimulationDialogOpen = () => {
+  if (kuijueKeepAllOnOpen) {
+    kuijueKeepAllOnOpen = false
+    simulationMode.value = 'kuijue'
+    return
+  }
+  simulationMode.value = 'glacier'
+  resetAlphaInputs()
+  resetKuijueInputs()
+}
 const handleKuijueDem = uploadFile => {
   const f = uploadFile?.raw || uploadFile
   const name = String(f?.name || '')
@@ -6571,18 +6617,21 @@ const triggerKuijueDem = () => {
 }
 const startKuijueBreachPick = () => {
   kuijueKeepAllOnOpen = true
-  dialogVisibleKuijue.value = false
+  simulationMode.value = 'kuijue'
+  dialogAlpha.value = false
   $emit('breachPointPickStart')
 }
 const onKuijueBreachPicked = (lon, lat) => {
   kuijueKeepAllOnOpen = true
+  simulationMode.value = 'kuijue'
   formKuijue.breach_lon = Number(lon).toFixed(6)
   formKuijue.breach_lat = Number(lat).toFixed(6)
-  dialogVisibleKuijue.value = true
+  dialogAlpha.value = true
 }
 const onKuijueBreachPickCancelled = () => {
   kuijueKeepAllOnOpen = true
-  dialogVisibleKuijue.value = true
+  simulationMode.value = 'kuijue'
+  dialogAlpha.value = true
 }
 onMounted(() => {
   emitter.on('risk-chain:open-basin-scenario', openBasinScenarioEditor)
@@ -6642,7 +6691,7 @@ const submitKuijue = async () => {
     if (!result || result.status !== 'ok') {
       throw new Error(result?.message || '泥石流—堰塞湖—溃决洪水灾害链模拟启动失败')
     }
-    dialogVisibleKuijue.value = false
+    dialogAlpha.value = false
     $emit('kuijueLayers', {
       label: '泥石流—堰塞湖—溃决洪水灾害链模拟',
       result: buildDynamicsRenderResult(result),
