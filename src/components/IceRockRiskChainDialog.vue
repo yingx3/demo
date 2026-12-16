@@ -168,31 +168,23 @@
             </div>
           </div>
 
-          <div class="ice-risk-mode-row">
-            <span class="ice-risk-mode-title">地图展示</span>
-            <div class="ice-risk-mode-buttons">
+          <div class="ice-risk-stage-stepper">
+            <template v-for="(stage, index) in displayModes" :key="stage.value">
               <button
-                v-for="mode in displayModes"
-                :key="mode.value"
                 type="button"
-                class="ice-risk-mode-btn"
-                :class="{ active: displayMode === mode.value }"
-                @click="changeDisplayMode(mode.value)"
+                class="ice-risk-stage-step"
+                :class="{ active: displayMode === stage.value }"
+                @click="changeDisplayMode(stage.value)"
               >
-                {{ mode.label }}
+                <span class="ice-risk-stage-num">{{ stage.index }}</span>
+                <span>{{ stage.label }}</span>
               </button>
-            </div>
-            <el-button link type="danger" @click="clearMapResults">清除地图结果</el-button>
+              <span v-if="index < displayModes.length - 1" class="ice-risk-stage-arrow">→</span>
+            </template>
           </div>
-
-          <div class="ice-risk-legend-row">
-            <span><i class="ice-risk-dot" style="background:#4c9be8"></i>低易发</span>
-            <span><i class="ice-risk-dot" style="background:#f2b84b"></i>中易发</span>
-            <span><i class="ice-risk-dot" style="background:#e45b5b"></i>高易发</span>
-            <span><i class="ice-risk-dot" style="background:#ff7a18"></i>冰岩崩风险区</span>
-            <span><i class="ice-risk-dot" style="background:#ef4444"></i>历史风险源</span>
-            <span><i class="ice-risk-dot" style="background:#f59e0b"></i>隐伏调查点</span>
-            <span><i class="ice-risk-dot" style="background:#38bdf8"></i>新增核查点</span>
+          <div class="ice-risk-stage-footer">
+            <span class="ice-risk-stage-hint">{{ stageHint }}</span>
+            <el-button link type="danger" @click="clearMapResults">清除地图结果</el-button>
           </div>
 
           <div ref="vqSectionRef" class="ice-risk-vq-section">
@@ -329,9 +321,9 @@ const DEFAULT_PARAMS = () => ({
 })
 
 const DISPLAY_MODES = [
-  { value: 'overlay', label: '叠加显示' },
-  { value: 'risk', label: '仅风险区' },
-  { value: 'base', label: '仅易发底图' },
+  { value: 'stage1', index: 1, label: '斜坡与崩滑易发' },
+  { value: 'stage2', index: 2, label: '冰岩崩流速筛选' },
+  { value: 'stage3', index: 3, label: '后端汇水与堵江校核' },
 ]
 
 const dialogVisible = ref(false)
@@ -341,7 +333,7 @@ const modelParams = reactive(DEFAULT_PARAMS())
 const pipelineSteps = ref(PIPELINE_TEMPLATE.map(step => ({ ...step })))
 const resultSummary = ref(null)
 const pointOptions = ref([])
-const displayMode = ref('overlay')
+const displayMode = ref('stage1')
 const selectedVqPtId = ref('')
 const vqV = ref('')
 const vqQ = ref('')
@@ -363,6 +355,19 @@ const progressPercent = computed(() => {
   const done = steps.filter(step => step.state === 'done').length
   const runningBonus = steps.some(step => step.state === 'running') ? 0.5 : 0
   return Math.round(Math.min(100, ((done + runningBonus) / steps.length) * 100))
+})
+
+const stageHint = computed(() => {
+  const summary = resultSummary.value || {}
+  if (displayMode.value === 'stage2') {
+    const codes = summary.riskCodeCounts || {}
+    return `101 个冰岩崩风险区 · 流速阈值 0.6006 m/a · 自动筛选 ${codes[1] ?? 92} / 历史补入 ${codes[2] ?? 7} / 重合 ${codes[3] ?? 2}`
+  }
+  if (displayMode.value === 'stage3') {
+    return `20 处风险源与待核查点 · 历史 ${summary.historyCount ?? 11} / 调查 ${summary.surveyCount ?? 7} / 新增 ${summary.reviewCount ?? 2} · 地形证据面 ${summary.evidenceCount ?? 6}`
+  }
+  const counts = summary.susceptibilityCounts || {}
+  return `10,604 个斜坡单元 · 低易发 ${counts[1] ?? 4949} / 中易发 ${counts[2] ?? 3556} / 高易发 ${counts[3] ?? 2099}`
 })
 
 const selectedVqPoint = computed(() => pointOptions.value.find(
@@ -513,7 +518,7 @@ const clearMapResults = () => {
   vqV.value = ''
   vqQ.value = ''
   vqResult.value = null
-  displayMode.value = 'overlay'
+  displayMode.value = 'stage1'
 }
 
 const resetAll = () => {
@@ -528,7 +533,7 @@ const resetAll = () => {
   vqV.value = ''
   vqQ.value = ''
   vqResult.value = null
-  displayMode.value = 'overlay'
+  displayMode.value = 'stage1'
   emitter.emit('ice-rock-risk:clear')
 }
 
@@ -546,6 +551,7 @@ const runModel = async () => {
   vqV.value = ''
   vqQ.value = ''
   vqResult.value = null
+  displayMode.value = 'stage1'
   emitter.emit('ice-rock-risk:clear')
 
   try {
@@ -594,12 +600,14 @@ const runModel = async () => {
 }
 
 const changeDisplayMode = mode => {
+  if (!['stage1', 'stage2', 'stage3'].includes(mode)) return
   displayMode.value = mode
   emitter.emit('ice-rock-risk:set-mode', mode)
 }
 
 const syncDisplayMode = mode => {
-  if (['overlay', 'risk', 'base'].includes(mode)) displayMode.value = mode
+  const normalized = mode === 'base' ? 'stage1' : mode === 'risk' ? 'stage2' : mode === 'overlay' ? 'stage3' : mode
+  if (['stage1', 'stage2', 'stage3'].includes(normalized)) displayMode.value = normalized
 }
 
 const onVqPointChange = () => {
@@ -640,6 +648,7 @@ const runVqTrial = () => {
 
 const handleOpenVq = props => {
   dialogVisible.value = true
+  displayMode.value = 'stage3'
   nextTick(() => {
     const pointId = normalizeId(props?.pt_id)
     if (!pointId) return
@@ -1221,5 +1230,79 @@ onBeforeUnmount(() => {
   margin-right: 5px;
   filter: grayscale(100%) brightness(100%);
   vertical-align: middle;
+}
+.ice-risk-stage-stepper {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(78, 196, 255, 0.22);
+  border-radius: 8px;
+  background: rgba(4, 20, 42, 0.72);
+}
+.ice-risk-stage-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #a9cee7;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: all 0.2s ease;
+}
+.ice-risk-stage-step:hover {
+  color: #eaf7ff;
+  border-color: rgba(78, 196, 255, 0.35);
+}
+.ice-risk-stage-step.active {
+  color: #0b2c4d;
+  background: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+}
+.ice-risk-stage-num {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #d9f4ff;
+  background: rgba(78, 196, 255, 0.16);
+  font-size: 12px;
+  font-weight: 700;
+}
+.ice-risk-stage-step.active .ice-risk-stage-num {
+  color: #ffffff;
+  background: #0b3b68;
+}
+.ice-risk-stage-arrow {
+  color: #3b9ad9;
+  font-size: 16px;
+  font-weight: 700;
+}
+.ice-risk-stage-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.ice-risk-stage-hint {
+  color: #8fb8d5;
+  font-size: 11px;
+  line-height: 17px;
+}
+@media (max-width: 760px) {
+  .ice-risk-stage-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 </style>

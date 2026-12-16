@@ -626,26 +626,22 @@
     v-if="iceRockRiskResultAvailable"
   >
     <div class="risk-result-layer-title">冰岩崩—滑坡结果</div>
-    <div class="risk-result-layer-actions">
+    <div class="risk-result-layer-actions ice-rock-stage-actions">
       <button
-        :class="{ active: iceRockRiskDisplayMode === 'base' }"
-        @click="setIceRockRiskDisplayMode('base')"
-      >易发底图</button>
+        :class="{ active: iceRockRiskDisplayMode === 'stage1' }"
+        @click="setIceRockRiskDisplayMode('stage1')"
+      >1 易发</button>
       <button
-        :class="{ active: iceRockRiskDisplayMode === 'risk' }"
-        @click="setIceRockRiskDisplayMode('risk')"
-      >风险结果</button>
+        :class="{ active: iceRockRiskDisplayMode === 'stage2' }"
+        @click="setIceRockRiskDisplayMode('stage2')"
+      >2 流速</button>
       <button
-        :class="{ active: iceRockRiskDisplayMode === 'overlay' }"
-        @click="setIceRockRiskDisplayMode('overlay')"
-      >叠加</button>
+        :class="{ active: iceRockRiskDisplayMode === 'stage3' }"
+        @click="setIceRockRiskDisplayMode('stage3')"
+      >3 汇水校核</button>
     </div>
-    <div v-if="iceRockRelatedSuId" class="risk-result-layer-hint ice-rock-related-scope">
-      当前聚焦 SU_{{ iceRockRelatedSuId }} 关联结果
-      <button type="button" @click="clearIceRockRelatedScope">显示全部</button>
-    </div>
-    <div v-else class="risk-result-layer-hint">
-      浅色底图：易发单元　前景：冰岩崩风险区/证据面/点位
+    <div class="risk-result-layer-hint">
+      {{ iceRockRiskDisplayMode === 'stage1' ? '斜坡单元崩滑易发底图' : iceRockRiskDisplayMode === 'stage2' ? '101 个冰岩崩风险区 · 按筛选类型分色' : '20 处风险点 · 6 组地形证据面' }}
     </div>
   </div>
   <!-- 地形因子图层图例（随图层勾选自动显示） -->
@@ -2162,8 +2158,45 @@ const riskResultStage2Available = ref(false)
 const riskResultStage2Loaded = ref(false)
 const riskResultDisplayMode = ref('stage1')
 const iceRockRiskResultAvailable = ref(false)
-const iceRockRiskDisplayMode = ref('overlay')
+const iceRockRiskDisplayMode = ref('stage1')
 const iceRockRelatedSuId = ref('')
+
+const iceRockLegendForMode = mode => {
+  if (mode === 'stage2') {
+    return {
+      id: ICE_ROCK_RISK_LEGEND_ID,
+      title: '冰岩崩流速筛选',
+      items: [
+        { label: '自动筛选 (92)', color: '#e03131', shape: 'polygon' },
+        { label: '历史补入 (7)', color: '#7048e8', shape: 'polygon' },
+        { label: '自动且历史重合 (2)', color: '#9c36b5', shape: 'polygon' },
+      ],
+    }
+  }
+  if (mode === 'stage3') {
+    return {
+      id: ICE_ROCK_RISK_LEGEND_ID,
+      title: '后端汇水与堵江校核',
+      items: [
+        { label: '历史冰岩崩点 (11)', color: '#ef4444', shape: 'point' },
+        { label: '隐伏调查点 (7)', color: '#f59e0b', shape: 'point' },
+        { label: '新增核查点 (2)', color: '#38bdf8', shape: 'point' },
+        { label: '陡坡源斑', color: '#ef4444', shape: 'polygon' },
+        { label: '后端汇水', color: '#3b82f6', shape: 'polygon' },
+        { label: '后端缓坡', color: '#22c55e', shape: 'polygon' },
+      ],
+    }
+  }
+  return {
+    id: ICE_ROCK_RISK_LEGEND_ID,
+    title: '斜坡与崩滑易发',
+    items: [
+      { label: '低易发 (4,949)', color: '#4c9be8', shape: 'polygon' },
+      { label: '中易发 (3,556)', color: '#f2b84b', shape: 'polygon' },
+      { label: '高易发 (2,099)', color: '#e45b5b', shape: 'polygon' },
+    ],
+  }
+}
 
 const getSuscResultDataSources = () => {
   const sources = new Set()
@@ -6856,31 +6889,20 @@ const iceRockRiskLayerManager = createIceRockRiskLayerManager({
   },
   onDisplayModeChange: mode => {
     iceRockRiskDisplayMode.value = mode
+    if (iceRockRiskResultAvailable.value) {
+      iceRockLegendDefinition = iceRockLegendForMode(mode)
+      refreshRiskResultLegends()
+    }
     emitter.emit('ice-rock-risk:mode-sync', mode)
   },
   onLegendChange: visible => {
     iceRockRiskResultAvailable.value = Boolean(visible)
     if (!visible) {
-      iceRockRiskDisplayMode.value = 'overlay'
+      iceRockRiskDisplayMode.value = 'stage1'
       iceRockRelatedSuId.value = ''
     }
     iceRockLegendDefinition = visible
-      ? {
-          id: ICE_ROCK_RISK_LEGEND_ID,
-          title: '冰岩崩—滑坡风险源',
-          items: [
-            { label: '低易发斜坡单元', color: '#4c9be8', shape: 'polygon' },
-            { label: '中易发斜坡单元', color: '#f2b84b', shape: 'polygon' },
-            { label: '高易发斜坡单元', color: '#e45b5b', shape: 'polygon' },
-            { label: '冰岩崩风险区', color: '#ff7a18', shape: 'polygon' },
-            { label: '陡坡源斑', color: '#ef4444', shape: 'polygon' },
-            { label: '后端汇水', color: '#3b82f6', shape: 'polygon' },
-            { label: '后端缓坡', color: '#22c55e', shape: 'polygon' },
-            { label: '历史冰岩崩点', color: '#ef4444', shape: 'point' },
-            { label: '隐伏调查点', color: '#f59e0b', shape: 'point' },
-            { label: '新增核查点', color: '#38bdf8', shape: 'point' },
-          ],
-        }
+      ? iceRockLegendForMode(iceRockRiskDisplayMode.value)
       : null
     refreshRiskResultLegends()
   },
@@ -7035,7 +7057,7 @@ const applyIceRockRiskPointTrial = payload => {
 const clearIceRockRiskResults = () => {
   iceRockRiskLayerManager.remove()
   iceRockRiskResultAvailable.value = false
-  iceRockRiskDisplayMode.value = 'overlay'
+  iceRockRiskDisplayMode.value = 'stage1'
   iceRockRelatedSuId.value = ''
 }
 
@@ -10435,7 +10457,7 @@ const cleanentity = () => {
   gullyDamLegendDefinition = null
   iceRockLegendDefinition = null
   iceRockRiskResultAvailable.value = false
-  iceRockRiskDisplayMode.value = 'overlay'
+  iceRockRiskDisplayMode.value = 'stage1'
   iceRockRelatedSuId.value = ''
   riskResultStage1Available.value = false
   riskResultStage2Available.value = false
@@ -11091,6 +11113,12 @@ onBeforeUnmount(() => {
 
 .ice-rock-result-switch.with-glacier-switch {
   top: 188px;
+}
+
+.ice-rock-stage-actions button {
+  padding: 5px 4px;
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .ice-rock-related-scope {
