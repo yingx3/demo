@@ -558,6 +558,17 @@
         <div id="displacement-chart"></div>
       </div>
     </div>
+    <dynamics-playback-bar
+      :visible="dynamicsPlayback.visible"
+      :label="dynamicsPlayback.label"
+      :frame-count="dynamicsPlayback.frameCount"
+      :current-index="dynamicsPlayback.currentIndex"
+      :playing="dynamicsPlayback.playing"
+      @toggle="toggleDynamicsPlayback"
+      @scrub-start="beginDynamicsPlaybackScrub"
+      @seek="seekDynamicsPlayback"
+      @scrub-end="endDynamicsPlaybackScrub"
+    />
   </div>
   <el-dialog
     v-model="popupVisible"
@@ -830,6 +841,12 @@ import {
   riskSourceOverlayPriority,
 } from '../utils/riskSourceOverlay.js'
 import { buildAvainitFrames } from '../utils/avainitFrames.js'
+import {
+  clampPlaybackFrameIndex,
+  displayToLogicalFrame,
+  logicalToDisplayFrame,
+  playbackEndDisplayIndex,
+} from '../utils/dynamicsPlayback.js'
 import { kuijuePaletteForTime } from '../js/ascPalettes.js'
 import {
   computeCesiumFallbackPlan,
@@ -852,6 +869,7 @@ import ZhJc from '../components/ZhJc.vue'
 import LeTh from '../components/LeTh.vue'
 import ZyMl from '../components/ZyMl.vue'
 import MonitoringFeedPopup from '../components/MonitoringFeedPopup.vue'
+import DynamicsPlaybackBar from '../components/DynamicsPlaybackBar.vue'
 import { useSquareStore } from '../stores/squareStore'
 // import { EventBus } from '@/event-bus'
 import { emitter } from '../eventBus.js'
@@ -3175,20 +3193,249 @@ let betaFrameTimer = null
 // 每次 beta 渲染的序号：转换/采样是异步的，用序号丢弃过期的调用
 let betaRunId = 0
 
+// ---- 动力学结果统一播放器状态 ----
+const dynamicsPlayback = reactive({
+  visible: false,
+  label: '',
+  frameCount: 0,
+  currentIndex: 0,
+  playing: false,
+})
+let dynamicsPlaybackAdapter = null
+let dynamicsPlaybackPendingSeek = Promise.resolve(false)
+let dynamicsPlaybackResumeAfterScrub = false
+let dynamicsPlaybackSession = 0
+
+function resetDynamicsPlayback() {
+  dynamicsPlaybackSession += 1
+  dynamicsPlaybackAdapter = null
+  dynamicsPlaybackPendingSeek = Promise.resolve(false)
+  dynamicsPlaybackResumeAfterScrub = false
+  dynamicsPlayback.visible = false
+  dynamicsPlayback.label = ''
+  dynamicsPlayback.frameCount = 0
+  dynamicsPlayback.currentIndex = 0
+  dynamicsPlayback.playing = false
+}
+
+function registerDynamicsPlayback({ label = '动力学模拟', frameCount = 0, currentIndex = 0, adapter } = {}) {
+  const count = Math.max(0, Math.floor(Number(frameCount) || 0))
+  if (!count || !adapter) {
+    resetDynamicsPlayback()
+    return 0
+  }
+  const session = ++dynamicsPlaybackSession
+  dynamicsPlayback.visible = true
+  dynamicsPlayback.label = label
+  dynamicsPlayback.frameCount = count
+  dynamicsPlayback.currentIndex = clampPlaybackFrameIndex(currentIndex, count)
+  dynamicsPlayback.playing = false
+  dynamicsPlaybackAdapter = {
+    session,
+    frameCount: count,
+    play: adapter.play,
+    pause: adapter.pause,
+    seek: adapter.seek,
+  }
+  return session
+}
+
+function updateDynamicsPlaybackFrame(info = {}) {
+  if (!dynamicsPlayback.visible) return
+  const count = Math.max(
+    1,
+    Math.floor(Number(info.frameCount) || Number(dynamicsPlayback.frameCount) || 1),
+  )
+  dynamicsPlayback.frameCount = count
+  if (Number.isFinite(Number(info.index))) {
+    dynamicsPlayback.currentIndex = clampPlaybackFrameIndex(info.index, count)
+  }
+  if (typeof info.playing === 'boolean') dynamicsPlayback.playing = info.playing
+  if (info.ended) dynamicsPlayback.playing = false
+}
+
+function runDynamicsPlaybackSeek(index) {
+  const adapter = dynamicsPlaybackAdapter
+  if (!adapter || !dynamicsPlayback.visible) return Promise.resolve(false)
+  const safeIndex = clampPlaybackFrameIndex(index, dynamicsPlayback.frameCount)
+  const session = adapter.session
+  dynamicsPlayback.currentIndex = safeIndex
+  const task = Promise.resolve()
+    .then(() => adapter.seek?.(safeIndex))
+    .then(() => session === dynamicsPlaybackSession)
+    .catch(error => {
+      console.warn('[dynamicsPlayback] 帧定位失败:', error)
+      return false
+    })
+  dynamicsPlaybackPendingSeek = task
+  return task
+}
+
+async function toggleDynamicsPlayback() {
+  const adapter = dynamicsPlaybackAdapter
+  if (!adapter || !dynamicsPlayback.visible) return
+  const session = adapter.session
+  if (dynamicsPlayback.playing) {
+    adapter.pause?.()
+    if (session === dynamicsPlaybackSession) dynamicsPlayback.playing = false
+    return
+  }
+  if (dynamicsPlayback.frameCount < 2) return
+  if (dynamicsPlayback.currentIndex >= dynamicsPlayback.frameCount - 1) {
+    await runDynamicsPlaybackSeek(0)
+    if (session !== dynamicsPlaybackSession) return
+  }
+  const played = adapter.play?.()
+  if (session === dynamicsPlaybackSession) {
+    dynamicsPlayback.playing = played !== false && dynamicsPlayback.frameCount > 1
+  }
+}
+
+function beginDynamicsPlaybackScrub() {
+  const adapter = dynamicsPlaybackAdapter
+  dynamicsPlaybackResumeAfterScrub = !!dynamicsPlayback.playing
+  if (dynamicsPlayback.playing) {
+    adapter?.pause?.()
+    dynamicsPlayback.playing = false
+  }
+}
+
+async function seekDynamicsPlayback(index) {
+  return runDynamicsPlaybackSeek(index)
+}
+
+async function endDynamicsPlaybackScrub() {
+  const shouldResume = dynamicsPlaybackResumeAfterScrub
+  const session = dynamicsPlaybackAdapter?.session
+  dynamicsPlaybackResumeAfterScrub = false
+  await dynamicsPlaybackPendingSeek
+  const adapter = dynamicsPlaybackAdapter
+  if (
+    !shouldResume ||
+    !adapter ||
+    session !== dynamicsPlaybackSession ||
+    adapter.session !== session ||
+    !dynamicsPlayback.visible
+  ) {
+    return
+  }
+  if (dynamicsPlayback.currentIndex >= dynamicsPlayback.frameCount - 1) return
+  const played = adapter.play?.()
+  if (adapter.session === dynamicsPlaybackSession) {
+    dynamicsPlayback.playing = played !== false && dynamicsPlayback.frameCount > 1
+  }
+}
+
 // ---- 贴地渲染状态：pro/beta 的流深帧由 Cesium 影像图层承载（自动贴合地形）----
 let betaDrapeLayers = []
 let betaDrapeRafId = null
 let betaDrapeIndex = -1
+let betaDrapeFrameCount = 0
+let betaDrapeTransitionSteps = 0
+let betaDrapePlaying = false
+let betaDrapeLastAdvance = 0
 const BETA_FLOW_LEGEND_ID = 'flowDepth'
+const BETA_DRAPE_BASE_FRAME_MS = 400
+
+function setBetaDrapeLayerAlpha(layer, value) {
+  if (layer) layer.alpha = Math.max(0, Math.min(1, value))
+}
+
+function setBetaDrapeDisplayIndex(displayIndex) {
+  if (!betaDrapeLayers.length) return -1
+  const end = playbackEndDisplayIndex(betaDrapeFrameCount, betaDrapeTransitionSteps)
+  const safeDisplay = Math.max(0, Math.min(end, Math.floor(Number(displayIndex) || 0)))
+  betaDrapeIndex = safeDisplay
+  betaDrapeLayers.forEach((layer, i) => {
+    setBetaDrapeLayerAlpha(layer, i === safeDisplay ? 1 : 0)
+  })
+  return safeDisplay
+}
+
+function currentBetaDrapeLogicalIndex() {
+  return displayToLogicalFrame(betaDrapeIndex, betaDrapeFrameCount, betaDrapeTransitionSteps)
+}
+
+function pauseBetaDrapePlayback() {
+  betaDrapePlaying = false
+  if (betaDrapeRafId) {
+    cancelAnimationFrame(betaDrapeRafId)
+    betaDrapeRafId = null
+  }
+}
+
+function playBetaDrapePlayback() {
+  if (!betaDrapeLayers.length || betaDrapeFrameCount < 2) return false
+  pauseBetaDrapePlayback()
+  const end = playbackEndDisplayIndex(betaDrapeFrameCount, betaDrapeTransitionSteps)
+  if (betaDrapeIndex < 0) setBetaDrapeDisplayIndex(0)
+  if (betaDrapeIndex >= end) return false
+  const stepMs = Math.max(
+    40,
+    Math.round(BETA_DRAPE_BASE_FRAME_MS / (Math.max(0, betaDrapeTransitionSteps) + 1)),
+  )
+  betaDrapePlaying = true
+  betaDrapeLastAdvance = performance.now()
+  let shownDisplayIndex = betaDrapeIndex
+  updateDynamicsPlaybackFrame({
+    index: currentBetaDrapeLogicalIndex(),
+    frameCount: betaDrapeFrameCount,
+    playing: true,
+  })
+  const step = now => {
+    betaDrapeRafId = null
+    if (!betaDrapePlaying || !betaDrapeLayers.length) return
+    if (now - betaDrapeLastAdvance < stepMs) {
+      betaDrapeRafId = requestAnimationFrame(step)
+      return
+    }
+    betaDrapeLastAdvance = now
+    const nextDisplayIndex = Math.min(end, shownDisplayIndex + 1)
+    if (nextDisplayIndex !== shownDisplayIndex) {
+      shownDisplayIndex = nextDisplayIndex
+      setBetaDrapeDisplayIndex(nextDisplayIndex)
+      const ended = nextDisplayIndex >= end
+      updateDynamicsPlaybackFrame({
+        index: currentBetaDrapeLogicalIndex(),
+        frameCount: betaDrapeFrameCount,
+        playing: !ended,
+        ended,
+      })
+      if (ended) {
+        betaDrapePlaying = false
+        return
+      }
+    }
+    betaDrapeRafId = requestAnimationFrame(step)
+  }
+  betaDrapeRafId = requestAnimationFrame(step)
+  return true
+}
+
+function seekBetaDrapePlayback(index) {
+  if (!betaDrapeLayers.length || !betaDrapeFrameCount) return false
+  pauseBetaDrapePlayback()
+  const logicalIndex = clampPlaybackFrameIndex(index, betaDrapeFrameCount)
+  const displayIndex = logicalToDisplayFrame(
+    logicalIndex,
+    betaDrapeFrameCount,
+    betaDrapeTransitionSteps,
+  )
+  setBetaDrapeDisplayIndex(displayIndex)
+  updateDynamicsPlaybackFrame({
+    index: logicalIndex,
+    frameCount: betaDrapeFrameCount,
+    playing: false,
+    ended: false,
+  })
+  return logicalIndex
+}
 
 /**
  * 清掉上一次的贴地渲染：移除影像图层、停掉时间轴、撤掉图例。
  */
 function clearBetaDrape() {
-  if (betaDrapeRafId) {
-    cancelAnimationFrame(betaDrapeRafId)
-    betaDrapeRafId = null
-  }
+  pauseBetaDrapePlayback()
   const layers = viewer.value?.scene?.imageryLayers
   if (layers && betaDrapeLayers.length) {
     betaDrapeLayers.forEach(layer => {
@@ -3201,6 +3448,10 @@ function clearBetaDrape() {
   }
   betaDrapeLayers = []
   betaDrapeIndex = -1
+  betaDrapeFrameCount = 0
+  betaDrapeTransitionSteps = 0
+  betaDrapePlaying = false
+  betaDrapeLastAdvance = 0
   // 图例（legendLayers 在文件后段声明，运行时已初始化）
   legendLayers.value = legendLayers.value.filter(l => l.id !== BETA_FLOW_LEGEND_ID)
 }
@@ -3310,6 +3561,8 @@ function drawRegulationZones(edits) {
 }
 
 function cleanupBetaRenderer() {
+  resetDynamicsPlayback()
+  stopHeatmapCycle()
   clearBetaDrape()
   clearRegulationZones()
   if (dynamics3DRenderer) {
@@ -3658,13 +3911,57 @@ async function tryRenderDynamics3D(result, label, options = {}) {
     legendLayers.value.push({ id: BETA_FLOW_LEGEND_ID, ...flowLegend, gradient: legendGradient(flowLegend) })
   }
 
+  const handlePlaybackDataUpdate = info => {
+    if (runId !== betaRunId) return
+    updateDynamicsPlaybackFrame({
+      index: info?.index,
+      frameCount: info?.frameCount ?? result.frameFiles?.length ?? result.frameCount,
+      playing: info?.playing,
+      ended: info?.ended,
+    })
+    options.onDataUpdate?.(info)
+    if (info?.palette) applyFlowLegend(info.palette)
+  }
+
   const finish = renderer => {
     if (runId !== betaRunId) {
       renderer.destroy()
       return true
     }
     dynamics3DRenderer = renderer
+    const logicalFrameCount = Math.max(
+      1,
+      Math.floor(
+        Number(
+          renderer.logicalFrameCount ||
+            renderer.model?.frameUrls?.length ||
+            result.frameFiles?.length ||
+            result.frameCount ||
+            1,
+        ),
+      ),
+    )
+    registerDynamicsPlayback({
+      label,
+      frameCount: logicalFrameCount,
+      currentIndex: 0,
+      adapter: {
+        play: () => {
+          if (runId !== betaRunId) return false
+          renderer.play(options.frameDurationMs || 240)
+          return true
+        },
+        pause: () => {
+          if (runId === betaRunId) renderer.pause()
+        },
+        seek: index => {
+          if (runId !== betaRunId) return false
+          return renderer.setFrame(index)
+        },
+      },
+    })
     renderer.play(options.frameDurationMs || 240)
+    dynamicsPlayback.playing = logicalFrameCount > 1
     flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]))
     // 最新三维渲染成功后同样保留拦挡/开槽调控范围示意。
     drawRegulationZones(meta.terrainEdits)
@@ -3690,10 +3987,7 @@ async function tryRenderDynamics3D(result, label, options = {}) {
         frameDurationMs: options.frameDurationMs,
         threshold: options.threshold,
         paletteProvider: options.paletteProvider,
-        onDataUpdate: info => {
-          options.onDataUpdate?.(info)
-          if (info?.palette) applyFlowLegend(info.palette)
-        },
+        onDataUpdate: handlePlaybackDataUpdate,
       },
     })
     await renderer.load()
@@ -3715,10 +4009,7 @@ async function tryRenderDynamics3D(result, label, options = {}) {
         maxDimension: options.maxDimension,
         frameDurationMs: options.frameDurationMs,
         paletteProvider: options.paletteProvider,
-        onDataUpdate: info => {
-          options.onDataUpdate?.(info)
-          if (info?.palette) applyFlowLegend(info.palette)
-        },
+        onDataUpdate: handlePlaybackDataUpdate,
       },
     })
     await renderer.load()
@@ -3773,16 +4064,42 @@ const betaLayers = async (payload, label = '冰川泥石流动力学模型', opt
 
     cleanupBetaRenderer()
     stopHeatmapCycle()
+    const heatmapFrameCount = Math.max(1, Number(result.frameCount) || 1)
     currentHeatmapIndex = 1
     avaflowOutputBase.value = result.outputBase
-    avaflowFrameCount.value = Math.max(1, Number(result.frameCount) || 1)
+    avaflowFrameCount.value = heatmapFrameCount
     await loadHeatmap(1)
 
     const bbox = Array.isArray(result.bbox) ? result.bbox.map(Number) : null
     if (bbox && bbox.length === 4 && bbox.every(Number.isFinite)) {
-    flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]), RESULT_CAMERA_LIFT_M, 1.5)
+      flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]), RESULT_CAMERA_LIFT_M, 1.5)
     }
-    startHeatmapCycle()
+    let heatmapPlaybackSession = 0
+    heatmapPlaybackSession = registerDynamicsPlayback({
+      label,
+      frameCount: heatmapFrameCount,
+      currentIndex: 0,
+      adapter: {
+        play: () => {
+          if (dynamicsPlaybackAdapter?.session !== heatmapPlaybackSession) return false
+          startBetaHeatmapPlayback()
+          return true
+        },
+        pause: () => {
+          stopHeatmapCycle()
+        },
+        seek: async index => {
+          if (dynamicsPlaybackAdapter?.session !== heatmapPlaybackSession) return false
+          stopHeatmapCycle()
+          const safeIndex = clampPlaybackFrameIndex(index, heatmapFrameCount)
+          currentHeatmapIndex = safeIndex + 1
+          dynamicsPlayback.currentIndex = safeIndex
+          await loadHeatmap(currentHeatmapIndex)
+          return safeIndex
+        },
+      },
+    })
+    startBetaHeatmapPlayback()
     return
   }
 
@@ -3862,6 +4179,8 @@ const betaLayers = async (payload, label = '冰川泥石流动力学模型', opt
             ? await buildCrossfadeFrames(rawFrames, transitionSteps, 512)
             : rawFrames
         if (runId !== betaRunId) return
+        betaDrapeFrameCount = rawFrames.length
+        betaDrapeTransitionSteps = transitionSteps
 
         const view = computeBetaViewRect(meta, wetBbox, width, height, ncols, nrows, cellsize)
         flyToResultRect(view.rectangle)
@@ -3910,29 +4229,27 @@ const betaLayers = async (payload, label = '冰川泥石流动力学模型', opt
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         if (runId !== betaRunId) return
 
-        // 预合成帧已经包含过渡效果：播放时只做单层切换，不再做双层 alpha 渐变
-        const BASE_FRAME_INTERVAL_MS = 400
-        const PLAYBACK_FRAME_MS = Math.max(
-          40,
-          Math.round(BASE_FRAME_INTERVAL_MS / (Math.max(0, transitionSteps) + 1)),
-        )
-        const setLayerAlpha = (layer, value) => {
-          if (layer) layer.alpha = Math.max(0, Math.min(1, value))
-        }
-        betaDrapeIndex = 0
-        betaDrapeLayers.forEach((layer, i) => setLayerAlpha(layer, i === 0 ? 1 : 0))
-        let lastAdvance = performance.now()
-        const step = now => {
-          betaDrapeRafId = requestAnimationFrame(step)
-          if (!betaDrapeLayers.length) return
-          if (now - lastAdvance < PLAYBACK_FRAME_MS) return
-          lastAdvance = now
-          betaDrapeIndex = (betaDrapeIndex + 1) % betaDrapeLayers.length
-          betaDrapeLayers.forEach((layer, i) => {
-            setLayerAlpha(layer, i === betaDrapeIndex ? 1 : 0)
-          })
-        }
-        betaDrapeRafId = requestAnimationFrame(step)
+        // 预合成帧已经包含过渡效果：进度条只记原始帧，过渡帧仅用于视觉平滑
+        setBetaDrapeDisplayIndex(0)
+        registerDynamicsPlayback({
+          label,
+          frameCount: rawFrames.length,
+          currentIndex: 0,
+          adapter: {
+            play: () => {
+              if (runId !== betaRunId) return false
+              return playBetaDrapePlayback()
+            },
+            pause: () => {
+              if (runId === betaRunId) pauseBetaDrapePlayback()
+            },
+            seek: index => {
+              if (runId !== betaRunId) return false
+              return seekBetaDrapePlayback(index)
+            },
+          },
+        })
+        playBetaDrapePlayback()
 
         // 图例：流深色带（复用地图右下角图例组件）
         const flowLegend = {
@@ -4025,6 +4342,7 @@ const betaLayers = async (payload, label = '冰川泥石流动力学模型', opt
       renderTerrain: false,
       renderHeatMap: true,
       renderOriginData: false,
+      loop: false,
     })
     betaSim = sim
 
@@ -4041,12 +4359,51 @@ const betaLayers = async (payload, label = '冰川泥石流动力学模型', opt
     })
     if (betaSim !== sim) return
 
-    // ④ 交给 dataSet 自动播放：单相数据，dataSet2/3 留空即可（updateDataSets 已做空数组保护）
+    // ④ 交给 dataSet 播放：单相数据，dataSet2/3 留空即可（updateDataSets 已做空数组保护）
     sim.dataSet = dataSet
     sim.dataSet2 = []
     sim.dataSet3 = []
+    sim.frame = 0
+    sim.dataSetIdx = 0
+    sim._dataSetApplied = false
+    let lastFallbackFrame = -1
+    let lastFallbackPlaying = null
+    const syncFallbackPlayback = () => {
+      if (runId !== betaRunId) return
+      const frameCount = sim.dataSet?.length || dataSet.length || 0
+      if (!frameCount) return
+      const currentIndex = Math.max(0, Math.min(frameCount - 1, Number(sim.dataSetIdx) || 0))
+      const playing = !sim.paused && currentIndex < frameCount - 1
+      if (currentIndex === lastFallbackFrame && playing === lastFallbackPlaying) return
+      lastFallbackFrame = currentIndex
+      lastFallbackPlaying = playing
+      updateDynamicsPlaybackFrame({ index: currentIndex, frameCount, playing })
+    }
+    sim.onDataUpdate = syncFallbackPlayback
+    sim.onPlaybackStateChange = syncFallbackPlayback
+    registerDynamicsPlayback({
+      label,
+      frameCount: dataSet.length,
+      currentIndex: 0,
+      adapter: {
+        play: () => {
+          if (runId !== betaRunId) return false
+          sim.play()
+          return true
+        },
+        pause: () => {
+          if (runId === betaRunId) sim.pause()
+        },
+        seek: index => {
+          if (runId !== betaRunId) return false
+          return sim.setFrame(index)
+        },
+      },
+    })
     // 每渲染帧 frame += 0.01 * renderSpeed，帧号 = frame * 2：3.0 大约 10 秒播完 41 帧
     sim.renderSpeed = 3.0
+    sim.paused = false
+    dynamicsPlayback.playing = dataSet.length > 1
     console.log(
       '[betaLayers] 帧数据就绪:',
       dataSet.length + ' 帧',
@@ -9495,22 +9852,31 @@ emitter.on('cesium-texture-data', async data => {
 let currentHeatmapIndex = 1 // 当前加载的文件索引
 let heatmapPrimitive = null // 当前热力图对象
 let intervalId = null // 定时器ID
+let heatmapLoadGeneration = 0
+let heatmapCycleGeneration = 0
 //加载avaflow
 async function loadHeatmap(index) {
+  const generation = ++heatmapLoadGeneration
   try {
+    const base =
+      avaflowOutputBase.value ||
+      (area_avaflow.value === '波密县' ? '/ng/avaflow_bomi' : '/ng/avaflow')
+    const nextPrimitive = await svcLoadHeatmap(viewer.value, index, base)
+    if (generation !== heatmapLoadGeneration) {
+      try { nextPrimitive?.destroy?.() } catch (e) {}
+      return false
+    }
     if (heatmapPrimitive) {
       try {
         heatmapPrimitive.destroy()
       } catch (e) {}
-      heatmapPrimitive = null
     }
-    const base =
-      avaflowOutputBase.value ||
-      (area_avaflow.value === '波密县' ? '/ng/avaflow_bomi' : '/ng/avaflow')
-    heatmapPrimitive = await svcLoadHeatmap(viewer.value, index, base)
+    heatmapPrimitive = nextPrimitive
     console.log('[loadHeatmap] 帧', index, '加载完成 primitive:', !!heatmapPrimitive, '总数:', viewer.value.scene.primitives.length)
+    return true
   } catch (error) {
     console.error(`加载output${index}.geojson失败:`, error)
+    return false
   }
 }
 //加载flood
@@ -9527,7 +9893,7 @@ async function loadHeatmap_flood(index) {
     console.error(`加载flood_output${index}.geojson失败:`, error)
   }
 }
-// 启动定时任务-avaflow
+// 启动定时任务-avaflow（旧 yjLayers 循环播放，保持原有行为）
 function startHeatmapCycle() {
   stopHeatmapCycle()
   const maxFrame = avaflowFrameCount.value || 21
@@ -9535,6 +9901,63 @@ function startHeatmapCycle() {
     currentHeatmapIndex = (currentHeatmapIndex % maxFrame) + 1
     loadHeatmap(currentHeatmapIndex)
   }, 1000)
+}
+
+// 动力学进度条驱动：按帧顺序推进，到最后一帧停止
+function startBetaHeatmapPlayback() {
+  stopHeatmapCycle()
+  const maxFrame = Math.max(
+    1,
+    Number(dynamicsPlayback.frameCount) || Number(avaflowFrameCount.value) || 21,
+  )
+  let logicalIndex = Math.max(0, Math.min(maxFrame - 1, currentHeatmapIndex - 1))
+  if (logicalIndex >= maxFrame - 1) {
+    updateDynamicsPlaybackFrame({
+      index: logicalIndex,
+      frameCount: maxFrame,
+      playing: false,
+      ended: true,
+    })
+    return false
+  }
+  const cycleGeneration = heatmapCycleGeneration
+  let busy = false
+  updateDynamicsPlaybackFrame({
+    index: logicalIndex,
+    frameCount: maxFrame,
+    playing: true,
+    ended: false,
+  })
+  intervalId = setInterval(async () => {
+    if (cycleGeneration !== heatmapCycleGeneration || busy) return
+    if (logicalIndex >= maxFrame - 1) {
+      stopHeatmapCycle()
+      updateDynamicsPlaybackFrame({
+        index: maxFrame - 1,
+        frameCount: maxFrame,
+        playing: false,
+        ended: true,
+      })
+      return
+    }
+    busy = true
+    const nextLogical = logicalIndex + 1
+    currentHeatmapIndex = nextLogical + 1
+    const loaded = await loadHeatmap(currentHeatmapIndex)
+    busy = false
+    if (cycleGeneration !== heatmapCycleGeneration) return
+    if (!loaded) return
+    logicalIndex = nextLogical
+    const ended = logicalIndex >= maxFrame - 1
+    updateDynamicsPlaybackFrame({
+      index: logicalIndex,
+      frameCount: maxFrame,
+      playing: !ended,
+      ended,
+    })
+    if (ended) stopHeatmapCycle()
+  }, 1000)
+  return true
 }
 // 启动定时任务-flood
 function startHeatmapCycle_flood() {
@@ -9545,6 +9968,7 @@ function startHeatmapCycle_flood() {
 }
 // 停止定时任务
 function stopHeatmapCycle() {
+  heatmapCycleGeneration += 1
   if (intervalId) {
     clearInterval(intervalId)
     intervalId = null
@@ -9554,6 +9978,7 @@ function stopHeatmapCycle() {
 /** 移除热力图图元（供清空结果时调用） */
 function clearHeatmapPrimitive() {
   stopHeatmapCycle()
+  heatmapLoadGeneration += 1
   if (heatmapPrimitive) {
     try {
       heatmapPrimitive.destroy()

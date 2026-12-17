@@ -68,6 +68,10 @@ class DebrisFlow {
     this.renderDirectFrames = options.renderDirectFrames ?? false
     // 预打包帧：深度归一化后 24 位打包进 RGBA8 PNG，采样时解码还原
     this.renderPackedFrames = options.renderPackedFrames ?? false
+    this.loop = options.loop !== false
+    this.paused = false
+    this.onPlaybackStateChange = options.onPlaybackStateChange
+    this.frameLoadGeneration = 0
 
     this.LakeGeoJson = options.debrisJSON
     this.lakeName = options.lakeName
@@ -790,16 +794,29 @@ class DebrisFlow {
     }
     this.postEvent = () => {
       const now = performance.now()
-      _this.time += 0.002 * _this.renderSpeed
-      _this.frame += 0.01 * _this.renderSpeed
+      if (!_this.paused) {
+        _this.time += 0.002 * _this.renderSpeed
+        _this.frame += 0.01 * _this.renderSpeed
+      }
 
       if (_this.dataSet.length) {
         // 只在帧号真正变化时重建纹理：原实现每帧都上传一次 PNG 纹理（41 帧 x 60fps），
         // 既拖慢渲染，动画也看不出推进。
-        const nextIdx = Math.min(
-          _this.dataSet.length - 1,
-          Number.parseInt((_this.frame * 2) % _this.dataSet.length)
-        )
+        const rawIdx = Number.parseInt(_this.frame * 2)
+        const nextIdx = _this.loop
+          ? Math.min(_this.dataSet.length - 1, rawIdx % _this.dataSet.length)
+          : Math.min(_this.dataSet.length - 1, Math.max(0, rawIdx))
+        if (!_this.loop && rawIdx >= _this.dataSet.length - 1) {
+          _this.frame = (_this.dataSet.length - 1) / 2
+          if (!_this.paused) {
+            _this.paused = true
+            _this.onPlaybackStateChange?.(false, {
+              ended: true,
+              index: _this.dataSet.length - 1,
+              frameCount: _this.dataSet.length,
+            })
+          }
+        }
         if (!_this._dataSetBusy && (nextIdx !== _this.dataSetIdx || !_this._dataSetApplied)) {
           _this.dataSetIdx = nextIdx
           _this._dataSetApplied = true
@@ -844,10 +861,11 @@ class DebrisFlow {
     this.dataSet.push('data:image/png;base64,' + base64)
   }
 
-  async updateDataSets(dataSetIdx) {
+  async updateDataSets(dataSetIdx, generation = this.frameLoadGeneration) {
     if (!this.dataSet || this.dataSet.length === 0) return
     if (!(dataSetIdx >= 0) || dataSetIdx >= this.dataSet.length) dataSetIdx = this.dataSet.length - 1
     const img = await base64ToImg(this.dataSet[dataSetIdx])
+    if (generation !== this.frameLoadGeneration) return
 
     // 打包深度按字节存放在 RGB，线性插值/多级渐远会把整数字节混在一起，
     // 解码出完全错误的值；这里必须用 NEAREST 采样且不生成 mipmap。
@@ -868,6 +886,7 @@ class DebrisFlow {
 
     if (!this.dataSet2 || !this.dataSet2.length) return
     const img2 = await base64ToImg(this.dataSet2[dataSetIdx])
+    if (generation !== this.frameLoadGeneration) return
     const newTex2 = new Cesium.Texture({
       context: this._viewer.scene.frameState.context,
       source: img2,
@@ -886,6 +905,7 @@ class DebrisFlow {
 
     if (!this.dataSet3 || !this.dataSet3.length) return
     const img3 = await base64ToImg(this.dataSet3[dataSetIdx])
+    if (generation !== this.frameLoadGeneration) return
     const newTex3 = new Cesium.Texture({
       context: this._viewer.scene.frameState.context,
       source: img3,
@@ -1022,6 +1042,36 @@ class DebrisFlow {
     if (this.waterHeightMap) this.waterHeightMap.destroy()
     this.waterHeightMap = newTex
     console.log('[loadAscAsWaterHeight]', ncols, 'x', nrows, '→', this._width, 'x', this._height, 'max:', computedMax.toFixed(2))
+  }
+
+  pause() {
+    this.paused = true
+  }
+
+  play() {
+    if (!this.dataSet?.length) return
+    if (!this.loop && this.dataSetIdx >= this.dataSet.length - 1) return
+    this.paused = false
+  }
+
+  async setFrame(index) {
+    if (!this.dataSet?.length) return false
+    this.pause()
+    const count = this.dataSet.length
+    const safeIndex = Math.max(0, Math.min(count - 1, Math.floor(Number(index) || 0)))
+    const generation = ++this.frameLoadGeneration
+    this.frame = safeIndex / 2
+    this.dataSetIdx = safeIndex
+    this._dataSetApplied = true
+    this._dataSetBusy = true
+    try {
+      await this.updateDataSets(safeIndex, generation)
+    } finally {
+      if (generation === this.frameLoadGeneration) this._dataSetBusy = false
+    }
+    if (generation !== this.frameLoadGeneration) return false
+    this.onDataUpdate?.(this)
+    return safeIndex
   }
 
   remove() {

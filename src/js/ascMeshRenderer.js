@@ -11,7 +11,14 @@ import { buildAscMeshGeometry } from './ascMeshGeometry.js'
 import { buildAscMeshTransform } from './ascMeshTransform.js'
 import { transformBoundingSphereToWorld } from './ascWorldBoundingSphere.js'
 import { mergeTerrainWithSampledGrid } from './ascTerrainAlignment.js'
-import { interpolateDepthFrames, resolveAscMeshFrame } from './ascMeshPlayback.js'
+import { interpolateDepthFrames } from './ascMeshPlayback.js'
+import {
+  clampPlaybackFrameIndex,
+  displayToLogicalFrame,
+  logicalToDisplayFrame,
+  playbackEndDisplayIndex,
+  resolvePlaybackDisplayStep,
+} from '../utils/dynamicsPlayback.js'
 import { interpolatePaletteInfo, normalizePaletteInfo, resolveFrameTime } from './ascPalettes.js'
 
 export class AscMeshRenderer {
@@ -40,6 +47,19 @@ export class AscMeshRenderer {
     this.playToken = 0
     this.rafId = 0
     this.playStartedAt = 0
+    this.destroyed = false
+  }
+
+  get logicalFrameCount() {
+    return this.model?.frameUrls?.length || 0
+  }
+
+  logicalToDisplayIndex(index) {
+    return logicalToDisplayFrame(index, this.logicalFrameCount, this.transitionSteps)
+  }
+
+  displayToLogicalIndex(displayIndex) {
+    return displayToLogicalFrame(displayIndex, this.logicalFrameCount, this.transitionSteps)
   }
 
   async load() {
@@ -70,13 +90,13 @@ export class AscMeshRenderer {
   buildTransitionGrids(grids) {
     if (!grids.length) return []
     const output = [this.decorateFrame(grids[0], 0)]
-    for (let index = 0; index < grids.length; index++) {
+    for (let index = 0; index < grids.length - 1; index++) {
       const first = grids[index]
-      const second = grids[(index + 1) % grids.length]
+      const second = grids[index + 1]
       const firstPalette = this.resolvePalette(index)
-      const secondIndex = (index + 1) % grids.length
+      const secondIndex = index + 1
       const secondPalette = this.resolvePalette(secondIndex)
-      if (this.transitionSteps > 0 && grids.length > 1) {
+      if (this.transitionSteps > 0) {
         for (let step = 1; step <= this.transitionSteps; step++) {
           const ratio = step / (this.transitionSteps + 1)
           output.push(this.decorateFrame({
@@ -86,7 +106,7 @@ export class AscMeshRenderer {
           }, index, interpolatePaletteInfo(firstPalette, secondPalette, ratio)))
         }
       }
-      if (index < grids.length - 1) output.push(this.decorateFrame(second, secondIndex, secondPalette))
+      output.push(this.decorateFrame(second, secondIndex, secondPalette))
     }
     return output
   }
@@ -282,31 +302,66 @@ export class AscMeshRenderer {
 
   setFrame(index) {
     this.pause()
-    const count = this.frameStates.length
-    const safeIndex = Math.max(0, Math.min(count - 1, Math.floor(Number(index) || 0)))
-    this.setFrameVisual(safeIndex)
-    this.emitDataUpdate(safeIndex)
+    const logicalIndex = clampPlaybackFrameIndex(index, this.logicalFrameCount)
+    const displayIndex = this.logicalToDisplayIndex(logicalIndex)
+    this.setFrameVisual(displayIndex)
+    this.emitDataUpdate(logicalIndex, displayIndex, { playing: false, ended: false })
+    return logicalIndex
   }
 
   play(frameDurationMs = this.frameDurationMs) {
     this.pause()
     this.frameDurationMs = Math.max(80, Number(frameDurationMs) || this.frameDurationMs)
+    const logicalCount = this.logicalFrameCount
+    if (!logicalCount) return
+
+    const maxDisplayIndex = playbackEndDisplayIndex(logicalCount, this.transitionSteps)
+    const startDisplayIndex = Math.max(
+      0,
+      Math.min(maxDisplayIndex, this.currentIndex < 0 ? 0 : this.currentIndex),
+    )
+
+    if (startDisplayIndex >= maxDisplayIndex) {
+      this.setFrameVisual(maxDisplayIndex)
+      this.playing = false
+      this.emitDataUpdate(
+        displayToLogicalFrame(maxDisplayIndex, logicalCount, this.transitionSteps),
+        maxDisplayIndex,
+        { playing: false, ended: true },
+      )
+      return
+    }
+
     this.playing = true
     this.playStartedAt = performance.now()
     const token = ++this.playToken
     const effectiveFrameDuration = this.frameDurationMs / (this.transitionSteps + 1)
-    let lastReportedIndex = -1
+    let lastReportedDisplayIndex = -1
     const tick = now => {
       if (!this.playing || token !== this.playToken) return
-      const frame = resolveAscMeshFrame(
+      const step = resolvePlaybackDisplayStep(
         now - this.playStartedAt,
-        this.frameStates.length,
+        startDisplayIndex,
+        maxDisplayIndex,
         effectiveFrameDuration,
       )
-      this.setFrameVisual(frame.currentIndex)
-      if (frame.currentIndex !== lastReportedIndex) {
-        lastReportedIndex = frame.currentIndex
-        this.emitDataUpdate(frame.currentIndex)
+      if (step.displayIndex !== lastReportedDisplayIndex) {
+        lastReportedDisplayIndex = step.displayIndex
+        this.setFrameVisual(step.displayIndex)
+        const logicalIndex = displayToLogicalFrame(
+          step.displayIndex,
+          logicalCount,
+          this.transitionSteps,
+        )
+        this.emitDataUpdate(logicalIndex, step.displayIndex, {
+          playing: !step.ended,
+          ended: step.ended,
+        })
+      }
+      if (step.ended) {
+        this.playing = false
+        this.rafId = 0
+        return
       }
       this.rafId = requestAnimationFrame(tick)
     }
@@ -322,17 +377,27 @@ export class AscMeshRenderer {
     }
   }
 
-  emitDataUpdate(index) {
-    const palette = this.framePaletteInfos[index] || null
+  emitDataUpdate(index, displayIndex = this.logicalToDisplayIndex(index), extra = {}) {
+    const logicalCount = this.logicalFrameCount
+    const safeLogicalIndex = clampPlaybackFrameIndex(index, logicalCount)
+    const safeDisplayIndex = Math.max(
+      0,
+      Math.min(this.frameStates.length - 1, Math.floor(Number(displayIndex) || 0)),
+    )
+    const palette = this.framePaletteInfos[safeDisplayIndex] || null
     this.onDataUpdate?.({
-      index,
-      frameCount: this.frameStates.length,
+      index: safeLogicalIndex,
+      displayIndex: safeDisplayIndex,
+      frameCount: logicalCount,
       frameTime: palette?.frameTime ?? null,
       palette,
+      playing: this.playing,
+      ...extra,
     })
   }
 
   destroy() {
+    this.destroyed = true
     this.pause()
     for (const primitive of this.frameStates) {
       if (!primitive) continue
@@ -341,6 +406,7 @@ export class AscMeshRenderer {
       } catch (error) {}
     }
     this.frameStates = []
+    this.framePaletteInfos = []
   }
 }
 

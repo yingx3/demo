@@ -10,6 +10,7 @@ import { buildAscVolumeModel, normalizeRasterValues } from './ascVolumeModel.js'
 import { transformBoundingSphereToWorld } from './ascWorldBoundingSphere.js'
 import { mergeTerrainWithSampledGrid } from './ascTerrainAlignment.js'
 import { interpolatePaletteInfo, normalizePaletteInfo, resolveFrameTime } from './ascPalettes.js'
+import { clampPlaybackFrameIndex } from '../utils/dynamicsPlayback.js'
 
 function assertGridMatches(source, expected, label) {
   if (
@@ -46,6 +47,7 @@ export class AscVolumeRenderer {
     this.rafId = 0
     this.playStartedAt = 0
     this.frameLoadGeneration = 0
+    this.destroyed = false
     this.onDataUpdate = options.onDataUpdate
     this.paletteProvider = typeof options.paletteProvider === 'function' ? options.paletteProvider : null
     this.activePalette = null
@@ -257,20 +259,29 @@ export class AscVolumeRenderer {
   }
 
   async setFrame(index) {
+    if (!this.model?.frameUrls?.length) return false
     this.pause()
     const count = this.model.frameUrls.length
-    const safeIndex = Math.max(0, Math.min(count - 1, Math.floor(Number(index) || 0)))
+    const safeIndex = clampPlaybackFrameIndex(index, count)
     const nextIndex = (safeIndex + 1) % count
+    const generation = ++this.frameLoadGeneration
     const [currentGrid, nextGrid] = await Promise.all([
       this.fetchText(this.model.frameUrls[safeIndex]),
       this.fetchText(this.model.frameUrls[nextIndex]),
     ])
+    if (this.destroyed || generation !== this.frameLoadGeneration) return false
     const current = this.createFloatTexture(this.normalizeGrid(parseASC(currentGrid), 0, this.model.globalMax))
     const next = this.createFloatTexture(this.normalizeGrid(parseASC(nextGrid), 0, this.model.globalMax))
+    if (this.destroyed || generation !== this.frameLoadGeneration) {
+      current.destroy()
+      next.destroy()
+      return false
+    }
     this.replaceFrameTextures(current, next, safeIndex, nextIndex)
     this.frameBlend = 0
     this.updatePalette(safeIndex, 0)
-    this.emitDataUpdate(safeIndex)
+    this.emitDataUpdate(safeIndex, { playing: false, ended: false })
+    return true
   }
 
   replaceFrameTextures(current, next, currentIndex, nextIndex) {
@@ -287,7 +298,7 @@ export class AscVolumeRenderer {
   async loadNextTexture(index) {
     const generation = ++this.frameLoadGeneration
     const text = await this.fetchText(this.model.frameUrls[index])
-    if (generation !== this.frameLoadGeneration) return
+    if (this.destroyed || generation !== this.frameLoadGeneration) return
     const texture = this.createFloatTexture(this.normalizeGrid(parseASC(text), 0, this.model.globalMax))
     const previous = this.nextTexture
     this.nextTexture = texture
@@ -314,19 +325,40 @@ export class AscVolumeRenderer {
   play(frameDurationMs = this.frameDurationMs) {
     this.pause()
     this.frameDurationMs = Math.max(60, Number(frameDurationMs) || this.frameDurationMs)
+    const count = this.model?.frameUrls?.length || 0
+    if (!count) return
+    const startPosition = Math.max(
+      0,
+      Math.min(count - 1, this.currentIndex + (Number(this.frameBlend) || 0)),
+    )
+    if (startPosition >= count - 1) {
+      this.playing = false
+      this.frameBlend = 0
+      this.emitDataUpdate(count - 1, { playing: false, ended: true })
+      return
+    }
     this.playing = true
     this.playStartedAt = performance.now()
     let lastReportedIndex = -1
     const tick = now => {
       if (!this.playing || !this.model) return
-      const count = this.model.frameUrls.length
-      const framePosition = ((now - this.playStartedAt) / this.frameDurationMs) % count
-      const index = Math.floor(framePosition)
-      this.frameBlend = framePosition - index
+      const position = startPosition + (now - this.playStartedAt) / this.frameDurationMs
+      if (position >= count - 1) {
+        this.playing = false
+        this.rafId = 0
+        this.frameBlend = 0
+        this.emitDataUpdate(count - 1, { playing: false, ended: true })
+        this.setFrame(count - 1).catch(error => {
+          console.warn('[AscVolumeRenderer] final frame load failed:', error)
+        })
+        return
+      }
+      const index = Math.floor(position)
+      this.frameBlend = position - index
       this.advanceTo(index)
       if (index !== lastReportedIndex) {
         lastReportedIndex = index
-        this.emitDataUpdate(index)
+        this.emitDataUpdate(index, { playing: true, ended: false })
       }
       this.rafId = requestAnimationFrame(tick)
     }
@@ -362,17 +394,21 @@ export class AscVolumeRenderer {
     this.activePalette = interpolatePaletteInfo(first, second, blend)
   }
 
-  emitDataUpdate(index) {
+  emitDataUpdate(index, extra = {}) {
     if (!this.onDataUpdate) return
     this.onDataUpdate({
       index,
       frameCount: this.model?.frameUrls?.length || 0,
       frameTime: this.activePalette?.frameTime ?? null,
       palette: this.activePalette,
+      playing: this.playing,
+      ...extra,
     })
   }
 
   destroy() {
+    this.destroyed = true
+    this.frameLoadGeneration += 1
     this.pause()
     if (this.primitive && this.viewer?.scene?.primitives) {
       try {
