@@ -1331,7 +1331,7 @@
                   style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 4px;color:#bfd8f7;font-size:12px"
                 >
                   <span>外围计算域补全</span>
-                  <el-switch v-model="avainitCesiumFill" inline-prompt active-text="Cesium" inactive-text="关闭" />
+                  <el-switch v-model="avainitCesiumFill" inline-prompt active-text="开启" inactive-text="关闭" />
                   <template v-if="avainitCesiumFill">
                     <span>下游扩展</span>
                     <el-input v-model="avainitDownstreamExtensionM" style="width:104px" size="small" />
@@ -6538,7 +6538,7 @@ const resetAvainitInputs = () => {
   radio_avainit.value = 1
 }
 
-// 泥石流—堰塞湖—溃决洪水灾害链模拟（静态示例帧渲染）
+// 堵江溃决灾害链模型（静态示例帧渲染）
 const kuijueLoading = ref(false)
 const kuijueDemFile = ref(null)
 const kuijueDemName = ref('')
@@ -6689,17 +6689,17 @@ const submitKuijue = async () => {
     fd.append('dem', kuijueDemFile.value, kuijueDemFile.value.name || 'dem.tif')
     const result = await modelService.runKuijue(fd)
     if (!result || result.status !== 'ok') {
-      throw new Error(result?.message || '泥石流—堰塞湖—溃决洪水灾害链模拟启动失败')
+      throw new Error(result?.message || '堵江溃决灾害链模型启动失败')
     }
     dialogAlpha.value = false
     $emit('kuijueLayers', {
-      label: '泥石流—堰塞湖—溃决洪水灾害链模拟',
+      label: '堵江溃决灾害链模型',
       result: buildDynamicsRenderResult(result),
     })
-    ElMessage({ message: '泥石流—堰塞湖—溃决洪水灾害链模拟开始渲染', type: 'success', duration: 2500 })
+    ElMessage({ message: '堵江溃决灾害链模型开始渲染', type: 'success', duration: 2500 })
   } catch (error) {
     const detail = error?.response?.data || error?.message || error
-    ElMessage({ message: '泥石流—堰塞湖—溃决洪水灾害链模拟启动失败: ' + String(detail), type: 'error', duration: 6000 })
+    ElMessage({ message: '堵江溃决灾害链模型启动失败: ' + String(detail), type: 'error', duration: 6000 })
   } finally {
     kuijueLoading.value = false
   }

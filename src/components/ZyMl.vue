@@ -108,6 +108,18 @@ const treeData = ref([
         id: 32,
         name: '地震动',
       },
+      {
+        id: 33,
+        name: '气象',
+      },
+      {
+        id: 34,
+        name: '地震',
+      },
+      {
+        id: 35,
+        name: 'GNSS',
+      },
       // {
       //   id: 32,
       //   name: '温度',

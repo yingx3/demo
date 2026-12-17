@@ -17,9 +17,9 @@
         <div class="model-dialog-header ice-risk-dialog-header">
           <div class="model-dialog-heading">
             <span class="model-dialog-title">{{ ICE_ROCK_MODEL_NAME }}</span>
-            <span class="model-dialog-subtitle">配套输入参数 · 四步判识流程 · 内置结果 · V–Q 堵江试算</span>
+            <span class="model-dialog-subtitle">配套输入参数 · 四步判识流程 · 结果 · V–Q 堵江试算</span>
           </div>
-          <el-tooltip content="请选择配套输入目录中的三个输入文件；结果图层已内置，V–Q 堵江潜势支持单点在线试算" placement="top">
+          <el-tooltip content="请选择配套输入目录中的三个输入文件；V–Q 堵江潜势支持单点在线试算" placement="top">
             <el-icon class="help-icon"><QuestionFilled /></el-icon>
           </el-tooltip>
         </div>
@@ -66,7 +66,6 @@
               <div class="ice-risk-upload-note">{{ item.note }}</div>
             </div>
           </div>
-          <div class="ice-risk-input-note">输入参数不内置，需选择配套输入目录文件；计算结果图层已提前内置，运行后直接加载展示。</div>
         </section>
         <section class="ice-risk-section">
           <div class="ice-risk-section-head">
@@ -276,12 +275,12 @@ import {
 } from '../utils/iceRockRiskChain.js'
 
 const PIPELINE_TEMPLATE = [
-  { key: 'load', label: '校验模型输入并加载内置判识成果', state: 'pending', detail: '' },
+  { key: 'load', label: '校验模型输入并加载判识成果', state: 'pending', detail: '' },
   { key: 'step1', label: '步骤一：斜坡单元划分', state: 'pending', detail: '' },
   { key: 'step2', label: '步骤二：崩滑易发识别', state: 'pending', detail: '' },
   { key: 'step3', label: '步骤三：冰岩崩风险区筛选', state: 'pending', detail: '' },
   { key: 'step4', label: '步骤四：后端汇水核查与点位提取', state: 'pending', detail: '' },
-  { key: 'overlay', label: '内置结果加载与地图叠加', state: 'pending', detail: '' },
+  { key: 'overlay', label: '结果加载与地图叠加', state: 'pending', detail: '' },
 ]
 
 const PARAM_INPUT_DEFS = [
@@ -500,7 +499,7 @@ const loadBuiltInIceRockResults = async () => {
   const baseUrl = import.meta.env.BASE_URL || '/'
   const url = `${baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`}ice-rock-risk/model-data.json`
   const response = await fetch(url)
-  if (!response.ok) throw new Error(`内置结果数据加载失败（${response.status}）`)
+  if (!response.ok) throw new Error(`结果数据加载失败（${response.status}）`)
   const compact = await response.json()
   const expanded = expandBuiltInIceRockData(compact)
   builtInResultCache = prepareIceRockResultData({ ...expanded, auditRows: [], pointRows: [] })
@@ -555,7 +554,7 @@ const runModel = async () => {
   emitter.emit('ice-rock-risk:clear')
 
   try {
-    setStepState(0, 'running', '正在校验模型输入并加载内置判识成果...')
+    setStepState(0, 'running', '正在校验模型输入并加载判识成果...')
     const prepared = await loadBuiltInIceRockResults()
     await wait(350)
     if (runId !== runSequence) return
@@ -565,7 +564,7 @@ const runModel = async () => {
     setStepState(
       0,
       'done',
-      `已校验 3 项输入 · 内置斜坡单元 ${prepared.summary.slopeCount} · 风险区 ${prepared.summary.zoneCount} · 点位 ${prepared.summary.pointCount} · 证据面 ${prepared.summary.evidenceCount}`,
+      `已校验 3 项输入 · 斜坡单元 ${prepared.summary.slopeCount} · 风险区 ${prepared.summary.zoneCount} · 点位 ${prepared.summary.pointCount} · 证据面 ${prepared.summary.evidenceCount}`,
     )
 
     const simulated = [
@@ -578,7 +577,7 @@ const runModel = async () => {
       if (!(await simulateStep(runId, index, milliseconds, detail))) return
     }
 
-    setStepState(5, 'running', '正在叠加内置结果图层...')
+    setStepState(5, 'running', '正在叠加结果图层...')
     emitter.emit('ice-rock-risk:show-results', prepared)
     await wait(450)
     if (runId !== runSequence) return

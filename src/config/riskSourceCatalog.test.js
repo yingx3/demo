@@ -7,6 +7,9 @@ import {
   RISK_SOURCE_PARENT_CHILDREN,
   RISK_GLACIER_TREE_NODE,
   RISK_GLACIER_LEAF_IDS,
+  RISK_SOURCE_LAYER_MAP,
+  RISK_SOURCE_FIELD_LABELS,
+  RISK_SOURCE_TREE_NODE,
 } from './riskSourceCatalog.js'
 
 test('regional disaster background tree follows the requested four-part structure', () => {
@@ -23,6 +26,7 @@ test('regional disaster background parent unloads every tree leaf', () => {
 test('regional disaster background tree exposes every referenced risk layer leaf', () => {
   const expected = [
     61011, 61012, 61013, 61014, 61015, 61016, 61017, 61018, 61019, 61020,
+    61041, 61042, 61043, 61044, 61045, 61046, 61047, 61048,
     611, 612, 61021, 61022, 61023,
     61031, 61032,
     613,
@@ -45,4 +49,38 @@ test('glacier debris-flow tree maps historical and predicted data to the right s
     62021, 62022,
   ])
   assert.deepEqual(RISK_SOURCE_PARENT_CHILDREN[62], RISK_GLACIER_LEAF_IDS)
+})
+
+test('ice-rock four-step delivery layers are appended without changing old layer ids', () => {
+  const expectedNames = [
+    'spi', 'terrain_roughness', 'relief_amplitude', 'dissection_depth',
+    'elev_cv', 'local_relief', 'uplift_zone_code', 'human_influence_hii',
+    'slope_units_10604', 'slope_landslide_susc_3lvl',
+    'glacier_velocity_2017_2018_ma', 'ice_rock_avalanche_zones_101',
+    'ice_rock_avalanche_zones_code', 'historical_ice_rock_events_11',
+    'glacier_inventory_study_area', 'risk_sources_and_review_pts_20',
+    'review_targets_evidence_2',
+  ]
+  for (const name of expectedNames) {
+    assert.equal(
+      [...RISK_SOURCE_LAYER_MAP.values()].filter(item => item.layerName === name).length,
+      1,
+      name,
+    )
+  }
+  assert.equal(RISK_SOURCE_LAYER_MAP.get(64034).kind, 'point')
+  assert.equal(RISK_SOURCE_LAYER_MAP.get(64041).kind, 'point')
+  assert.equal(RISK_SOURCE_LAYER_MAP.get(64032).kind, 'vector')
+  assert.equal(RISK_SOURCE_LAYER_MAP.get(64033).kind, 'raster')
+  assert.ok(RISK_SOURCE_FIELD_LABELS.risk_sources_and_review_pts_20.vol_m3.includes('待填'))
+})
+
+test('ice-rock step groups are children of the existing model node', () => {
+  const modelNode = RISK_SOURCE_TREE_NODE.children.find(node => node.id === 64)
+  assert.deepEqual(
+    modelNode.children.map(node => node.id),
+    [6401, 6402, 6403, 6404],
+  )
+  assert.deepEqual(modelNode.children.find(node => node.id === 6403).children.map(node => node.id), [64031, 64032, 64033, 64034, 64035])
+  assert.deepEqual(modelNode.children.find(node => node.id === 6404).children.map(node => node.id), [64041, 64042])
 })

@@ -1,0 +1,284 @@
+import { ElMessage } from 'element-plus'
+import {
+  fetchMonitoringWeather,
+  fetchMonitoringSeismic,
+  fetchMonitoringGnss,
+} from '../services/monitoringFeedService.js'
+
+const FEED_SOURCE_NAMES = {
+  weather: 'monitoringFeedWeather',
+  seismic: 'monitoringFeedSeismic',
+  gnss: 'monitoringFeedGnss',
+}
+
+const FEED_FLAGS = {
+  weather: 'isFeedWeather',
+  seismic: 'isFeedSeismic',
+  gnss: 'isFeedGnss',
+}
+
+/**
+ * 三个新增设备图层的 Cesium 管理器。
+ * 与原「气象站」「地震动」图层使用完全独立的数据源、实体标记和拾取器。
+ */
+export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
+  const pickHandlers = { weather: null, seismic: null, gnss: null }
+  let loadTokens = { weather: 0, seismic: 0, gnss: 0 }
+  let disposed = false
+
+  const getViewer = () => viewer?.value
+
+  const removeDataSource = name => {
+    const v = getViewer()
+    if (!v?.dataSources) return
+    const dataSources = v.dataSources._dataSources || []
+    const matched = dataSources.filter(ds => ds.name === name)
+    matched.forEach(ds => v.dataSources.remove(ds))
+  }
+
+  const destroyPickHandler = kind => {
+    const handler = pickHandlers[kind]
+    if (handler) {
+      try {
+        handler.destroy()
+      } catch (error) {
+        console.warn('[monitoring-feed] 释放拾取器失败:', error)
+      }
+      pickHandlers[kind] = null
+    }
+  }
+
+  const ensurePickHandler = kind => {
+    if (pickHandlers[kind]) return
+    const v = getViewer()
+    if (!v?.scene?.canvas) return
+    const flag = FEED_FLAGS[kind]
+    const handler = new Cesium.ScreenSpaceEventHandler(v.scene.canvas)
+    handler.setInputAction(movement => {
+      if (disposed) return
+      const picked = v.scene.pick(movement.position)
+      const entity = picked?.id
+      if (!entity || !entity[flag]) return
+      v.selectedEntity = undefined
+      if (kind === 'weather') {
+        onOpen?.('weather', { stationId: entity.feedWeatherStationId })
+      } else if (kind === 'seismic') {
+        onOpen?.('seismic', { deviceId: entity.feedSeismicDeviceId })
+      } else if (kind === 'gnss') {
+        onOpen?.('gnss', { stationId: entity.feedGnssStationId })
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+    pickHandlers[kind] = handler
+  }
+
+  const flyToPoint = (lon, lat, height = 15000) => {
+    const v = getViewer()
+    if (!v?.camera) return
+    v.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(lon, lat, height),
+      orientation: {
+        heading: Cesium.Math.toRadians(0),
+        pitch: Cesium.Math.toRadians(-90),
+        roll: 0,
+      },
+    })
+  }
+
+  const flyToPoints = points => {
+    if (!points.length) return
+    const lon = points.reduce((sum, item) => sum + item.lon, 0) / points.length
+    const lat = points.reduce((sum, item) => sum + item.lat, 0) / points.length
+    flyToPoint(lon, lat, 18000)
+  }
+
+  const markerStyle = (labelText, pixelOffsetY = -34) => ({
+    billboard: {
+      image: '/CS/img/positionBlue.png',
+      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+      verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      width: 32,
+      height: 32,
+    },
+    label: {
+      text: labelText,
+      font: '12px sans-serif',
+      style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+      outlineWidth: 2,
+      verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+      pixelOffset: new Cesium.Cartesian2(0, pixelOffsetY),
+      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+    },
+  })
+
+  const removeWeatherLayer = () => {
+    loadTokens.weather += 1
+    removeDataSource(FEED_SOURCE_NAMES.weather)
+    destroyPickHandler('weather')
+  }
+
+  const addWeatherLayer = async () => {
+    const v = getViewer()
+    if (!v?.dataSources) return
+    removeWeatherLayer()
+    const token = ++loadTokens.weather
+    try {
+      const data = await fetchMonitoringWeather()
+      if (token !== loadTokens.weather || disposed) return
+      if (!data?.ok) throw new Error(data?.error || '气象数据不可用')
+      const stationId = data.station?.ID || data.latest?.deviceName || 'CHGS01'
+      const lon = Number(data.station?.LON ?? data.latest?.longitude)
+      const lat = Number(data.station?.LAT ?? data.latest?.latitude)
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+        throw new Error('CHGS01 缺少有效经纬度')
+      }
+
+      removeDataSource(FEED_SOURCE_NAMES.weather)
+      const dataSource = new Cesium.CustomDataSource(FEED_SOURCE_NAMES.weather)
+      dataSource.entities.add({
+        id: `feed_weather_${stationId}`,
+        name: `气象 ${stationId}`,
+        isFeedWeather: true,
+        hasDedicatedPopup: true,
+        feedWeatherStationId: stationId,
+        position: Cesium.Cartesian3.fromDegrees(lon, lat, 0),
+        ...markerStyle(`气象 ${stationId}`),
+      })
+      v.dataSources.add(dataSource)
+      ensurePickHandler('weather')
+      flyToPoint(lon, lat, 12000)
+      ElMessage.success(`已加载气象设备 ${stationId}`)
+    } catch (error) {
+      if (token === loadTokens.weather && !disposed) {
+        ElMessage.error(`加载气象图层失败：${error?.message || error}`)
+      }
+    }
+  }
+
+  const removeSeismicLayer = () => {
+    loadTokens.seismic += 1
+    removeDataSource(FEED_SOURCE_NAMES.seismic)
+    destroyPickHandler('seismic')
+  }
+
+  const addSeismicLayer = async () => {
+    const v = getViewer()
+    if (!v?.dataSources) return
+    removeSeismicLayer()
+    const token = ++loadTokens.seismic
+    try {
+      const data = await fetchMonitoringSeismic()
+      if (token !== loadTokens.seismic || disposed) return
+      if (!data?.ok) throw new Error(data?.error || '地震动数据不可用')
+      const deviceId = data.device?.deviceId || data.status?.primaryDeviceId || 5200369
+      const telemetry = data.status?.telemetry?.[String(deviceId)] || {}
+      const lng = Number(data.device?.lng ?? telemetry.longitude)
+      const lat = Number(data.device?.lat ?? telemetry.latitude)
+      const height = Number(data.device?.height ?? telemetry.height ?? 0)
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+        throw new Error(`地震动设备 ${deviceId} 缺少有效经纬度`)
+      }
+
+      removeDataSource(FEED_SOURCE_NAMES.seismic)
+      const dataSource = new Cesium.CustomDataSource(FEED_SOURCE_NAMES.seismic)
+      dataSource.entities.add({
+        id: `feed_seismic_${deviceId}`,
+        name: `地震 ${deviceId}`,
+        isFeedSeismic: true,
+        hasDedicatedPopup: true,
+        feedSeismicDeviceId: deviceId,
+        position: Cesium.Cartesian3.fromDegrees(lng, lat, Number.isFinite(height) ? height : 0),
+        ...markerStyle(`地震 ${deviceId}`),
+      })
+      v.dataSources.add(dataSource)
+      ensurePickHandler('seismic')
+      flyToPoint(lng, lat, 12000)
+      ElMessage.success(`已加载地震动设备 ${deviceId}`)
+    } catch (error) {
+      if (token === loadTokens.seismic && !disposed) {
+        ElMessage.error(`加载地震图层失败：${error?.message || error}`)
+      }
+    }
+  }
+
+  const removeGnssLayer = () => {
+    loadTokens.gnss += 1
+    removeDataSource(FEED_SOURCE_NAMES.gnss)
+    destroyPickHandler('gnss')
+  }
+
+  const addGnssLayer = async () => {
+    const v = getViewer()
+    if (!v?.dataSources) return
+    removeGnssLayer()
+    const token = ++loadTokens.gnss
+    try {
+      const data = await fetchMonitoringGnss()
+      if (token !== loadTokens.gnss || disposed) return
+      if (!data?.ok) throw new Error(data?.error || 'GNSS 数据不可用')
+      const stationIds = Object.keys(data.stations || {}).filter(id => id !== 'ZMN00')
+      if (!stationIds.length) {
+        Object.keys(data.latest || {})
+          .filter(id => id !== 'ZMN00')
+          .forEach(id => stationIds.push(id))
+      }
+      const points = []
+      removeDataSource(FEED_SOURCE_NAMES.gnss)
+      const dataSource = new Cesium.CustomDataSource(FEED_SOURCE_NAMES.gnss)
+
+      stationIds.forEach(stationId => {
+        const meta = data.stations?.[stationId] || {}
+        const latest = data.latest?.[stationId] || {}
+        const lon = Number(meta.lng ?? latest.lon)
+        const lat = Number(meta.lat ?? latest.lat)
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) return
+        const height = Number(meta.height ?? latest.height ?? 0)
+        const q = latest.q_label || ''
+        points.push({ lon, lat })
+        dataSource.entities.add({
+          id: `feed_gnss_${stationId}`,
+          name: `GNSS ${stationId}`,
+          isFeedGnss: true,
+          hasDedicatedPopup: true,
+          feedGnssStationId: stationId,
+          position: Cesium.Cartesian3.fromDegrees(lon, lat, Number.isFinite(height) ? height : 0),
+          ...markerStyle(`GNSS ${stationId}${q ? ` ${q}` : ''}`),
+        })
+      })
+
+      if (!points.length) {
+        throw new Error('GNSS 四站缺少有效坐标')
+      }
+      v.dataSources.add(dataSource)
+      ensurePickHandler('gnss')
+      flyToPoints(points)
+      ElMessage.success(`已加载 GNSS 四站（${stationIds.join('、')}）`)
+    } catch (error) {
+      if (token === loadTokens.gnss && !disposed) {
+        ElMessage.error(`加载 GNSS 图层失败：${error?.message || error}`)
+      }
+    }
+  }
+
+  const removeAll = () => {
+    removeWeatherLayer()
+    removeSeismicLayer()
+    removeGnssLayer()
+  }
+
+  const cleanup = () => {
+    disposed = true
+    removeAll()
+  }
+
+  return {
+    addWeatherLayer,
+    addSeismicLayer,
+    addGnssLayer,
+    removeWeatherLayer,
+    removeSeismicLayer,
+    removeGnssLayer,
+    removeAll,
+    cleanup,
+  }
+}

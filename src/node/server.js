@@ -25,6 +25,10 @@ import weatherRouter, { startWeatherScheduler } from './routes/weather.js'
 import dzdRouter from './routes/dzd.js'
 // 地震动设备数据路由（迁移自 E:\Project_GS\解析\api.js；数据源为 PGSQL 表 dzd_device_data）
 import deviceRouter from './routes/device.js'
+// 新增监测设备只读路由（只读 data/monitoring_feed，不访问数据库）
+import monitoringFeedRouter from './routes/monitoringFeed.js'
+// 新增监测设备历史查询只读路由（从 monitoring_feed_* 表查询 7 天历史）
+import monitoringFeedHistoryRouter from './routes/monitoringFeedHistory.js'
 
 // 使用路由
 app.use('/', displacementRouter)
@@ -37,6 +41,10 @@ app.use('/', weatherRouter)
 app.use('/', dzdRouter)
 // 地震动设备数据路由（PGSQL dzd_device_data；替代原 3001 独立服务）
 app.use('/', deviceRouter)
+// 新增监测设备图层只读路由（气象 CHGS01 / 地震 5200369 / GNSS 四站）
+app.use('/', monitoringFeedRouter)
+// 新增监测设备历史查询路由（只读）
+app.use('/', monitoringFeedHistoryRouter)
 
 // 启动服务器
 const PORT = process.env.PORT || 3000

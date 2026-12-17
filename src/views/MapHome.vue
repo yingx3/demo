@@ -65,6 +65,7 @@
       @openRiskSourceAction="handleRiskSourceAction"
       :checked-ids="selectedIds"
     ></zy-ml>
+    <monitoring-feed-popup ref="monitoringFeedPopupRef" />
     <div
       v-if="kuijueBreachPicking"
       class="kuijue-breach-pick-overlay"
@@ -846,9 +847,11 @@ import {
   removeDzdDevicePopup,
   resolveDzdWaveFile,
 } from '../js/dzdDeviceLifecycle.js'
+import { createMonitoringFeedLayerManager } from '../js/monitoringFeedLayers.js'
 import ZhJc from '../components/ZhJc.vue'
 import LeTh from '../components/LeTh.vue'
 import ZyMl from '../components/ZyMl.vue'
+import MonitoringFeedPopup from '../components/MonitoringFeedPopup.vue'
 import { useSquareStore } from '../stores/squareStore'
 // import { EventBus } from '@/event-bus'
 import { emitter } from '../eventBus.js'
@@ -901,6 +904,11 @@ import {
   riskSourceRuleUrl,
 } from '../config/riskSourceCatalog'
 import {
+  buildIceRockPointPopup,
+  buildIceRockRasterPopup,
+  buildIceRockVectorPopup,
+} from '../utils/iceRockRiskPopup'
+import {
   getSeismicMarkerVisual,
   getSeismicPulseRadii,
 } from './seismicMarkerVisual.js'
@@ -914,6 +922,22 @@ import { ElMessageBox } from 'element-plus'
 const viewer = inject('cesiumViewer')
 const heatmapLayer = ref(null)
 const layer17_guid = ref(null)
+const monitoringFeedPopupRef = ref(null)
+const monitoringFeedLayerManager = createMonitoringFeedLayerManager({
+  Cesium,
+  viewer,
+  onOpen: async (kind, payload) => {
+    const popup = monitoringFeedPopupRef.value
+    if (!popup) return
+    if (kind === 'weather') await popup.openWeather()
+    else if (kind === 'seismic') await popup.openSeismic()
+    else if (kind === 'gnss') await popup.openGnss(payload)
+  },
+})
+onBeforeUnmount(() => {
+  monitoringFeedLayerManager.cleanup()
+  monitoringFeedPopupRef.value?.closeAll?.()
+})
 const layer4_guid = ref(null)
 const layer5_guid = ref(null)
 const entityInterval = ref(null)
@@ -991,7 +1015,7 @@ const CATALOG_PARENT_CHILDREN = {
   // 基础地理空间数据 / 地形因子 / 设备 / 冰川 / 水文数据：取消父节点时一并卸载子图层
   1: [11, 12, 114, 115, 116],
   2: [21, 22, 23, 24],
-  3: [31, 32],
+  3: [31, 32, 33, 34, 35],
   4: [17],
   5: [16],
   6: [611, 612, 613, 621, 622, 623],
@@ -1396,6 +1420,18 @@ const checkedLayers = (ps, node) => {
     case 32:
       removeLayer_DZDdevice()
       break
+    case 33:
+      monitoringFeedLayerManager.removeWeatherLayer()
+      monitoringFeedPopupRef.value?.closeWeather?.()
+      break
+    case 34:
+      monitoringFeedLayerManager.removeSeismicLayer()
+      monitoringFeedPopupRef.value?.closeSeismic?.()
+      break
+    case 35:
+      monitoringFeedLayerManager.removeGnssLayer()
+      monitoringFeedPopupRef.value?.closeGnss?.()
+      break
     case 114:
       removeLayer_building()
       break
@@ -1514,6 +1550,8 @@ const checkedLayers = (ps, node) => {
     removeLayer_aspect()
     removeLayer_relief()
     removeLayer_DZDdevice()
+    monitoringFeedLayerManager.removeAll()
+    monitoringFeedPopupRef.value?.closeAll?.()
     removeLayer_river()
     removeLayer_glacier()
     // 停止动态图层定时器
@@ -1689,6 +1727,15 @@ const checkedLayers = (ps, node) => {
         case 32:
           // 使用 deviceService 中的封装方法，回调由本文件处理弹窗展示
           addlayer_DZDdevice()
+          break
+        case 33:
+          monitoringFeedLayerManager.addWeatherLayer()
+          break
+        case 34:
+          monitoringFeedLayerManager.addSeismicLayer()
+          break
+        case 35:
+          monitoringFeedLayerManager.addGnssLayer()
           break
         case 114:
           addLayer_building()
@@ -2310,6 +2357,7 @@ function ensureSuscResultClickHandler() {
   if (suscResultClickHandler || !viewer.value?.scene) return
   suscResultClickHandler = new Cesium.ScreenSpaceEventHandler(viewer.value.scene.canvas)
   suscResultClickHandler.setInputAction(movement => {
+    if (isMapPickBlocked()) return
     const picked = viewer.value.scene.pick(movement.position)
     const entity = Cesium.defined(picked) && picked.id ? picked.id : null
     if (!entity?.suscResultTag) return
@@ -4029,7 +4077,7 @@ const proLayers = payload => betaLayers(payload, '冰岩崩动力学模型', {
   volumeMode: payload?.volumeMode,
   opacity: payload?.opacity,
 })
-const kuijueLayers = payload => betaLayers(payload, payload?.label || '泥石流—堰塞湖—溃决洪水灾害链模拟', {
+const kuijueLayers = payload => betaLayers(payload, payload?.label || '堵江溃决灾害链模型', {
   use3D: payload?.use3D !== false,
   volumeMode: payload?.volumeMode,
   opacity: payload?.opacity,
@@ -4047,6 +4095,33 @@ let terrainDrawLonLat = []
 let terrainDrawPurpose = 'terrain'
 let terrainDrawEntities = []
 let terrainFeatureEntities = []
+
+// 统一判断当前是否处于测量或绘制模式。
+// 这些模式使用地图左键，属性弹窗处理器必须让位。
+const isMapPickBlocked = () =>
+  Boolean(activeMeasureTool.value || terrainDrawHandler)
+
+// 统一判断实体是否由自己的处理器负责弹窗。
+// 通用 WMS GetFeatureInfo 处理器遇到这些实体时不再抢点击。
+const hasDedicatedPopup = entity =>
+  Boolean(
+    entity?.hasDedicatedPopup ||
+    entity?.dujiangTag ||
+    entity?.noDujiangTag ||
+    entity?.suscResultTag ||
+    entity?.riskSourcePointTag ||
+    entity?.riskSourceLineTag ||
+    entity?.iceRockRiskTag ||
+    entity?.gullyDamTag ||
+    entity?.isDzdDevice ||
+    entity?.isWeatherStation ||
+    entity?.isFeedWeather ||
+    entity?.isFeedSeismic ||
+    entity?.isFeedGnss ||
+    entity?.forecastInfo ||
+    entity?.riverTag ||
+    entity?.glacierTag,
+  )
 // ===== 溃决洪水模型：地图单击选取溃口位置 =====
 const kuijueBreachPicking = ref(false)
 const stopKuijueBreachPick = () => {
@@ -4820,6 +4895,7 @@ const foreCast = params => {
       viewer.value.scene.canvas,
     )
     forecastHandler.setInputAction(movement => {
+      if (isMapPickBlocked()) return
       const picked = viewer.value.scene.pick(movement.position)
       if (!Cesium.defined(picked) || !picked.id) return
       if (!isForecastEntity(picked.id)) return
@@ -5210,51 +5286,63 @@ const setTrigrsResultLegend = visible => {
     legendLayers.value = legendLayers.value.filter(item => item.id !== TRIGRS_RESULT_LEGEND_ID)
   }
 }
-//获取数据
-const addLayer1 = () => {
-  //影像数据
-  const wmsImageryProvider = new Cesium.WebMapServiceImageryProvider({
-    url: '/native/geoserver/tif_0610/wms',
-    layers: 'tif_0610:image_njbwf',
-    parameters: {
-      transparent: true,
-      format: 'image/jpeg',
-      // format: 'application/openlayers',
-      // srs: 'EPSG:4326',默认4326，并且此配置不起作用
-    },
-    tilingScheme: new Cesium.WebMercatorTilingScheme(), //添加墨卡托投影
-    rectangle: Cesium.Rectangle.fromDegrees(
-      // 限制显示范围
-      94.730835,
-      29.606009, // 西南经度, 西南纬度
-      95.417971,
-      29.959721, // 东北经度, 东北纬度
-    ),
-  })
-  const layers = viewer.value.scene.imageryLayers
-  layers.addImageryProvider(wmsImageryProvider)
-  // 影像数据（易贡—波密一带：94.73~95.42E / 29.61~29.96N）
-  // 相机中心取范围中心，高度按跨度给 60 km（原来统一 7.3 km，太近）
-  viewer.value.camera.flyTo({
-    destination: Cesium.Cartesian3.fromDegrees(95.074, 29.783, 60000),
-    orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
-  })
+//影像数据：Esri World Imagery（Web Mercator / EPSG:3857，与 Bing Maps Aerial 投影一致）
+const ESRI_WORLD_IMAGERY_URL =
+  'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer'
+const ESRI_WORLD_IMAGERY_RECTANGLE = Cesium.Rectangle.fromDegrees(
+  94.730835,
+  29.606009,
+  95.417971,
+  29.959721,
+)
+let esriWorldImageryRequestId = 0
+
+const addLayer1 = async () => {
+  const requestId = ++esriWorldImageryRequestId
+  try {
+    const provider = await Cesium.ArcGisMapServerImageryProvider.fromUrl(
+      ESRI_WORLD_IMAGERY_URL,
+      {
+        enablePickFeatures: false,
+      },
+    )
+    if (requestId !== esriWorldImageryRequestId) return
+    if (!viewer.value || viewer.value.isDestroyed()) return
+
+    const imageryLayers = viewer.value.scene.imageryLayers
+    for (let i = 0; i < imageryLayers.length; i++) {
+      if (imageryLayers.get(i).esriWorldImageryTag) return
+    }
+
+    // 保留原「影像数据」的易贡—波密显示范围，避免在范围外覆盖默认 Bing 底图
+    const imageryLayer = new Cesium.ImageryLayer(provider, {
+      rectangle: ESRI_WORLD_IMAGERY_RECTANGLE,
+    })
+    imageryLayer.esriWorldImageryTag = true
+    imageryLayers.add(imageryLayer)
+
+    // 影像数据（易贡—波密一带：94.73~95.42E / 29.61~29.96N）
+    // 相机中心取范围中心，高度按跨度给 60 km（原来统一 7.3 km，太近）
+    viewer.value.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(95.074, 29.783, 60000),
+      orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
+    })
+  } catch (error) {
+    if (requestId !== esriWorldImageryRequestId) return
+    console.error('加载 Esri World Imagery 失败:', error)
+    ElMessage.error(`加载影像数据失败: ${error?.message || error}`)
+  }
 }
 const removeLayer1 = () => {
-  // 假设 viewer 是您的 Cesium Viewer 对象
+  esriWorldImageryRequestId += 1
+  if (!viewer.value || viewer.value.isDestroyed()) return
+
   const imageryLayers = viewer.value.scene.imageryLayers
-
-  // 遍历所有图层，找到指定的图层并移除
-  for (let i = 0; i < imageryLayers.length; i++) {
+  for (let i = imageryLayers.length - 1; i >= 0; i--) {
     const layer = imageryLayers.get(i)
-
-    // console.log(layer.imageryProvider._imagerProvider._layers)
-    if (
-      layer.imageryProvider &&
-      layer.imageryProvider.layers === 'tif_0610:image_njbwf'
-    ) {
+    if (layer.esriWorldImageryTag) {
       imageryLayers.remove(layer)
-      break // 移除后退出循环
+      break
     }
   }
 }
@@ -5901,29 +5989,52 @@ const createWmsProvider = (layerName, transparent) => {
 const riskSourceLayers = new Map()
 let riskSourcePointClickHandler = null
 let riskSourcePointOverlayDataSource = null
+let riskSourcePointOverlayAddPromise = null
+const riskSourcePointPendingLayerIds = new Set()
 
-const ensureRiskSourcePointOverlayDataSource = () => {
+// Cesium 的 DataSourceCollection.add() 返回 Promise，入集合是异步的。
+// 必须在 await 之后再 raiseToTop，否则并发勾选多个点位图层时会报
+// DeveloperError: dataSource is not in this collection.
+const ensureRiskSourcePointOverlayDataSource = async () => {
   const dataSources = viewer.value?.dataSources
   if (!dataSources) return null
-  if (!riskSourcePointOverlayDataSource) {
+  if (!riskSourcePointOverlayDataSource || riskSourcePointOverlayDataSource.isDestroyed?.()) {
     riskSourcePointOverlayDataSource = new Cesium.CustomDataSource('RiskSourcePointOverlay')
+    riskSourcePointOverlayAddPromise = null
   }
   if (!dataSources.contains(riskSourcePointOverlayDataSource)) {
-    dataSources.add(riskSourcePointOverlayDataSource)
+    if (!riskSourcePointOverlayAddPromise) {
+      riskSourcePointOverlayAddPromise = Promise.resolve(dataSources.add(riskSourcePointOverlayDataSource))
+        .finally(() => {
+          riskSourcePointOverlayAddPromise = null
+        })
+    }
+    await riskSourcePointOverlayAddPromise
   }
-  dataSources.raiseToTop(riskSourcePointOverlayDataSource)
+  if (!dataSources.contains(riskSourcePointOverlayDataSource)) return null
+  try {
+    const top = dataSources.length ? dataSources.get(dataSources.length - 1) : null
+    if (top !== riskSourcePointOverlayDataSource) {
+      dataSources.raiseToTop(riskSourcePointOverlayDataSource)
+    }
+  } catch (error) {}
   return riskSourcePointOverlayDataSource
 }
 
 const removeRiskSourcePointOverlayDataSourceIfEmpty = () => {
   if (!riskSourcePointOverlayDataSource) return
+  if (riskSourcePointPendingLayerIds.size > 0) return
   const hasPointLayer = [...riskSourceLayers.values()]
     .some(record => record?.kind === 'point')
   if (hasPointLayer) return
   try {
-    viewer.value?.dataSources?.remove(riskSourcePointOverlayDataSource, true)
+    const dataSources = viewer.value?.dataSources
+    if (dataSources?.contains(riskSourcePointOverlayDataSource)) {
+      dataSources.remove(riskSourcePointOverlayDataSource, true)
+    }
   } catch (error) {}
   riskSourcePointOverlayDataSource = null
+  riskSourcePointOverlayAddPromise = null
 }
 
 const riskSourcePointTitle = (props, cfg) =>
@@ -5966,6 +6077,7 @@ const showRiskSourcePointPopup = entity => {
   const cfg = entity?.riskSourceConfig
   const props = entity?.pointProps || {}
   if (!cfg) return
+  const icePopup = buildIceRockPointPopup(cfg.layerName, props)
   const isPredictedDujiang = cfg.layerName === 'predicted_damming_points_44'
   const imageRelative = props.img_rel || props.IMG_REL || props.image || props.IMAGE
   const images = imageRelative
@@ -5977,12 +6089,12 @@ const showRiskSourcePointPopup = entity => {
     : []
   const gradeColors = { I: '#ff4d4f', II: '#ff9f43', III: '#f3d34a', IV: '#27c9a5' }
   showPointInfoPopup({
-    title: riskSourcePointTitle(props, cfg),
-    badge: isPredictedDujiang ? '预测堵江点' : entity?.riskSourceLineTag ? '风险源线' : '风险源点',
-    badgeColor: isPredictedDujiang ? (gradeColors[props.haz_lvl] || '#38e1ff') : '#38e1ff',
-    rows: buildRiskSourcePointRows(props, cfg),
+    title: icePopup?.title || riskSourcePointTitle(props, cfg),
+    badge: icePopup?.badge || (isPredictedDujiang ? '预测堵江点' : entity?.riskSourceLineTag ? '风险源线' : '风险源点'),
+    badgeColor: icePopup?.badgeColor || (isPredictedDujiang ? (gradeColors[props.haz_lvl] || '#38e1ff') : '#38e1ff'),
+    rows: icePopup?.rows || buildRiskSourcePointRows(props, cfg),
     images,
-    hint: images.length ? '点击概念图可查看高清原图。' : '',
+    hint: icePopup?.hint || (images.length ? '点击概念图可查看高清原图。' : ''),
   })
   viewer.value.selectedEntity = undefined
 }
@@ -5991,6 +6103,7 @@ const ensureRiskSourcePointClickHandler = () => {
   if (riskSourcePointClickHandler || !viewer.value?.scene) return
   riskSourcePointClickHandler = new Cesium.ScreenSpaceEventHandler(viewer.value.scene.canvas)
   riskSourcePointClickHandler.setInputAction(movement => {
+    if (isMapPickBlocked()) return
     const picked = viewer.value.scene.pick(movement.position)
     const entity = Cesium.defined(picked) && picked.id ? picked.id : null
 
@@ -6000,10 +6113,12 @@ const ensureRiskSourcePointClickHandler = () => {
 }
 
 const addRiskSourcePointLayer = async cfg => {
-  const pointDataSource = ensureRiskSourcePointOverlayDataSource()
-  if (!pointDataSource) throw new Error('点图层容器不可用')
   const entities = []
+  riskSourcePointPendingLayerIds.add(cfg.id)
+  let pointDataSource = null
   try {
+    pointDataSource = await ensureRiskSourcePointOverlayDataSource()
+    if (!pointDataSource) throw new Error('点图层容器不可用')
     const resp = await axios.get(RISK_SOURCE_WFS_URL, {
       params: {
         service: 'WFS',
@@ -6045,9 +6160,13 @@ const addRiskSourcePointLayer = async cfg => {
     ensureRiskSourcePointClickHandler()
     riskSourceLayers.set(cfg.id, { kind: 'point', key: cfg.layerName, entities })
   } catch (error) {
-    entities.forEach(entity => pointDataSource.entities?.remove(entity))
-    removeRiskSourcePointOverlayDataSourceIfEmpty()
+    try {
+      entities.forEach(entity => pointDataSource?.entities?.remove(entity))
+    } catch (cleanupError) {}
     throw error
+  } finally {
+    riskSourcePointPendingLayerIds.delete(cfg.id)
+    if (!riskSourceLayers.has(cfg.id)) removeRiskSourcePointOverlayDataSourceIfEmpty()
   }
 }
 
@@ -6777,6 +6896,7 @@ const ensureHydroFeatureClickHandler = () => {
   if (hydroFeatureClickHandler || !viewer.value?.scene) return
   hydroFeatureClickHandler = new Cesium.ScreenSpaceEventHandler(viewer.value.scene.canvas)
   hydroFeatureClickHandler.setInputAction(movement => {
+    if (isMapPickBlocked()) return
     const picked = viewer.value.scene.pick(movement.position)
     const entity = Cesium.defined(picked) ? picked.id : null
     if (!entity || (!entity.riverTag && !entity.glacierTag)) return
@@ -7187,6 +7307,7 @@ const ensureWmsFeatureClickHandler = () => {
     viewer.value.scene.canvas,
   )
   wmsFeatureClickHandler.setInputAction(async movement => {
+    if (isMapPickBlocked()) return
     if (performance.now() < gullyDamPopupGuardUntil) return
     if (gullyDamResultManager.containsPosition(movement.position)) return
     if (iceRockRiskLayerManager.containsPosition(movement.position)) return
@@ -7195,21 +7316,7 @@ const ensureWmsFeatureClickHandler = () => {
     // ② 点位类图层有自己的平台弹窗，这里不抢
     const picked = viewer.value.scene.pick(movement.position)
     const pid = Cesium.defined(picked) ? picked.id : null
-    if (
-      pid &&
-      (pid.dujiangTag ||
-        pid.noDujiangTag ||
-        pid.suscResultTag ||
-        pid.riskSourcePointTag ||
-        pid.riskSourceLineTag ||
-        pid.iceRockRiskTag ||
-        pid.gullyDamTag ||
-        pid.isDzdDevice ||
-        pid.isWeatherStation ||
-        pid.forecastInfo ||
-        pid.riverTag ||
-        pid.glacierTag)
-    ) {
+    if (pid && hasDedicatedPopup(pid)) {
       return
     }
     // ③ 已关闭 WMS 要素弹窗：只要保证不弹白框、并清掉可能残留的卡片即可
@@ -7251,6 +7358,7 @@ const ensureWmsFeatureClickHandler = () => {
       const riskConfig = RISK_SOURCE_LAYER_BY_WMS_NAME.get(layerName)
       const isPredictedDujiang = riskConfig?.layerName === 'predicted_damming_points_44'
       const isGlacialLake = riskConfig?.layerName === 'SETP_Glacial_Lake_Inventory_2023_v1'
+      const icePopup = buildIceRockRasterPopup(layerName, props) || buildIceRockVectorPopup(layerName, props)
       const imageRelative = props.img_rel || props.IMG_REL || props.image || props.IMAGE
       const images = riskConfig && imageRelative
         ? [{
@@ -7281,7 +7389,7 @@ const ensureWmsFeatureClickHandler = () => {
         ['中心经度（°）', fmtWmsValue(props.Longitude)],
         ['中心纬度（°）', fmtWmsValue(props.Latitude)],
       ]
-      const rows = isPredictedDujiang
+      const rows = icePopup?.rows || (isPredictedDujiang
         ? predictedRows
         : isGlacialLake
           ? glacialLakeRows
@@ -7294,23 +7402,23 @@ const ensureWmsFeatureClickHandler = () => {
                 key === 'GRAY_INDEX' ? '像元值' : (fieldLabels[key] || key),
                 fmtWmsValue(value),
               ])
-          : [['要素编号', feature.id || '—']]
+          : [['要素编号', feature.id || '—']])
       const gradeColors = { I: '#ff4d4f', II: '#ff9f43', III: '#f3d34a', IV: '#27c9a5' }
       showPointInfoPopup({
-        title: isPredictedDujiang
+        title: icePopup?.title || (isPredictedDujiang
           ? (props.dis_name || props.basin_code || props.sample_id || '预测堵江点')
           : isGlacialLake
             ? `冰湖 ${props.GL_ID || ''}`.trim()
-            : (riskConfig?.name || WMS_LAYER_LABELS[layerName] || layerName),
-        badge: isPredictedDujiang ? '预测堵江点' : isGlacialLake ? '冰湖编目' : (riskConfig ? '风险源要素' : '图层要素'),
-        badgeColor: isPredictedDujiang
+            : (riskConfig?.name || WMS_LAYER_LABELS[layerName] || layerName)),
+        badge: icePopup?.badge || (isPredictedDujiang ? '预测堵江点' : isGlacialLake ? '冰湖编目' : (riskConfig ? '风险源要素' : '图层要素')),
+        badgeColor: icePopup?.badgeColor || (isPredictedDujiang
           ? (gradeColors[props.haz_lvl] || '#38e1ff')
-          : isGlacialLake ? '#36d6e7' : '',
+          : isGlacialLake ? '#36d6e7' : ''),
         rows,
         images,
-        hint: images.length
+        hint: icePopup?.hint || (images.length
           ? '点击概念图可查看高清原图。'
-          : isGlacialLake ? '数据来源：2023年藏东南地区冰湖编目（GCE-Net 解译）' : '',
+          : isGlacialLake ? '数据来源：2023年藏东南地区冰湖编目（GCE-Net 解译）' : ''),
       })
       return
     }
@@ -7321,6 +7429,7 @@ const ensureWmsFeatureClickHandler = () => {
 
 // 点位点击：历史堵江点（带现场图片）与历史未堵江点共用同一套弹窗样式
 const handleDujiangClick = movement => {
+  if (isMapPickBlocked()) return
   if (performance.now() < gullyDamPopupGuardUntil) return
   if (gullyDamResultManager.containsPosition(movement.position)) return
   if (iceRockRiskLayerManager.containsPosition(movement.position)) return
@@ -7998,6 +8107,7 @@ const addLayer_weatherstation = () => {
   }
 }
 const handleLayerwsClick = async event => {
+  if (isMapPickBlocked()) return
   // 获取点击位置
   const pickedFeature = viewer.value.scene.pick(event.position)
   if (!pickedFeature || !pickedFeature.id) return
@@ -8593,7 +8703,7 @@ const ensureDzdPickHandler = () => {
   if (dzdPickHandler || !v || !v.scene) return
   dzdPickHandler = new Cesium.ScreenSpaceEventHandler(v.scene.canvas)
   dzdPickHandler.setInputAction(async movement => {
-    if (activeMeasureTool.value || terrainDrawHandler) return
+    if (isMapPickBlocked()) return
     const picked = v.scene.pick(movement.position)
     if (!Cesium.defined(picked) || !picked.id || !picked.id.isDzdDevice) return
     // 关闭 Cesium 默认 InfoBox，只保留本模块弹窗
@@ -9147,6 +9257,7 @@ const addLayer4 = () => {
 }
 // 点击事件处理函数：历史灾害点详情卡片（平台统一样式，居中显示）
 const handleLayer4Click = movement => {
+  if (isMapPickBlocked()) return
   const pickedFeature = viewer.value.scene.pick(movement.position)
   if (!pickedFeature || !pickedFeature.id) return
 
@@ -9265,6 +9376,7 @@ const addLayer5 = () => {
 }
 // 点击事件处理函数：古灾害链详情卡片（平台统一样式，居中显示）
 const handleLayer5Click = movement => {
+  if (isMapPickBlocked()) return
   const pickedFeature = viewer.value.scene.pick(movement.position)
   if (!pickedFeature || !pickedFeature.id) return
 
@@ -10141,7 +10253,7 @@ const ensureDisasterPickHandler = () => {
   disasterPickHandler = new Cesium.ScreenSpaceEventHandler(v.scene.canvas)
   disasterPickHandler.setInputAction(movement => {
     // 测量/地形绘制等工具进行中时不干扰
-    if (activeMeasureTool.value || terrainDrawHandler) return
+    if (isMapPickBlocked()) return
     const picked = viewer.value.scene.pick(movement.position)
     if (!Cesium.defined(picked) || !picked.id || !picked.id.disasterInfo) {
       hideDisasterInfo()
@@ -10421,6 +10533,8 @@ const cleanentity = () => {
   removeLayer_glacier()
   removeAllStations()
   removeLayer_DZDdevice()
+  monitoringFeedLayerManager.removeAll()
+  monitoringFeedPopupRef.value?.closeAll?.()
   // 5. 移除所有模拟相关的 DataSource
   gullyDamResultManager.remove()
   iceRockRiskLayerManager.remove()
@@ -10688,6 +10802,7 @@ function handleSeismicResult(payload) {
         viewer.value.scene.canvas,
       )
       handler_seismic.value.setInputAction(movement => {
+        if (isMapPickBlocked()) return
         const picked = viewer.value.scene.pick(movement.position)
         if (!Cesium.defined(picked) || !picked.id) return
         if (!picked.id.isSeismicWarning) return

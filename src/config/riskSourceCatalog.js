@@ -1,3 +1,5 @@
+import { ICE_ROCK_LAYER_FIELD_LABELS } from './iceRockRiskMetadata.js'
+
 export const RISK_SOURCE_WMS_URL = '/geoserver/ZHLXT_RISK/wms'
 export const RISK_SOURCE_WFS_URL = '/geoserver/ZHLXT_RISK/ows'
 export const RISK_SOURCE_MEDIA_BASE = '/risk_source/media/damming_concept_images'
@@ -63,6 +65,33 @@ export const RISK_SOURCE_LAYER_DEFS = [
   }),
   makeLayer(61020, '2023年藏东南冰湖', 'SETP_Glacial_Lake_Inventory_2023_v1', 'vector', {
     legend: itemLegend('冰湖编目', [{ label: '冰湖多边形', color: '#36d6e7', shape: 'polygon' }]),
+  }),
+  makeLayer(61041, '河流功率指数 SPI', 'spi', 'raster', {
+    legend: gradientLegend('河流功率指数 SPI', ['#54278f', '#4361ee', '#4cc9f0', '#2ec4b6', '#f9c74f', '#ef476f'], ['-3.85', '8', '19.77+']),
+  }),
+  makeLayer(61042, '地形粗糙度', 'terrain_roughness', 'raster', {
+    legend: gradientLegend('地形粗糙度', ['#243b53', '#2a9d8f', '#8bd3dd', '#f9c74f', '#ef476f'], ['1', '17', '34+']),
+  }),
+  makeLayer(61043, '地形起伏度', 'relief_amplitude', 'raster', {
+    legend: gradientLegend('地形起伏度', ['#f7fbff', '#c6dbef', '#6baed6', '#fb6a4a', '#a50f15'], ['0', '1500', '2938+'], 'm'),
+  }),
+  makeLayer(61044, '地表切割深度', 'dissection_depth', 'raster', {
+    legend: gradientLegend('地表切割深度', ['#f7fbff', '#bdd7e7', '#6baed6', '#fb6a4a', '#a50f15'], ['0', '1500', '3024+'], 'm'),
+  }),
+  makeLayer(61045, '高程变异系数', 'elev_cv', 'raster', {
+    legend: gradientLegend('高程变异系数', ['#f7fbff', '#9ecae1', '#fdae6b', '#e6550d'], ['0', '0.1', '0.213+']),
+  }),
+  makeLayer(61046, '相对高差', 'local_relief', 'raster', {
+    legend: gradientLegend('相对高差', ['#ffffe5', '#fee391', '#fec44f', '#fe9929', '#d95f0e', '#662506'], ['0', '1800', '3750+'], 'm'),
+  }),
+  makeLayer(61047, '构造隆升分区', 'uplift_zone_code', 'raster', {
+    legend: itemLegend('构造隆升分区', [
+      { label: '弱/非隆升区', color: '#4cc9f0' },
+      { label: '强隆升区', color: '#ef476f' },
+    ]),
+  }),
+  makeLayer(61048, '人类影响指数 HII', 'human_influence_hii', 'raster', {
+    legend: gradientLegend('人类影响指数 HII', ['#2d6a4f', '#74c69d', '#f9c74f', '#f9844a', '#d62828'], ['0', '10', '20+']),
   }),
   makeLayer(61021, '历史滑坡点', 'landslides_116', 'point', {
     legend: itemLegend('历史滑坡', [{ label: '历史滑坡点', color: '#f15bb5', shape: 'point' }]),
@@ -134,6 +163,58 @@ export const RISK_SOURCE_LAYER_DEFS = [
       { label: '2级 中', color: '#f3d34a', shape: 'polygon' },
       { label: '3级 较高', color: '#ff9f43', shape: 'polygon' },
       { label: '4级 极高', color: '#ff4d4f', shape: 'polygon' },
+    ]),
+  }),
+  makeLayer(64014, '斜坡单元（10,604个）', 'slope_units_10604', 'vector', {
+    legend: itemLegend('斜坡单元滑坡易发性', [
+      { label: '低易发', color: '#2c7bb6', shape: 'polygon' },
+      { label: '中易发', color: '#f3d34a', shape: 'polygon' },
+      { label: '高易发', color: '#ff4d4f', shape: 'polygon' },
+    ]),
+  }),
+  makeLayer(64015, '斜坡单元滑坡易发性三级栅格', 'slope_landslide_susc_3lvl', 'raster', {
+    legend: itemLegend('滑坡易发性（3级）', [
+      { label: '低易发', color: '#2c7bb6' },
+      { label: '中易发', color: '#f3d34a' },
+      { label: '高易发', color: '#ff4d4f' },
+    ]),
+  }),
+  makeLayer(64031, '冰川表面流速（2017–2018）', 'glacier_velocity_2017_2018_ma', 'raster', {
+    legend: gradientLegend('冰川表面流速', ['#0b3d91', '#2b8cbe', '#7bccc4', '#feb24c', '#f03b20'], ['0.017', '50', '1878+'], 'm/a'),
+  }),
+  makeLayer(64032, '冰岩崩风险区（101个单元）', 'ice_rock_avalanche_zones_101', 'vector', {
+    legend: itemLegend('冰岩崩风险区', [
+      { label: '自动筛选', color: '#ff4d4f', shape: 'polygon' },
+      { label: '历史补入', color: '#9b5de5', shape: 'polygon' },
+      { label: '自动且历史重合', color: '#f15bb5', shape: 'polygon' },
+    ]),
+  }),
+  makeLayer(64033, '冰岩崩风险区编码栅格', 'ice_rock_avalanche_zones_code', 'raster', {
+    legend: itemLegend('冰岩崩风险区编码', [
+      { label: '自动筛选', color: '#ff4d4f' },
+      { label: '历史补入', color: '#9b5de5' },
+      { label: '自动且历史重合', color: '#f15bb5' },
+      { label: '高易发有冰缺流速', color: '#4cc9f0' },
+    ]),
+  }),
+  makeLayer(64034, '历史冰岩崩事件（11处）', 'historical_ice_rock_events_11', 'point', {
+    legend: itemLegend('历史冰岩崩事件', [{ label: '历史冰岩崩/岩崩点', color: '#ff8a65', shape: 'point' }]),
+  }),
+  makeLayer(64035, '研究区冰川编目（3,126条）', 'glacier_inventory_study_area', 'vector', {
+    legend: itemLegend('研究区冰川编目', [{ label: '冰川多边形', color: '#bde0fe', shape: 'polygon' }]),
+  }),
+  makeLayer(64041, '风险源与待核查点（20处）', 'risk_sources_and_review_pts_20', 'point', {
+    legend: itemLegend('风险源与待核查点', [
+      { label: '历史冰岩崩/岩崩', color: '#ff8a65', shape: 'point' },
+      { label: '前期调查隐伏风险源', color: '#9b5de5', shape: 'point' },
+      { label: '本次新增重点核查点', color: '#4cc9f0', shape: 'point' },
+    ]),
+  }),
+  makeLayer(64042, '后端汇水核查地形证据', 'review_targets_evidence_2', 'vector', {
+    legend: itemLegend('后端汇水核查地形证据', [
+      { label: '陡坡源斑', color: '#ff4d4f', shape: 'polygon' },
+      { label: '后端汇水', color: '#4cc9f0', shape: 'polygon' },
+      { label: '后端缓坡', color: '#2ec4b6', shape: 'polygon' },
     ]),
   }),
   makeLayer(64021, '隐伏型堵江滑坡/崩塌点', 'hidden_damming_landslides_pts_7', 'point', {
@@ -272,6 +353,7 @@ export const RISK_SOURCE_FIELD_LABELS = {
     theta_deg: '入汇角（°）',
     cf_stat: '可能堵江',
   },
+  ...ICE_ROCK_LAYER_FIELD_LABELS,
 }
 
 export const riskSourceImageUrl = relativePath => {
@@ -316,7 +398,7 @@ export const RISK_SOURCE_TREE_NODE = {
       id: 61,
       name: '区域灾害本底数据点位',
       children: [
-        { id: 6101, name: '孕灾背景', children: treeLayers(61011, 61020) },
+        { id: 6101, name: '孕灾背景', children: [...treeLayers(61011, 61020), ...treeLayers(61041, 61048)] },
         {
           id: 6102,
           name: '风险源点',
@@ -373,8 +455,10 @@ export const RISK_SOURCE_TREE_NODE = {
       id: 64,
       name: '冰岩崩—滑坡灾害链风险源判识模型',
       children: [
-        { id: 6401, name: '区域孕灾筛查', children: treeLayers(64011, 64013) },
+        { id: 6401, name: '区域孕灾筛查', children: treeLayers(64011, 64015) },
         { id: 6402, name: '单体隐伏风险源', children: treeLayers(64021, 64023) },
+        { id: 6403, name: '冰岩崩风险区识别（步骤三）', children: treeLayers(64031, 64035) },
+        { id: 6404, name: '后端汇水核查与风险源（步骤四）', children: treeLayers(64041, 64042) },
       ],
     },
   ],
