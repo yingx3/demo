@@ -1,4 +1,4 @@
-import{b as O}from"./index-CnY1PnFB.js";import{a as D,R as g,c as S,b as B,C as _,g as R}from"./Util-BZUGupU-.js";import{p as A,b as z,c as b,f as H}from"./index-EmlZ_4Cy.js";const k=`// Render\r
+import{f as O}from"./index-BlxlIxRp.js";import{a as D,R as g,c as S,b as B,C as _,g as R}from"./Util-BZUGupU-.js";import{p as A,b as z,c as b,f as H}from"./index-Cbb7S5I9.js";const k=`// Render\r
 const vec3 backgroundColor = vec3(0.2);\r
 // Terrain\r
 const float transitionTime = 5.0;\r
