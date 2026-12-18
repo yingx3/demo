@@ -17,6 +17,13 @@ const BUCKET_SQL = {
   '5m': '5 minutes',
   '1h': '1 hour',
 }
+const SYNTHETIC_SEISMIC_TABLES = Object.freeze({
+  '5200374': 'monitoring_feed_seismic_history_5200374',
+  '5200375': 'monitoring_feed_seismic_history_5200375',
+  '5200376': 'monitoring_feed_seismic_history_5200376',
+})
+const syntheticSeismicTable = value =>
+  SYNTHETIC_SEISMIC_TABLES[String(value || '').trim()] || ''
 
 router.use('/monitoring-feed/history', (req, res, next) => {
   res.set('Cache-Control', 'no-store')
@@ -127,6 +134,8 @@ router.get('/monitoring-feed/history/weather', async (req, res) => {
 router.get('/monitoring-feed/history/seismic/telemetry', async (req, res) => {
   try {
     const deviceId = String(req.query.deviceId || '5200369').trim()
+    const table = syntheticSeismicTable(deviceId) || 'monitoring_feed_seismic_telemetry'
+    const syntheticFilter = table === 'monitoring_feed_seismic_telemetry' ? '' : " AND record_type = 'telemetry'"
     const { from, to } = parseRange(req, 24)
     let interval = String(req.query.interval || '').toLowerCase()
     if (!['raw', '5m', '1h'].includes(interval)) {
@@ -137,8 +146,8 @@ router.get('/monitoring-feed/history/seismic/telemetry', async (req, res) => {
         `SELECT recorded_at AS time, battery_v, tilt_deg, latitude, longitude, height_m,
                 signal_intensity_dbm, sinr_db, gps_intensity, memory_value,
                 charging_status, charging_value
-         FROM monitoring_feed_seismic_telemetry
-         WHERE device_id = $1 AND recorded_at >= $2 AND recorded_at <= $3
+         FROM ${table}
+         WHERE device_id = $1${syntheticFilter} AND recorded_at >= $2 AND recorded_at <= $3
          ORDER BY recorded_at ASC LIMIT 20000`,
         [deviceId, from, to],
       )
@@ -152,8 +161,8 @@ router.get('/monitoring-feed/history/seismic/telemetry', async (req, res) => {
               avg(signal_intensity_dbm) AS signal_intensity_dbm,
               avg(sinr_db) AS sinr_db, avg(gps_intensity) AS gps_intensity,
               avg(memory_value) AS memory_value, count(*)::int AS sample_count
-       FROM monitoring_feed_seismic_telemetry
-       WHERE device_id = $1 AND recorded_at >= $2 AND recorded_at <= $3
+       FROM ${table}
+       WHERE device_id = $1${syntheticFilter} AND recorded_at >= $2 AND recorded_at <= $3
        GROUP BY 1 ORDER BY 1 ASC`,
       [deviceId, from, to],
     )
@@ -167,26 +176,30 @@ router.get('/monitoring-feed/history/seismic/telemetry', async (req, res) => {
 router.get('/monitoring-feed/history/seismic/waveforms', async (req, res) => {
   try {
     const deviceId = String(req.query.deviceId || '5200369').trim()
+    const table = syntheticSeismicTable(deviceId) || 'monitoring_feed_seismic_waveforms'
+    const isSynthetic = table !== 'monitoring_feed_seismic_waveforms'
     const direction = String(req.query.direction || '').toUpperCase()
     const { from, to } = parseRange(req, 24 * 7)
     const limit = Math.max(1, Math.min(Number(req.query.limit) || 20, 200))
     const offset = Math.max(0, Number(req.query.offset) || 0)
     const params = [deviceId, from, to]
     const where = ['device_id = $1', 'start_time >= $2', 'start_time <= $3']
+    if (isSynthetic) where.push("record_type = 'waveform'")
     if (['X', 'Y', 'Z'].includes(direction)) {
       params.push(direction)
       where.push(`direction = $${params.length}`)
     }
     const whereSql = where.join(' AND ')
     const totalResult = await pool.query(
-      `SELECT count(*)::int AS total FROM monitoring_feed_seismic_waveforms WHERE ${whereSql}`,
+      `SELECT count(*)::int AS total FROM ${table} WHERE ${whereSql}`,
       params,
     )
     const listParams = [...params, limit, offset]
     const result = await pool.query(
       `SELECT id, device_id, direction, file_name, file_time_utc, start_time, end_time,
-              sample_rate_hz, point_count, min_mv, max_mv, mean_mv, rms_mv, file_size_bytes
-       FROM monitoring_feed_seismic_waveforms
+              sample_rate_hz, point_count, min_mv, max_mv, mean_mv, rms_mv,
+              ${isSynthetic ? 'NULL::bigint AS file_size_bytes' : 'file_size_bytes'}
+       FROM ${table}
        WHERE ${whereSql}
        ORDER BY start_time DESC
        LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
@@ -209,6 +222,52 @@ router.get('/monitoring-feed/history/seismic/waveforms', async (req, res) => {
 
 router.get('/monitoring-feed/history/seismic/wave', async (req, res) => {
   try {
+    const deviceId = String(req.query.deviceId || '').trim()
+    const syntheticTable = syntheticSeismicTable(deviceId)
+    if (syntheticTable) {
+      const fileId = Number(req.query.fileId)
+      if (!Number.isInteger(fileId) || fileId <= 0) {
+        return res.status(400).json({ ok: false, error: 'fileId 参数不合法' })
+      }
+      const result = await pool.query(
+        `SELECT id, device_id, direction, file_name, start_time, end_time,
+                sample_rate_hz, point_count, waveform_mv
+         FROM ${syntheticTable}
+         WHERE id = $1 AND device_id = $2 AND record_type = 'waveform'`,
+        [fileId, deviceId],
+      )
+      const syntheticRecord = result.rows[0]
+      if (!syntheticRecord || !Array.isArray(syntheticRecord.waveform_mv) || !syntheticRecord.waveform_mv.length) {
+        return res.status(404).json({ ok: false, error: '波形记录不存在' })
+      }
+      const values = syntheticRecord.waveform_mv.map(Number).filter(Number.isFinite)
+      if (!values.length) return res.status(404).json({ ok: false, error: '波形数据为空' })
+      const sampleRate = Number(syntheticRecord.sample_rate_hz) || 250
+      const startMs = new Date(syntheticRecord.start_time).getTime()
+      const endMs = new Date(syntheticRecord.end_time).getTime()
+      const maxPoints = Math.max(100, Math.min(Number(req.query.max) || 4000, 30000))
+      const points = values.map((value, index) => ({
+        t: startMs + Math.round((index * 1000) / sampleRate),
+        v: value,
+      }))
+      const sampled = decimate(points, maxPoints)
+      return res.json({
+        ok: true,
+        fileId: syntheticRecord.id,
+        file: syntheticRecord.file_name,
+        direction: syntheticRecord.direction,
+        sampleRate,
+        totalPoints: Number(syntheticRecord.point_count) || values.length,
+        count: sampled.length,
+        decimated: sampled.length !== values.length,
+        startTime: startMs,
+        endTime: Number.isFinite(endMs) ? endMs : points.length ? points[points.length - 1].t : startMs,
+        header: ['Timestamp', 'Direction', 'Voltage_mV'],
+        time: sampled.map(point => point.t),
+        value: sampled.map(point => point.v),
+      })
+    }
+
     const fileId = String(req.query.fileId || '').trim()
     let fileName = String(req.query.file || '').trim()
     let record = null

@@ -12,10 +12,10 @@ const DEFAULT_FEED_DIR = path.resolve(
   '../../../../backend/hd-mao_0322/data/monitoring_feed',
 )
 const FEED_DIR = path.resolve(process.env.MONITORING_FEED_DIR || DEFAULT_FEED_DIR)
-const MIGRATION_FILE = path.join(
-  __dirname,
-  '../migrations/2026-12-17_monitoring_feed_history.sql',
-)
+const MIGRATION_FILES = [
+  path.join(__dirname, '../migrations/2026-12-17_monitoring_feed_history.sql'),
+  path.join(__dirname, '../migrations/2026-12-18_synthetic_seismic_history.sql'),
+]
 const RETENTION_DAYS = Math.max(1, Number(process.env.MONITORING_RETENTION_DAYS || 7))
 const RETENTION_MS = RETENTION_DAYS * 24 * 3600 * 1000
 const SYNC_INTERVAL_MS = Math.max(3000, Number(process.env.MONITORING_SYNC_INTERVAL_MS || 12000))
@@ -550,6 +550,9 @@ async function cleanupExpired() {
     ['gnss', 'DELETE FROM monitoring_feed_gnss_history WHERE record_time < $1'],
     ['samples', 'DELETE FROM monitoring_feed_seismic_samples WHERE sample_time < $1'],
     ['waveforms', 'DELETE FROM monitoring_feed_seismic_waveforms WHERE start_time < $1'],
+    ['synthetic_5200374', 'DELETE FROM monitoring_feed_seismic_history_5200374 WHERE recorded_at < $1'],
+    ['synthetic_5200375', 'DELETE FROM monitoring_feed_seismic_history_5200375 WHERE recorded_at < $1'],
+    ['synthetic_5200376', 'DELETE FROM monitoring_feed_seismic_history_5200376 WHERE recorded_at < $1'],
   ]
   for (const [key, sql] of deletes) {
     const result = await pool.query(sql, [cutoff])
@@ -570,7 +573,9 @@ async function maintenanceTick() {
   running = true
   try {
     if (!schemaReady) {
-      await pool.query(fs.readFileSync(MIGRATION_FILE, 'utf8'))
+      for (const migrationFile of MIGRATION_FILES) {
+        await pool.query(fs.readFileSync(migrationFile, 'utf8'))
+      }
       schemaReady = true
       console.log(`[monitoring-feed-maintenance] schema ready, feedDir=${FEED_DIR}`)
     }

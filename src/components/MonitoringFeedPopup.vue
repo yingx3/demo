@@ -144,7 +144,7 @@
     >
       <template #header>
         <div class="mf-header">
-          <span class="mf-title">地震动监测 · 设备 {{ seismicDeviceId }}</span>
+          <span class="mf-title">{{ seismicDeviceTitle }}</span>
           <span class="mf-subtitle">{{ seismicMetaLine }}</span>
         </div>
       </template>
@@ -156,7 +156,7 @@
             :class="{ active: seismicMode === 'live' }"
             @click="switchSeismicMode('live')"
           >
-            实时数据
+            {{ isSyntheticSeismic ? '最近数据' : '实时数据' }}
           </button>
           <button
             type="button"
@@ -167,8 +167,16 @@
             历史记录（7天）
           </button>
         </div>
+        <el-alert
+          v-if="isSyntheticSeismic"
+          title="该站点当前没有真实设备数据流，以下为参考设备 5200369 生成并叠加站点差异的模拟历史数据。"
+          type="info"
+          :closable="false"
+          show-icon
+          class="mf-synthetic-alert"
+        />
         <template v-if="seismicMode === 'live'">
-        <div v-if="seismicLoading" class="mf-loading">正在读取地震动设备 5200369 数据...</div>
+        <div v-if="seismicLoading" class="mf-loading">{{ seismicLoadingLabel }}</div>
         <el-alert
           v-else-if="seismicError"
           :title="seismicError"
@@ -185,7 +193,7 @@
             </div>
           </div>
           <div class="mf-chart-head">
-            <span class="mf-chart-title">实时波形（250 Hz）</span>
+            <span class="mf-chart-title">{{ isSyntheticSeismic ? '最近历史波形（250 Hz）' : '实时波形（250 Hz）' }}</span>
             <div class="mf-channel-tabs">
               <button
                 v-for="channel in seismicChannels"
@@ -212,7 +220,7 @@
             <div class="mf-predict-head">
               <div>
                 <div class="mf-chart-title">深度学习识别（Transformer1D）</div>
-                <div class="mf-predict-hint">使用设备 5200369 最新完整 Z 通道波形，建议 30000 点</div>
+                <div class="mf-predict-hint">使用设备 {{ seismicDeviceId }} 最新完整 Z 通道波形，建议 30000 点</div>
               </div>
               <el-button
                 type="primary"
@@ -609,11 +617,19 @@ const seismicVisible = ref(false)
 const seismicLoading = ref(false)
 const seismicError = ref('')
 const seismicData = ref(null)
+const seismicActiveDeviceId = ref('')
 const seismicChannel = ref('Z')
 const seismicWave = ref(null)
 const seismicWaveError = ref('')
 const seismicChartRef = ref(null)
 const seismicChannels = ['Z', 'X', 'Y']
+const SYNTHETIC_SEISMIC_NAMES = Object.freeze({
+  '5200374': '地震01',
+  '5200375': '地震02',
+  '5200376': '地震03',
+})
+const isSyntheticSeismicId = value =>
+  Object.prototype.hasOwnProperty.call(SYNTHETIC_SEISMIC_NAMES, String(value || '').trim())
 const seismicPredictLoading = ref(false)
 const seismicPredictError = ref('')
 const seismicPredictResult = ref(null)
@@ -737,7 +753,47 @@ const weatherCards = computed(() => {
 })
 
 const seismicDeviceId = computed(() => {
-  return seismicData.value?.device?.deviceId || seismicData.value?.status?.primaryDeviceId || 5200369
+  return String(
+    seismicActiveDeviceId.value ||
+      seismicData.value?.device?.deviceId ||
+      seismicData.value?.status?.primaryDeviceId ||
+      5200369,
+  )
+})
+
+const isSyntheticSeismic = computed(() => {
+  return Boolean(
+    seismicData.value?.synthetic ||
+      seismicData.value?.device?.synthetic ||
+      seismicData.value?.status?.synthetic ||
+      isSyntheticSeismicId(seismicDeviceId.value),
+  )
+})
+
+const seismicDeviceName = computed(() => {
+  const device = seismicData.value?.device || {}
+  return (
+    device.displayName ||
+    device.name ||
+    SYNTHETIC_SEISMIC_NAMES[seismicDeviceId.value] ||
+    ''
+  )
+})
+
+const seismicDeviceTitle = computed(() => {
+  if (isSyntheticSeismic.value) {
+    const label = seismicDeviceName.value || `地震 ${seismicDeviceId.value}`
+    return `地震动监测 · ${label}（${seismicDeviceId.value}）`
+  }
+  return `地震动监测 · 设备 ${seismicDeviceId.value}`
+})
+
+const seismicLoadingLabel = computed(() => {
+  if (isSyntheticSeismic.value) {
+    const label = seismicDeviceName.value || `地震 ${seismicDeviceId.value}`
+    return `正在读取 ${label} 模拟历史数据...`
+  }
+  return `正在读取地震动设备 ${seismicDeviceId.value} 数据...`
 })
 
 const seismicTelemetry = computed(() => {
@@ -753,7 +809,8 @@ const seismicMetaLine = computed(() => {
     Number.isFinite(Number(telemetry.longitude)) && Number.isFinite(Number(telemetry.latitude))
       ? `${Number(telemetry.longitude).toFixed(6)}°E, ${Number(telemetry.latitude).toFixed(6)}°N`
       : '坐标未知'
-  return `设备 ${seismicDeviceId.value} · 采样率 ${sampleRate} Hz · ${formatCstTime(status.generatedAt)} · ${coords}`
+  const prefix = isSyntheticSeismic.value ? '模拟历史（无实时数据流） · ' : ''
+  return `${prefix}设备 ${seismicDeviceId.value} · 采样率 ${sampleRate} Hz · ${formatCstTime(status.generatedAt)} · ${coords}`
 })
 
 const seismicCards = computed(() => {
@@ -782,6 +839,12 @@ const getSeismicFile = channel => {
       return Number(b.mtime || 0) - Number(a.mtime || 0)
     })
   return files[0]?.name || ''
+}
+
+const getSeismicFileRecord = channel => {
+  const name = getSeismicFile(channel)
+  if (!name) return null
+  return (seismicData.value?.files || []).find(file => file.name === name) || null
 }
 
 const seismicActiveFile = computed(() => getSeismicFile(seismicChannel.value))
@@ -1091,9 +1154,17 @@ const loadSeismicWave = async channel => {
     seismicWaveError.value = `暂无 ${channel} 通道波形文件`
     return
   }
+  const fileRecord = getSeismicFileRecord(channel)
+  if (isSyntheticSeismic.value && !fileRecord?.id) {
+    seismicWaveError.value = `暂无 ${channel} 通道模拟波形记录`
+    return
+  }
   const token = ++waveRequestId
   try {
-    const data = await fetchMonitoringSeismicWave(file, 4000)
+    const requestOptions = isSyntheticSeismic.value
+      ? { deviceId: String(seismicDeviceId.value), fileId: fileRecord?.id }
+      : {}
+    const data = await fetchMonitoringSeismicWave(file, 4000, requestOptions)
     if (token !== waveRequestId) return
     if (!data?.ok) throw new Error(data?.error || '波形数据不可用')
     seismicWave.value = data
@@ -1109,9 +1180,11 @@ const switchSeismicChannel = channel => {
   loadSeismicWave(channel)
 }
 
-const openSeismic = async () => {
+const openSeismic = async payload => {
+  const requestedDeviceId = String(payload?.deviceId || '').trim()
   seismicVisible.value = true
   seismicMode.value = 'live'
+  seismicActiveDeviceId.value = requestedDeviceId
   seismicHistoryRequestId += 1
   seismicHistoryWaveRequestId += 1
   seismicHistoryPredictRequestId += 1
@@ -1138,10 +1211,15 @@ const openSeismic = async () => {
   seismicPredictResult.value = null
   const token = ++seismicRequestId
   try {
-    const data = await fetchMonitoringSeismic()
+    const data = await fetchMonitoringSeismic(requestedDeviceId || undefined)
     if (token !== seismicRequestId) return
     if (!data?.ok) throw new Error(data?.error || '地震动数据不可用')
     seismicData.value = data
+    if (!seismicActiveDeviceId.value) {
+      seismicActiveDeviceId.value = String(
+        data?.device?.deviceId || data?.status?.primaryDeviceId || '5200369',
+      )
+    }
     await loadSeismicWave('Z')
   } catch (error) {
     if (token === seismicRequestId) seismicError.value = `读取地震动数据失败：${error?.message || error}`
@@ -1160,12 +1238,20 @@ const predictSeismic = async () => {
     seismicPredictError.value = '未找到可用的 Z 通道波形文件'
     return
   }
+  const fileRecord = getSeismicFileRecord('Z')
+  if (isSyntheticSeismic.value && !fileRecord?.id) {
+    seismicPredictError.value = '未找到可用的 Z 通道模拟波形记录'
+    return
+  }
   const token = ++predictRequestId
   seismicPredictLoading.value = true
   seismicPredictError.value = ''
   seismicPredictResult.value = null
   try {
-    const data = await predictMonitoringSeismic(file)
+    const options = isSyntheticSeismic.value
+      ? { deviceId: String(seismicDeviceId.value), fileId: fileRecord?.id }
+      : {}
+    const data = await predictMonitoringSeismic(file, options)
     if (token !== predictRequestId) return
     if (!data?.ok) throw new Error(data?.error || data?.details || '深度学习识别失败')
     seismicPredictResult.value = data
@@ -1632,7 +1718,11 @@ const selectSeismicHistoryWave = async row => {
   seismicHistoryWaveLoading.value = true
   const token = ++seismicHistoryWaveRequestId
   try {
-    const data = await fetchMonitoringSeismicHistoryWave({ fileId: row.id, max: 4000 })
+    const data = await fetchMonitoringSeismicHistoryWave({
+      fileId: row.id,
+      max: 4000,
+      deviceId: String(seismicDeviceId.value || 5200369),
+    })
     if (token !== seismicHistoryWaveRequestId) return
     if (!data?.ok) throw new Error(data?.error || '历史波形读取失败')
     seismicHistoryWave.value = data
@@ -1658,7 +1748,10 @@ const predictSeismicHistory = async () => {
   seismicHistoryPredictError.value = ''
   seismicHistoryPredictResult.value = null
   try {
-    const data = await predictMonitoringSeismic(selected.file_name)
+    const options = isSyntheticSeismic.value
+      ? { deviceId: String(seismicDeviceId.value), fileId: selected.id }
+      : {}
+    const data = await predictMonitoringSeismic(selected.file_name, options)
     if (token !== seismicHistoryPredictRequestId) return
     if (!data?.ok) throw new Error(data?.error || data?.details || '深度学习识别失败')
     seismicHistoryPredictResult.value = data
@@ -1699,6 +1792,7 @@ const closeSeismic = () => {
   seismicHistoryWaveLoading.value = false
   seismicHistoryPredictLoading.value = false
   seismicMode.value = 'live'
+  seismicActiveDeviceId.value = ''
   seismicVisible.value = false
   disposeSeismicCharts()
 }
@@ -1992,6 +2086,10 @@ defineExpose({ openWeather, openSeismic, openGnss, closeWeather, closeSeismic, c
   background: rgba(40, 155, 205, 0.35);
   color: #ffffff;
 }
+.mf-synthetic-alert {
+  margin-bottom: 12px;
+}
+
 
 .mf-history-panel {
   min-height: 220px;

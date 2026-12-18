@@ -3,7 +3,7 @@
     <div class="tree-content">
       <el-tree
         style="max-width: 600px; max-height: 750px"
-        :data="treeData"
+        :data="visibleTreeData"
         :props="defaultProps"
         show-checkbox
         @check="handleClick"
@@ -16,7 +16,7 @@
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, ref, watch, getCurrentInstance } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, getCurrentInstance } from 'vue'
 import { useSquareStore } from '../stores/squareStore'
 import { RISK_SOURCE_TREE_NODE } from '../config/riskSourceCatalog'
 // import { PropType } from 'vue'
@@ -102,11 +102,13 @@ const treeData = ref([
     children: [
       {
         id: 31,
-        name: '气象站',
+        name: '气象站11',
+        hidden: true,
       },
       {
         id: 32,
-        name: '地震动',
+        name: '地震动站11',
+        hidden: true,
       },
       {
         id: 33,
@@ -115,6 +117,24 @@ const treeData = ref([
       {
         id: 34,
         name: '地震',
+        children: [
+          {
+            id: 341,
+            name: '地震5200369',
+          },
+          {
+            id: 342,
+            name: '地震01',
+          },
+          {
+            id: 343,
+            name: '地震02',
+          },
+          {
+            id: 344,
+            name: '地震03',
+          },
+        ],
       },
       {
         id: 35,
@@ -601,6 +621,16 @@ const treeData = ref([
   //   ],
   // },
 ])
+
+const filterVisibleTreeData = nodes =>
+  (Array.isArray(nodes) ? nodes : [])
+    .filter(node => !node?.hidden)
+    .map(node =>
+      Array.isArray(node?.children)
+        ? { ...node, children: filterVisibleTreeData(node.children) }
+        : node,
+    )
+const visibleTreeData = computed(() => filterVisibleTreeData(treeData.value))
 // 树节点属性映射关系
 const defaultProps = {
   label: 'name',

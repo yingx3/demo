@@ -25,7 +25,7 @@ import weatherRouter, { startWeatherScheduler, stopWeatherScheduler } from './ro
 import dzdRouter from './routes/dzd.js'
 // 地震动设备数据路由（迁移自 E:\Project_GS\解析\api.js；数据源为 PGSQL 表 dzd_device_data）
 import deviceRouter from './routes/device.js'
-// 新增监测设备只读路由（只读 data/monitoring_feed，不访问数据库）
+// 新增监测设备只读路由（读取 data/monitoring_feed 与模拟地震独立历史表）
 import monitoringFeedRouter from './routes/monitoringFeed.js'
 // 新增监测设备历史查询只读路由（从 monitoring_feed_* 表查询 7 天历史）
 import monitoringFeedHistoryRouter from './routes/monitoringFeedHistory.js'

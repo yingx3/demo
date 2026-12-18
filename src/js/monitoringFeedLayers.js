@@ -24,6 +24,7 @@ const FEED_FLAGS = {
 export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
   const pickHandlers = { weather: null, seismic: null, gnss: null }
   let loadTokens = { weather: 0, seismic: 0, gnss: 0 }
+  let lastSeismicDeviceKey = null
   let disposed = false
 
   const getViewer = () => viewer?.value
@@ -155,50 +156,98 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
     }
   }
 
+  const normalizeSeismicDevices = data => {
+    const rawDevices = Array.isArray(data?.devices) && data.devices.length
+      ? data.devices
+      : data?.device
+        ? [data.device]
+        : []
+    return rawDevices
+      .map(device => {
+        const deviceId = String(device?.deviceId ?? '').trim()
+        const telemetry = data?.status?.telemetry?.[deviceId] || {}
+        const lng = Number(device?.lng ?? device?.longitude ?? telemetry.longitude)
+        const lat = Number(device?.lat ?? device?.latitude ?? telemetry.latitude)
+        const height = Number(device?.height ?? device?.height_m ?? telemetry.height ?? 0)
+        if (!deviceId || !Number.isFinite(lng) || !Number.isFinite(lat)) return null
+        const displayLabel =
+          device?.displayName ||
+          (deviceId === '5200369' ? `地震 ${deviceId}` : device?.name || `地震 ${deviceId}`)
+        return {
+          ...device,
+          deviceId,
+          lng,
+          lat,
+          height: Number.isFinite(height) ? height : 0,
+          displayLabel,
+        }
+      })
+      .filter(Boolean)
+  }
+
   const removeSeismicLayer = () => {
     loadTokens.seismic += 1
+    lastSeismicDeviceKey = null
     removeDataSource(FEED_SOURCE_NAMES.seismic)
     destroyPickHandler('seismic')
   }
 
-  const addSeismicLayer = async () => {
+  const setSeismicDevices = async deviceIds => {
     const v = getViewer()
     if (!v?.dataSources) return
-    removeSeismicLayer()
+    const filter = Array.isArray(deviceIds) ? new Set(deviceIds.map(id => String(id))) : null
+    const deviceKey = filter ? [...filter].sort().join('|') : '*'
+    if (deviceKey === lastSeismicDeviceKey) return
     const token = ++loadTokens.seismic
+    removeDataSource(FEED_SOURCE_NAMES.seismic)
+    if (filter && !filter.size) {
+      lastSeismicDeviceKey = ''
+      destroyPickHandler('seismic')
+      return
+    }
+    lastSeismicDeviceKey = deviceKey
     try {
       const data = await fetchMonitoringSeismic()
       if (token !== loadTokens.seismic || disposed) return
-      if (!data?.ok) throw new Error(data?.error || '地震动数据不可用')
-      const deviceId = data.device?.deviceId || data.status?.primaryDeviceId || 5200369
-      const telemetry = data.status?.telemetry?.[String(deviceId)] || {}
-      const lng = Number(data.device?.lng ?? telemetry.longitude)
-      const lat = Number(data.device?.lat ?? telemetry.latitude)
-      const height = Number(data.device?.height ?? telemetry.height ?? 0)
-      if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
-        throw new Error(`地震动设备 ${deviceId} 缺少有效经纬度`)
+      if (!data?.ok) throw new Error(data?.error || '地震数据不可用')
+      const devices = normalizeSeismicDevices(data)
+      const selected = filter ? devices.filter(device => filter.has(String(device.deviceId))) : devices
+      if (!selected.length) {
+        lastSeismicDeviceKey = null
+        destroyPickHandler('seismic')
+        return
       }
 
-      removeDataSource(FEED_SOURCE_NAMES.seismic)
       const dataSource = new Cesium.CustomDataSource(FEED_SOURCE_NAMES.seismic)
-      dataSource.entities.add({
-        id: `feed_seismic_${deviceId}`,
-        name: `地震 ${deviceId}`,
-        isFeedSeismic: true,
-        hasDedicatedPopup: true,
-        feedSeismicDeviceId: deviceId,
-        position: Cesium.Cartesian3.fromDegrees(lng, lat, Number.isFinite(height) ? height : 0),
-        ...markerStyle(`地震 ${deviceId}`),
+      const points = []
+      selected.forEach(device => {
+        points.push({ lon: device.lng, lat: device.lat })
+        dataSource.entities.add({
+          id: `feed_seismic_${device.deviceId}`,
+          name: device.displayLabel,
+          isFeedSeismic: true,
+          hasDedicatedPopup: true,
+          feedSeismicDeviceId: device.deviceId,
+          position: Cesium.Cartesian3.fromDegrees(device.lng, device.lat, device.height),
+          ...markerStyle(device.displayLabel),
+        })
       })
       v.dataSources.add(dataSource)
       ensurePickHandler('seismic')
-      flyToPoint(lng, lat, 12000)
-      ElMessage.success(`已加载地震动设备 ${deviceId}`)
+      if (points.length > 1) flyToPoints(points)
+      else flyToPoint(points[0].lon, points[0].lat, 12000)
+      ElMessage.success(`已加载地震设备（${selected.map(device => device.displayLabel).join('、')}）`)
     } catch (error) {
+      if (token === loadTokens.seismic) lastSeismicDeviceKey = null
       if (token === loadTokens.seismic && !disposed) {
         ElMessage.error(`加载地震图层失败：${error?.message || error}`)
       }
     }
+  }
+
+  const addSeismicLayer = () => {
+    lastSeismicDeviceKey = null
+    return setSeismicDevices(null)
   }
 
   const removeGnssLayer = () => {
@@ -274,6 +323,7 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
   return {
     addWeatherLayer,
     addSeismicLayer,
+    setSeismicDevices,
     addGnssLayer,
     removeWeatherLayer,
     removeSeismicLayer,

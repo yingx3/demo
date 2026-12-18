@@ -7,15 +7,17 @@ export async function fetchMonitoringWeather() {
   return data
 }
 
-export async function fetchMonitoringSeismic() {
-  const { data } = await axios.get(`${BASE}/seismic`)
+export async function fetchMonitoringSeismic(deviceId) {
+  const params = deviceId ? { deviceId } : {}
+  const { data } = await axios.get(`${BASE}/seismic`, { params })
   return data
 }
 
-export async function fetchMonitoringSeismicWave(file, max = 4000) {
-  const { data } = await axios.get(`${BASE}/seismic/wave`, {
-    params: { file, max },
-  })
+export async function fetchMonitoringSeismicWave(file, max = 4000, options = {}) {
+  const params = { file, max }
+  if (options?.deviceId) params.deviceId = options.deviceId
+  if (options?.fileId) params.fileId = options.fileId
+  const { data } = await axios.get(`${BASE}/seismic/wave`, { params })
   return data
 }
 
@@ -23,8 +25,11 @@ export async function fetchMonitoringGnss() {
   const { data } = await axios.get(`${BASE}/gnss`)
   return data
 }
-export async function predictMonitoringSeismic(file) {
-  const { data } = await axios.post(`${BASE}/seismic/predict`, { file })
+export async function predictMonitoringSeismic(file, options = {}) {
+  const payload = { file }
+  if (options?.deviceId) payload.deviceId = options.deviceId
+  if (options?.fileId) payload.fileId = options.fileId
+  const { data } = await axios.post(`${BASE}/seismic/predict`, payload)
   return data
 }
 export async function fetchMonitoringWeatherHistory(params) {
