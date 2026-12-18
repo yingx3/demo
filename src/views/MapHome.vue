@@ -842,6 +842,16 @@ import {
 } from '../utils/riskSourceOverlay.js'
 import { buildAvainitFrames } from '../utils/avainitFrames.js'
 import {
+  AVAINIT_REGION_DEEP_COLOR,
+  AVAINIT_REGION_DYNAMICS_ALPHA,
+  AVAINIT_REGION_FADE_END_ALPHA,
+  AVAINIT_REGION_FADE_MS,
+  AVAINIT_REGION_FADE_START_ALPHA,
+  AVAINIT_REGION_LIGHT_COLOR,
+  avainitRegionFadeAlpha,
+  avainitRegionFadeProgress,
+} from '../utils/avainitRegionFade.js'
+import {
   clampPlaybackFrameIndex,
   displayToLogicalFrame,
   logicalToDisplayFrame,
@@ -2942,9 +2952,107 @@ function showSdpResultLayer(sdpResult) {
   img.src = `data:image/png;base64,${imageBase64}`
 }
 
+// 失稳源区做 3 秒浅红→深红渐显；动力学帧接管后降低填充透明度，避免遮挡结果。
 let avainitRegionEntities = []
+let avainitRegionAnimationSession = 0
+let avainitRegionAnimationRaf = 0
+let avainitRegionAnimatedJobId = ''
+let avainitRegionUnstable = false
 
-const clearAvainitRegionEntities = () => {
+const requestAvainitSceneRender = () => {
+  try {
+    viewer.value?.scene?.requestRender?.()
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+const cancelAvainitRegionAnimation = () => {
+  avainitRegionAnimationSession += 1
+  if (avainitRegionAnimationRaf) {
+    window.cancelAnimationFrame(avainitRegionAnimationRaf)
+    avainitRegionAnimationRaf = 0
+  }
+}
+
+const setAvainitPolygonStyle = (polygonEntity, fillColor, fillAlpha, outlineColor) => {
+  if (!polygonEntity?.polygon) return
+  polygonEntity.polygon.material = new Cesium.ColorMaterialProperty(
+    fillColor.withAlpha(fillAlpha),
+  )
+  polygonEntity.polygon.outlineColor = outlineColor
+}
+
+const startAvainitPolygonAnimation = polygonEntity => {
+  if (!polygonEntity?.polygon) return false
+  cancelAvainitRegionAnimation()
+  const session = avainitRegionAnimationSession
+  const startedAt = performance.now()
+  const lightColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_LIGHT_COLOR)
+  const deepColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_DEEP_COLOR)
+  const stateAt = elapsed => {
+    const progress = avainitRegionFadeProgress(elapsed, AVAINIT_REGION_FADE_MS)
+    return {
+      fill: Cesium.Color.lerp(lightColor, deepColor, progress, new Cesium.Color()).withAlpha(
+        avainitRegionFadeAlpha(progress),
+      ),
+      outline: Cesium.Color.lerp(lightColor, deepColor, progress, new Cesium.Color()),
+    }
+  }
+
+  polygonEntity.polygon.material = new Cesium.ColorMaterialProperty(
+    new Cesium.CallbackProperty(() => {
+      if (session !== avainitRegionAnimationSession) {
+        return deepColor.withAlpha(AVAINIT_REGION_FADE_END_ALPHA)
+      }
+      return stateAt(performance.now() - startedAt).fill
+    }, false),
+  )
+  polygonEntity.polygon.outlineColor = new Cesium.CallbackProperty(() => {
+    if (session !== avainitRegionAnimationSession) return deepColor
+    return stateAt(performance.now() - startedAt).outline
+  }, false)
+  requestAvainitSceneRender()
+
+  const tick = () => {
+    if (session !== avainitRegionAnimationSession) return
+    requestAvainitSceneRender()
+    if (performance.now() - startedAt < AVAINIT_REGION_FADE_MS) {
+      avainitRegionAnimationRaf = window.requestAnimationFrame(tick)
+      return
+    }
+    avainitRegionAnimationRaf = 0
+    if (avainitRegionEntities.includes(polygonEntity)) {
+      setAvainitPolygonStyle(
+        polygonEntity,
+        deepColor,
+        AVAINIT_REGION_FADE_END_ALPHA,
+        deepColor,
+      )
+    }
+    requestAvainitSceneRender()
+  }
+  avainitRegionAnimationRaf = window.requestAnimationFrame(tick)
+  return true
+}
+
+const settleAvainitRegionForFrames = () => {
+  if (!avainitRegionUnstable || !avainitRegionEntities.length) return
+  cancelAvainitRegionAnimation()
+  const polygonEntity = avainitRegionEntities.find(entity => entity?.id === 'avainit_region')
+  if (!polygonEntity?.polygon) return
+  const deepColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_DEEP_COLOR)
+  setAvainitPolygonStyle(
+    polygonEntity,
+    deepColor,
+    AVAINIT_REGION_DYNAMICS_ALPHA,
+    deepColor.withAlpha(0.9),
+  )
+  requestAvainitSceneRender()
+}
+
+const clearAvainitRegionEntities = ({ resetAnimatedKey = false } = {}) => {
+  cancelAvainitRegionAnimation()
   const v = viewer.value
   if (v) {
     avainitRegionEntities.forEach(entity => {
@@ -2964,6 +3072,8 @@ const clearAvainitRegionEntities = () => {
     }
   }
   avainitRegionEntities = []
+  avainitRegionUnstable = false
+  if (resetAnimatedKey) avainitRegionAnimatedJobId = ''
 }
 
 // 冰岩崩启动模型：不再绘制 FoS 曲线，改为"源区轮廓 + 稳定性标记 + 启动动画"
@@ -2977,12 +3087,37 @@ function showBeddingFos(payload) {
   const region = result.region || {}
   const minFos = Number(result.minFos)
   const stable = result.stable !== false && !(minFos < 1)
+  const unstable = !stable
   const polygon = Array.isArray(region.polygon) ? region.polygon : []
   const lon = Number(region.centroidLon)
   const lat = Number(region.centroidLat)
-  const color = stable ? Cesium.Color.LIME : Cesium.Color.RED
+  const markerColor = stable ? Cesium.Color.LIME : Cesium.Color.RED
+  const animationKey = String(
+    result.jobId ||
+      `${region.centroidLon ?? ''}|${region.centroidLat ?? ''}|${region.area ?? ''}|${polygon.length}`,
+  ).trim()
+  const shouldAnimateUnstable =
+    unstable && (!animationKey || animationKey !== avainitRegionAnimatedJobId)
+  const unstableLightColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_LIGHT_COLOR)
+  const unstableDeepColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_DEEP_COLOR)
+  const polygonColor = stable
+    ? Cesium.Color.LIME
+    : shouldAnimateUnstable
+      ? unstableLightColor
+      : unstableDeepColor
+  const polygonAlpha = stable
+    ? 0.22
+    : shouldAnimateUnstable
+      ? AVAINIT_REGION_FADE_START_ALPHA
+      : AVAINIT_REGION_FADE_END_ALPHA
+  const polygonOutlineColor = stable
+    ? Cesium.Color.LIME
+    : shouldAnimateUnstable
+      ? unstableLightColor
+      : unstableDeepColor
 
   clearAvainitRegionEntities()
+  avainitRegionUnstable = unstable
   const v = viewer.value
 
   // 贴地绘制源区范围
@@ -2990,19 +3125,22 @@ function showBeddingFos(payload) {
     const cartesians = polygon.map(p =>
       Cesium.Cartesian3.fromDegrees(Number(p[0]), Number(p[1])),
     )
-    avainitRegionEntities.push(
-      v.entities.add({
-        id: 'avainit_region',
-        polygon: {
-          hierarchy: new Cesium.PolygonHierarchy(cartesians),
-          material: color.withAlpha(0.22),
-          outline: true,
-          outlineColor: color,
-          outlineWidth: 2,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-        },
-      }),
-    )
+    const polygonEntity = v.entities.add({
+      id: 'avainit_region',
+      polygon: {
+        hierarchy: new Cesium.PolygonHierarchy(cartesians),
+        material: new Cesium.ColorMaterialProperty(polygonColor.withAlpha(polygonAlpha)),
+        outline: true,
+        outlineColor: polygonOutlineColor,
+        outlineWidth: 2,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+      },
+    })
+    avainitRegionEntities.push(polygonEntity)
+    if (unstable && shouldAnimateUnstable) {
+      avainitRegionAnimatedJobId = animationKey
+      startAvainitPolygonAnimation(polygonEntity)
+    }
   }
 
   // 源区中心：稳定性标记
@@ -3014,7 +3152,7 @@ function showBeddingFos(payload) {
         position: Cesium.Cartesian3.fromDegrees(lon, lat, ground + 60),
         point: {
           pixelSize: 14,
-          color,
+          color: markerColor,
           outlineColor: Cesium.Color.WHITE,
           outlineWidth: 2,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
@@ -3025,7 +3163,7 @@ function showBeddingFos(payload) {
             (stable ? ' · 稳定' : ' · 失稳') +
             ' (minFoS=' + (Number.isFinite(minFos) ? minFos.toFixed(2) : '—') + ')',
           font: '13px sans-serif',
-          fillColor: color,
+          fillColor: markerColor,
           showBackground: true,
           backgroundColor: new Cesium.Color(0, 0, 0, 0.6),
           pixelOffset: new Cesium.Cartesian2(0, -28),
@@ -3059,6 +3197,7 @@ function showBeddingFos(payload) {
         field: 'solid',
         globalMax: Number(field.maxValue) || 1e-6,
       }
+      if (!shouldAnimateUnstable) settleAvainitRegionForFrames()
       betaLayers(
         { result: { status: 'ok', meta, bbox: meta.bbox, frameCount: built.frames.length } },
         label + ' · 源区启动',
@@ -3071,6 +3210,7 @@ function showBeddingFos(payload) {
 
   // 兼容旧后端：直接返回 animation 的情况
   if (result.animation) {
+    if (!shouldAnimateUnstable) settleAvainitRegionForFrames()
     betaLayers({ result: result.animation }, label + ' · 源区启动')
   } else if (v) {
     // 稳定：直接定位到源区
@@ -4472,11 +4612,14 @@ const alphaLayers = payload =>
     opacity: payload?.opacity,
   })
 // 冰岩崩动力学模型（python_port）复用 beta 的 ASC 帧渲染链路
-const proLayers = payload => betaLayers(payload, '冰岩崩动力学模型', {
-  use3D: payload?.use3D !== false,
-  volumeMode: payload?.volumeMode,
-  opacity: payload?.opacity,
-})
+const proLayers = payload => {
+  if (payload?.result?.status === 'ok') settleAvainitRegionForFrames()
+  return betaLayers(payload, '冰岩崩动力学模型', {
+    use3D: payload?.use3D !== false,
+    volumeMode: payload?.volumeMode,
+    opacity: payload?.opacity,
+  })
+}
 const kuijueLayers = payload => betaLayers(payload, payload?.label || '堵江溃决灾害链模型', {
   use3D: payload?.use3D !== false,
   volumeMode: payload?.volumeMode,
@@ -11064,7 +11207,7 @@ const cleanentity = () => {
     handler_seismic.value.destroy()
   }
   handler_seismic.value = ''
-  clearAvainitRegionEntities()
+  clearAvainitRegionEntities({ resetAnimatedKey: true })
   const bedE = viewer.value.entities.getById('bedding_avainit')
   if (bedE) viewer.value.entities.remove(bedE)
   // 11. 停止测量工具并清除测量图形
