@@ -3392,6 +3392,14 @@ let dynamics3DRenderer = null
 let betaFrameTimer = null
 // 每次 beta 渲染的序号：转换/采样是异步的，用序号丢弃过期的调用
 let betaRunId = 0
+let betaMeshProgressMessage = null
+
+function closeBetaMeshProgressMessage() {
+  try {
+    betaMeshProgressMessage?.close?.()
+  } catch (error) {}
+  betaMeshProgressMessage = null
+}
 
 // ---- 动力学结果统一播放器状态 ----
 const dynamicsPlayback = reactive({
@@ -3761,6 +3769,7 @@ function drawRegulationZones(edits) {
 }
 
 function cleanupBetaRenderer() {
+  closeBetaMeshProgressMessage()
   resetDynamicsPlayback()
   stopHeatmapCycle()
   clearBetaDrape()
@@ -4111,6 +4120,54 @@ async function tryRenderDynamics3D(result, label, options = {}) {
     legendLayers.value.push({ id: BETA_FLOW_LEGEND_ID, ...flowLegend, gradient: legendGradient(flowLegend) })
   }
 
+  let firstFrameViewApplied = false
+  let lastMeshProgressAt = 0
+  let lastMeshProgressPercent = -1
+
+  const closeMeshProgress = closeBetaMeshProgressMessage
+
+  const applyFirstFrameView = paletteInfo => {
+    if (runId !== betaRunId || firstFrameViewApplied) return
+    firstFrameViewApplied = true
+    flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]))
+    drawRegulationZones(meta.terrainEdits)
+    applyFlowLegend(paletteInfo || null)
+    try {
+      viewer.value?.scene?.requestRender?.()
+    } catch (error) {}
+  }
+
+  const showMeshProgress = info => {
+    if (runId !== betaRunId) return
+    const displayTotal = Math.max(1, Number(info?.displayTotal) || 1)
+    const displayBuilt = Math.max(0, Number(info?.displayBuilt) || 0)
+    const percent = Math.min(100, Math.round((displayBuilt / displayTotal) * 100))
+    const isFirst = info?.phase === 'first-frame'
+    const now = performance.now()
+    if (
+      !isFirst &&
+      displayBuilt < displayTotal &&
+      now - lastMeshProgressAt < 350 &&
+      percent - lastMeshProgressPercent < 5
+    ) {
+      return
+    }
+    if (!isFirst && percent === lastMeshProgressPercent && displayBuilt < displayTotal) return
+    lastMeshProgressAt = now
+    lastMeshProgressPercent = percent
+    closeMeshProgress()
+    const logicalTotal = Math.max(0, Number(info?.logicalTotal) || 0)
+    const logicalLoaded = Math.max(0, Number(info?.logicalLoaded) || 0)
+    betaMeshProgressMessage = ElMessage({
+      message: isFirst
+        ? `三维首帧已显示，正在后台准备后续帧 1/${logicalTotal}`
+        : `三维网格准备中 ${percent}%（${logicalLoaded}/${logicalTotal} 帧）`,
+      type: 'info',
+      duration: 0,
+      showClose: false,
+    })
+  }
+
   const handlePlaybackDataUpdate = info => {
     if (runId !== betaRunId) return
     updateDynamicsPlaybackFrame({
@@ -4162,14 +4219,18 @@ async function tryRenderDynamics3D(result, label, options = {}) {
     })
     renderer.play(options.frameDurationMs || 240)
     dynamicsPlayback.playing = logicalFrameCount > 1
-    flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]))
-    // 最新三维渲染成功后同样保留拦挡/开槽调控范围示意。
-    drawRegulationZones(meta.terrainEdits)
-    const firstFrameTime = Number(meta.frameLabels?.[0])
-    const initialPalette = options.paletteProvider
-      ? options.paletteProvider(Number.isFinite(firstFrameTime) ? firstFrameTime : 0, 0, result.frameFiles?.[0])
-      : null
-    applyFlowLegend(initialPalette)
+    if (!firstFrameViewApplied) {
+      flyToResultRect(Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]))
+      // 最新三维渲染成功后同样保留拦挡/开槽调控范围示意。
+      drawRegulationZones(meta.terrainEdits)
+      const firstFrameTime = Number(meta.frameLabels?.[0])
+      const initialPalette = options.paletteProvider
+        ? options.paletteProvider(Number.isFinite(firstFrameTime) ? firstFrameTime : 0, 0, result.frameFiles?.[0])
+        : null
+      applyFlowLegend(initialPalette)
+      firstFrameViewApplied = true
+    }
+    closeMeshProgress()
     ElMessage.closeAll()
     ElMessage({ message: label + ' 三维渲染完成', type: 'success', duration: 2000 })
     return true
@@ -4190,10 +4251,26 @@ async function tryRenderDynamics3D(result, label, options = {}) {
         onDataUpdate: handlePlaybackDataUpdate,
       },
     })
-    await renderer.load()
+    dynamics3DRenderer = renderer
+    await renderer.loadProgressive({
+      onFirstFrame: info => {
+        applyFirstFrameView(info?.palette || null)
+      },
+      onProgress: info => {
+        if (runId !== betaRunId) return
+        if (info?.phase === 'first-frame' && !firstFrameViewApplied) {
+          applyFirstFrameView(info.palette || null)
+        }
+        showMeshProgress(info)
+      },
+    })
     return finish(renderer)
   } catch (meshError) {
     renderer?.destroy?.()
+    if (dynamics3DRenderer === renderer) dynamics3DRenderer = null
+    if (runId !== betaRunId) return true
+    closeMeshProgress()
+    firstFrameViewApplied = false
     console.warn('[betaLayers] 网格三维渲染失败，切换体积射线:', meshError)
   }
 

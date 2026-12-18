@@ -41,6 +41,7 @@ export class AscMeshRenderer {
     this.frameLabels = this.model.frameLabels || []
     this.framePaletteInfos = []
     this.terrainGrid = null
+    this.preparedTerrainGrid = null
     this.frameStates = []
     this.currentIndex = -1
     this.playing = false
@@ -67,6 +68,7 @@ export class AscMeshRenderer {
       this.fetchText(this.model.terrainUrl),
       ...this.model.frameUrls.map(url => this.fetchText(url)),
     ])
+    this.preparedTerrainGrid = null
     this.terrainGrid = parseASC(terrainText)
     const sourceGrids = frameTexts.map(parseASC)
     await this.alignTerrainToViewer(this.terrainGrid)
@@ -84,6 +86,139 @@ export class AscMeshRenderer {
       throw new Error('ASC mesh contains no renderable frames')
     }
     this.setFrameVisual(0)
+    return this
+  }
+
+  /** 首帧优先：先显示第 1 帧，再按顺序后台准备其余帧和过渡帧。 */
+  async loadProgressive({ onFirstFrame, onProgress } = {}) {
+    if (this.destroyed) return this
+    const logicalCount = this.logicalFrameCount
+    if (!logicalCount) throw new Error('ASC mesh contains no renderable frames')
+    const transitionSteps = Math.max(0, Number(this.transitionSteps) || 0)
+    const displayCount = logicalCount + Math.max(0, logicalCount - 1) * transitionSteps
+    this.frameStates = new Array(displayCount).fill(null)
+    this.framePaletteInfos = new Array(displayCount).fill(null)
+
+    const paletteCache = new Array(logicalCount)
+    const getPalette = index => {
+      if (!(index in paletteCache)) paletteCache[index] = this.resolvePalette(index)
+      return paletteCache[index]
+    }
+    const report = payload => {
+      onProgress?.({
+        logicalTotal: logicalCount,
+        displayTotal: displayCount,
+        ...payload,
+      })
+    }
+    const buildDisplayState = async (grid, frameIndex, displayIndex, palette) => {
+      if (this.destroyed) return null
+      const decorated = this.decorateFrame(grid, frameIndex, palette)
+      this.framePaletteInfos[displayIndex] = decorated.palette || null
+      const geometry = await this.buildFrameGeometry(decorated)
+      if (this.destroyed) return null
+      const state = geometry ? this.createPrimitive(geometry, decorated.palette) : null
+      this.frameStates[displayIndex] = state
+      return state
+    }
+
+    const [terrainText, firstFrameText] = await Promise.all([
+      this.fetchText(this.model.terrainUrl),
+      this.fetchText(this.model.frameUrls[0]),
+    ])
+    if (this.destroyed) return this
+    this.preparedTerrainGrid = null
+    this.terrainGrid = parseASC(terrainText)
+    await this.alignTerrainToViewer(this.terrainGrid)
+    if (this.destroyed) return this
+
+    let previousGrid = parseASC(firstFrameText)
+    const firstPalette = getPalette(0)
+    const firstState = await buildDisplayState(previousGrid, 0, 0, firstPalette)
+    if (this.destroyed) return this
+    if (firstState) {
+      this.setFrameVisual(0)
+      onFirstFrame?.({
+        logicalIndex: 0,
+        displayIndex: 0,
+        frameCount: logicalCount,
+        displayFrameCount: displayCount,
+        palette: firstPalette,
+      })
+    }
+    report({
+      phase: firstState ? 'first-frame' : 'frames',
+      logicalLoaded: 1,
+      displayBuilt: firstState ? 1 : 0,
+      index: 0,
+      displayIndex: 0,
+    })
+
+    const pending = new Map()
+    let nextFetch = 1
+    const concurrency = Math.max(1, Math.min(3, logicalCount - 1))
+    const schedule = () => {
+      while (nextFetch < logicalCount && pending.size < concurrency) {
+        const index = nextFetch
+        nextFetch += 1
+        pending.set(
+          index,
+          this.fetchText(this.model.frameUrls[index]).then(
+            text => ({ ok: true, text }),
+            error => ({ ok: false, error }),
+          ),
+        )
+      }
+    }
+    schedule()
+
+    for (let frameIndex = 1; frameIndex < logicalCount; frameIndex += 1) {
+      const fetched = await pending.get(frameIndex)
+      pending.delete(frameIndex)
+      schedule()
+      if (this.destroyed) return this
+      if (!fetched?.ok) {
+        throw fetched?.error || new Error(`ASC mesh frame load failed: ${this.model.frameUrls[frameIndex]}`)
+      }
+      const currentGrid = parseASC(fetched.text)
+      const previousPalette = getPalette(frameIndex - 1)
+      const currentPalette = getPalette(frameIndex)
+
+      if (transitionSteps > 0) {
+        for (let step = 1; step <= transitionSteps; step += 1) {
+          if (this.destroyed) return this
+          const ratio = step / (transitionSteps + 1)
+          const displayIndex = (frameIndex - 1) * (transitionSteps + 1) + step
+          const interpolated = {
+            ncols: previousGrid.ncols,
+            nrows: previousGrid.nrows,
+            values: interpolateDepthFrames(
+              previousGrid.values,
+              currentGrid.values,
+              ratio,
+            ),
+          }
+          const palette = interpolatePaletteInfo(previousPalette, currentPalette, ratio)
+          await buildDisplayState(interpolated, frameIndex - 1, displayIndex, palette)
+        }
+      }
+      if (this.destroyed) return this
+      const displayIndex = frameIndex * (transitionSteps + 1)
+      await buildDisplayState(currentGrid, frameIndex, displayIndex, currentPalette)
+      previousGrid = currentGrid
+      report({
+        phase: 'frames',
+        logicalLoaded: frameIndex + 1,
+        displayBuilt: displayIndex + 1,
+        index: frameIndex,
+        displayIndex,
+      })
+    }
+
+    if (this.destroyed) return this
+    if (!this.frameStates.some(Boolean)) {
+      throw new Error('ASC mesh contains no renderable frames')
+    }
     return this
   }
 
@@ -161,6 +296,7 @@ export class AscMeshRenderer {
       return
     }
 
+    if (this.destroyed) return
     const sampledHeights = sampled.map(point => Number(point?.height))
     const valid = sampledHeights.filter(Number.isFinite).length
     if (valid < sampledHeights.length * 0.25) {
@@ -201,11 +337,18 @@ export class AscMeshRenderer {
     )
   }
 
+  getPreparedTerrainGrid() {
+    if (!this.preparedTerrainGrid) {
+      this.preparedTerrainGrid = this.prepareGrid(this.terrainGrid)
+    }
+    return this.preparedTerrainGrid
+  }
+
   async buildFrameGeometry(depthGrid) {
     if (depthGrid.ncols !== this.terrainGrid.ncols || depthGrid.nrows !== this.terrainGrid.nrows) {
       throw new Error('terrain and flow mesh grids do not match')
     }
-    const terrainValues = this.prepareGrid(this.terrainGrid)
+    const terrainValues = this.getPreparedTerrainGrid()
     const depthValues = this.prepareGrid(depthGrid)
     const mesh = buildAscMeshGeometry({
       terrain: terrainValues,
@@ -407,6 +550,8 @@ export class AscMeshRenderer {
     }
     this.frameStates = []
     this.framePaletteInfos = []
+    this.terrainGrid = null
+    this.preparedTerrainGrid = null
   }
 }
 
