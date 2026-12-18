@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium'
 import {
+  computeVqTrial,
   ICE_ROCK_CODE_LABELS,
   ICE_ROCK_EVIDENCE_STYLES,
   ICE_ROCK_ORIGIN_COLORS,
@@ -408,31 +409,22 @@ export function createIceRockRiskLayerManager({
     const relatedTrial = trialByPointId.get(normalizeCompareId(props.pt_id)) || null
     const useTrial = relatedTrial || props
     const referenceVolume = Number(props.reference_vol_m3)
+    const computedTrial = computeVqTrial(useTrial.vol_m3, useTrial.q_m3s)
+    const vqConclusion =
+      useTrial.vq_grade ||
+      computedTrial?.gradeLabel ||
+      (useTrial.vol_m3 && useTrial.q_m3s ? '已输入 V/Q' : '尚未试算')
     const rows = [
       ['点位编号', safeText(props.pt_id)],
       ['跨批关联编号', safeText(props.ref_id)],
       ['所属斜坡单元', `SU_${safeText(props.su_id)}`],
-      ['风险源类型', safeText(props.type_cn)],
-      ['来源', safeText(props.origin_cn || ICE_ROCK_ORIGIN_LABELS[origin] || origin)],
-      ['时间或来源说明', safeText(props.time_desc)],
       ['经度', safeFormat(props.lon)],
       ['纬度', safeFormat(props.lat)],
-      ['滑坡易发等级', safeText(props.susc_cn)],
-      ['冰川最大流速 (m/a)', safeFormat(props.v_max)],
-      ['后端汇水面积比', safeFormat(props.rear_rat)],
-      ['具备连续缓坡', formatBoolean(props.has_flat)],
-      ['陡坡源斑面积 (km²)', safeFormat(props.src_km2)],
-      ['参考失稳体积', Number.isFinite(referenceVolume) && referenceVolume > 0 ? `${safeFormat(referenceVolume / 10000)} 万m³` : '—'],
-      ['参考体积来源', safeText(props.reference_vol_source)],
+      ['滑坡易发等级', safeText(props.susc_cn || ICE_ROCK_SUSC_LABELS[props.susc_lvl])],
       ['试算体积 V (m³)', safeFormat(useTrial.vol_m3)],
       ['主河年径流 Q (m³/s)', safeFormat(useTrial.q_m3s)],
-      ['堵江试算结论', safeText(useTrial.vq_grade || (useTrial.vol_m3 && useTrial.q_m3s ? '已输入 V/Q' : '尚未试算'))],
+      ['堵江试算结论', safeText(vqConclusion)],
     ]
-    if (Number.isFinite(referenceVolume) && referenceVolume > 0) {
-      rows[13] = ['参考失稳体积', `${safeFormat(referenceVolume / 10000)} 万m³`]
-    } else {
-      rows[13] = ['参考失稳体积', '—（需手动填写 V）']
-    }
     const actions = []
     if (props.su_id) {
       actions.push({
@@ -456,8 +448,8 @@ export function createIceRockRiskLayerManager({
       badgeColor: ICE_ROCK_ORIGIN_COLORS[origin] || '#38bdf8',
       rows,
       hint: Number.isFinite(referenceVolume) && referenceVolume > 0
-        ? '可打开 V–Q 堵江试算并一键带入参考体积；原始上传文件不会被修改。'
-        : '该点位没有参考失稳体积，请在 V–Q 堵江试算中手动填写 V 与 Q。',
+        ? '已预置演示 V/Q（V 采用参考失稳体积），可打开 V–Q 堵江试算手动调整；原始上传文件不会被修改。'
+        : '已预置演示 V/Q，可打开 V–Q 堵江试算手动调整；原始上传文件不会被修改。',
       actions,
     })
   }

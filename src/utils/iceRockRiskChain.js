@@ -1,3 +1,5 @@
+import { ICE_ROCK_VQ_PRESETS } from '../config/iceRockRiskVqPresets.js'
+
 export const ICE_ROCK_MODEL_NAME = '冰岩崩灾害链风险源判识模型'
 
 export const ICE_ROCK_SUSC_LABELS = Object.freeze({
@@ -448,6 +450,18 @@ export function prepareIceRockResultData({
     const lon = toFiniteNumber(pickValue(props, ['lon', 'LON', '经度_WGS84'])) ?? detail.lon ?? geomLon
     const lat = toFiniteNumber(pickValue(props, ['lat', 'LAT', '纬度_WGS84'])) ?? detail.lat ?? geomLat
     const refVol = detail.reference_vol_m3 ?? toFiniteNumber(pickValue(props, ['reference_vol_m3']))
+    const vqPreset = ICE_ROCK_VQ_PRESETS[ptId] || null
+    const volM3 = [
+      pickValue(props, ['vol_m3', 'VOL_M3']),
+      detail.vol_m3,
+      vqPreset?.vol_m3,
+    ].map(toFiniteNumber).find(value => value !== null && value > 0) ?? null
+    const qM3s = [
+      pickValue(props, ['q_m3s', 'Q_M3S']),
+      detail.q_m3s,
+      vqPreset?.q_m3s,
+    ].map(toFiniteNumber).find(value => value !== null && value > 0) ?? null
+    const vqTrial = computeVqTrial(volM3, qM3s)
     const normalized = {
       ...props,
       ...detail,
@@ -470,8 +484,13 @@ export function prepareIceRockResultData({
       src_km2: zone.src_km2 ?? audit.src_km2 ?? null,
       rear_km2: zone.rear_km2 ?? audit.rear_km2 ?? null,
       flat_km2: zone.flat_km2 ?? audit.flat_km2 ?? null,
-      vol_m3: toFiniteNumber(pickValue(props, ['vol_m3', 'VOL_M3'])) ?? detail.vol_m3 ?? null,
-      q_m3s: toFiniteNumber(pickValue(props, ['q_m3s', 'Q_M3S'])) ?? detail.q_m3s ?? null,
+      vol_m3: volM3,
+      q_m3s: qM3s,
+      vq_grade: String(props.vq_grade || detail.vq_grade || vqTrial?.gradeLabel || '').trim(),
+      vq_grade_key: String(props.vq_grade_key || detail.vq_grade_key || vqTrial?.gradeKey || '').trim(),
+      vq_ratio: toFiniteNumber(props.vq_ratio) ?? toFiniteNumber(detail.vq_ratio) ?? vqTrial?.ratio ?? null,
+      vq_badge_color: String(props.vq_badge_color || detail.vq_badge_color || vqTrial?.badgeColor || '').trim(),
+      vq_preset_source: vqPreset?.vol_source || '',
       reference_vol_m3: refVol,
       reference_vol_10k: detail.reference_vol_10k ?? (refVol !== null ? refVol / 10000 : null),
       reference_vol_source: String(detail.reference_vol_source || pickValue(props, ['reference_vol_source']) || '').trim(),

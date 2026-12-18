@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { ICE_ROCK_VQ_PRESETS } from '../config/iceRockRiskVqPresets.js'
 import assert from 'node:assert/strict'
 import {
   ICE_ROCK_MODEL_NAME,
@@ -60,6 +61,21 @@ test('buildVqPropertyPatch stores the trial values for map popups', () => {
   assert.equal(patch.vq_grade, trial.gradeLabel)
 })
 
+test('demo V-Q presets cover all 20 risk points and produce damming grades', () => {
+  const ids = Object.keys(ICE_ROCK_VQ_PRESETS)
+  assert.equal(ids.length, 20)
+  const grades = new Set()
+  for (let index = 1; index <= 20; index += 1) {
+    const preset = ICE_ROCK_VQ_PRESETS[String(index)]
+    assert.ok(preset)
+    assert.ok(preset.vol_m3 > 0)
+    assert.ok(preset.q_m3s > 0)
+    const trial = computeVqTrial(preset.vol_m3, preset.q_m3s)
+    assert.ok(trial?.gradeLabel)
+    grades.add(trial.gradeKey)
+  }
+  assert.deepEqual([...grades].sort(), ['high', 'low', 'medium', 'veryHigh', 'veryLow'])
+})
 test('prepareIceRockResultData joins audit CSV and point CSV without changing geometry', () => {
   const poly = { type: 'Polygon', coordinates: [[[95, 29], [95.1, 29], [95.1, 29.1], [95, 29]]] }
   const point = { type: 'Point', coordinates: [95.05, 29.05] }
@@ -87,8 +103,12 @@ test('prepareIceRockResultData joins audit CSV and point CSV without changing ge
   assert.equal(zone.src_km2, 0.1025)
   assert.equal(zone.ratio, 5.3171)
   const pt = prepared.points.features[0].properties
+  const preset19 = ICE_ROCK_VQ_PRESETS['19']
   assert.equal(pt.origin, 'Review')
   assert.equal(pt.reference_vol_m3, 2500000)
+  assert.equal(pt.vol_m3, preset19.vol_m3)
+  assert.equal(pt.q_m3s, preset19.q_m3s)
+  assert.equal(pt.vq_grade, computeVqTrial(preset19.vol_m3, preset19.q_m3s).gradeLabel)
   assert.equal(prepared.summary.slopeCount, 1)
   assert.equal(prepared.summary.reviewCount, 1)
   assert.equal(prepared.summary.withReferenceVolumeCount, 1)
