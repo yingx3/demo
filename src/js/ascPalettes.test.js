@@ -6,6 +6,8 @@ import {
   LAKE_PALETTE,
   interpolatePalette,
   interpolatePaletteInfo,
+  kuijueNotchedPaletteForTime,
+  kuijuePaletteForScenario,
   kuijuePaletteForTime,
   normalizePaletteInfo,
   normalizePalette,
@@ -51,6 +53,13 @@ assert.deepEqual(kuijuePaletteForTime(17).colors.length, 5)
 assert.equal(kuijuePaletteForTime(17).title, '泥石流—堰塞湖过渡水深')
 assert.deepEqual(kuijuePaletteForTime(25).colors, ['#5B9C84', '#41836B', '#286249', '#1C4B3A', '#10352A'])
 assert.deepEqual(kuijuePaletteForTime(290).colors, ['#4F9A82', '#347D66', '#24624C', '#174A38', '#0D3126'])
+assert.equal(kuijueNotchedPaletteForTime(1).phase, 'debris')
+assert.equal(kuijueNotchedPaletteForTime(17).phase, 'notch-transition')
+assert.equal(kuijueNotchedPaletteForTime(25).phase, 'channel')
+assert.equal(kuijueNotchedPaletteForTime(90).title, '河道下泄水深')
+assert.equal(kuijueNotchedPaletteForTime(200).phase, 'downstream')
+assert.equal(kuijuePaletteForScenario('notched_open_channel', 90).phase, 'channel')
+assert.equal(kuijuePaletteForScenario('kuijue_static', 90).phase, 'lake')
 assert.equal(resolveFrameTime([1, 3, 10, 25], 2, 'ignored.asc'), 10)
 assert.equal(resolveFrameTime([], 0, 'Depth12.txt'), 12)
 

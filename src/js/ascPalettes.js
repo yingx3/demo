@@ -137,6 +137,31 @@ export function kuijuePaletteForTime(frameTime) {
   return paletteResult('flood', '溃决洪水水深', FLOOD_COLORS)
 }
 
+export function kuijueNotchedPaletteForTime(frameTime) {
+  const time = Number(frameTime)
+  if (!Number.isFinite(time) || time <= 10) {
+    return paletteResult('debris', '前期泥石流层厚度', DEBRIS_COLORS)
+  }
+  if (time < 25) {
+    const ratio = smoothstep((time - 10) / 15)
+    return paletteResult(
+      'notch-transition',
+      '开槽泄流过渡水深',
+      interpolatedColors(DEBRIS_COLORS, FLOOD_COLORS, ratio),
+    )
+  }
+  if (time <= 180) {
+    return paletteResult('channel', '河道下泄水深', FLOOD_COLORS)
+  }
+  return paletteResult('downstream', '下游衰减水深', FLOOD_COLORS)
+}
+
+export function kuijuePaletteForScenario(scenarioId, frameTime) {
+  const scenario = String(scenarioId || '').trim().toLowerCase()
+  if (scenario === 'notched_open_channel') return kuijueNotchedPaletteForTime(frameTime)
+  return kuijuePaletteForTime(frameTime)
+}
+
 export function resolveFrameTime(frameLabels, index, fileName = '') {
   const label = Number(frameLabels?.[index])
   if (Number.isFinite(label)) return label

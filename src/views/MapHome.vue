@@ -847,7 +847,7 @@ import {
   logicalToDisplayFrame,
   playbackEndDisplayIndex,
 } from '../utils/dynamicsPlayback.js'
-import { kuijuePaletteForTime } from '../js/ascPalettes.js'
+import { kuijuePaletteForScenario } from '../js/ascPalettes.js'
 import {
   computeCesiumFallbackPlan,
   fillMissingHeights,
@@ -4440,7 +4440,8 @@ const kuijueLayers = payload => betaLayers(payload, payload?.label || '堵江溃
   opacity: payload?.opacity,
   verticalExaggeration: payload?.verticalExaggeration ?? 1.0,
   minWetCells: payload?.minWetCells ?? 4,
-  paletteProvider: frameTime => kuijuePaletteForTime(frameTime),
+  paletteProvider: frameTime =>
+    kuijuePaletteForScenario(payload?.result?.meta?.scenarioId, frameTime),
 })
 
 // ===== 断链 / 沿程调控：地图手绘封闭范围 =====

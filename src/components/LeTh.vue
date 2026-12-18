@@ -2594,7 +2594,7 @@
                     <th>运行时间</th>
                     <th>任务号</th>
                     <th>帧数</th>
-                    <th>最大厚度 (m)</th>
+                    <th>最大厚度/水深 (m)</th>
                     <th>工况</th>
                     <th>操作</th>
                   </tr>
@@ -2605,7 +2605,7 @@
                     <td class="history-jobid">{{ item.jobId }}</td>
                     <td>{{ item.frameCount }}</td>
                     <td>{{ Number(item.globalMax || 0).toFixed(1) }}</td>
-                    <td>{{ item.barrierEdited ? '手绘拦挡' : (item.terrainEdited ? '地形调控' : '基准工况') }}</td>
+                    <td>{{ regulationHistoryCondition(item) }}</td>
                     <td>
                       <el-button
                         v-if="proHistoryPlayable(item)"
@@ -5661,6 +5661,20 @@ const submitChainRegulation = async terrainEdits =>
     { terrainEdits },
   )
 
+const regulationHistoryMeta = item => item?.result?.meta || item?.meta || {}
+const regulationHistoryCondition = item => {
+  const meta = regulationHistoryMeta(item)
+  const scenarioId = String(
+    item?.scenarioId || meta?.scenarioId || item?.result?.scenarioId || '',
+  )
+    .trim()
+    .toLowerCase()
+  if (scenarioId === 'notched_open_channel') return '开槽泄流'
+  if (item?.barrierEdited) return '手绘拦挡'
+  if (item?.terrainEdited) return '地形调控'
+  return '基准工况'
+}
+
 // ===== 断链防控历史模拟记录 =====
 const regulationHistoryVisible = ref(false)
 const regulationHistoryLoading = ref(false)
@@ -5707,13 +5721,21 @@ const loadRegulationHistory = item => {
   }
   regulationHistoryVisible.value = false
   terrainRegulationVisible.value = false
+  const result = { status: 'ok', ...item.result }
   if (regulationHistoryKind.value === 'alpha_barrier') {
-    $emit('alphaLayers', {
-      label: '冰川泥石流沿程调控技术',
-      result: { status: 'ok', ...item.result },
-    })
+    if (historyRenderModel(item) === 'kuijue') {
+      $emit('kuijueLayers', {
+        label: item.name || '堵江溃决灾害链模型',
+        result,
+      })
+    } else {
+      $emit('alphaLayers', {
+        label: '冰川泥石流沿程调控技术',
+        result,
+      })
+    }
   } else {
-    $emit('proLayers', { result: { status: 'ok', ...item.result } })
+    $emit('proLayers', { result })
   }
   ElMessage({
     message: '已加载 ' + (item.createdAtText || item.jobId) + ' 的模拟结果',
