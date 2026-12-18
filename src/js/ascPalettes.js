@@ -139,12 +139,12 @@ export function kuijuePaletteForTime(frameTime) {
 
 export function kuijueNotchedPaletteForTime(frameTime) {
   const time = Number(frameTime)
-  // 前 35 帧（1~170 秒）与未开槽工况完全一致，配色和图例也沿用原场景。
-  if (!Number.isFinite(time) || time <= 170) {
+  // 前 28 帧（1~100 秒）与未开槽工况完全一致，配色和图例也沿用原场景。
+  if (!Number.isFinite(time) || time <= 100) {
     return kuijuePaletteForTime(time)
   }
-  if (time < 200) {
-    const ratio = smoothstep((time - 170) / 30)
+  if (time < 130) {
+    const ratio = smoothstep((time - 100) / 30)
     return paletteResult(
       'notch-transition',
       '开槽泄流过渡水深',
