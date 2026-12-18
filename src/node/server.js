@@ -65,7 +65,8 @@ async function shutdown(signal) {
   if (shuttingDown) return
   shuttingDown = true
   console.log(`[server] 收到 ${signal}，正在停止采集服务和 HTTP 服务 ...`)
-  const forceExitTimer = setTimeout(() => process.exit(0), 12000)
+  const feedStopGraceMs = Math.max(1000, Number(process.env.MONITORING_FEED_STOP_GRACE_MS) || 15000)
+  const forceExitTimer = setTimeout(() => process.exit(0), feedStopGraceMs + 7000)
   forceExitTimer.unref?.()
   stopWeatherScheduler()
   await monitoringFeedSupervisor.stop(signal)
