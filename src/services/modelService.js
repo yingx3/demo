@@ -41,6 +41,14 @@ const modelService = {
       .get('/testapi/admin/user/pro_history', { params, timeout: 90000 })
       .then(r => r.data)
   },
+  getProHistoryDetail(jobId) {
+    return axios
+      .get('/testapi/admin/user/pro_history_detail', {
+        params: { jobId },
+        timeout: 90000,
+      })
+      .then(r => r.data)
+  },
 
   uploadAvaflowAlphaFiles(formData) {
     return axios
@@ -68,6 +76,14 @@ const modelService = {
       .get('/testapi/admin/user/avaflow_alpha_history', {
         params,
         timeout: 60000,
+      })
+      .then(r => r.data)
+  },
+  getAvaflowAlphaHistoryDetail(jobId) {
+    return axios
+      .get('/testapi/admin/user/avaflow_alpha_history_detail', {
+        params: { jobId },
+        timeout: 90000,
       })
       .then(r => r.data)
   },

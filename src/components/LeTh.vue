@@ -873,7 +873,13 @@
                       <td>{{ item.duration || '—' }}</td>
                       <td>{{ item.sourceThicknessRatio != null ? item.sourceThicknessRatio : '—' }}</td>
                       <td>
-                        <el-button v-if="alphaHistoryPlayable(item)" link type="primary" @click="loadAlphaHistory(item)"
+                        <el-button
+                          v-if="alphaHistoryPlayable(item)"
+                          link
+                          type="primary"
+                          :loading="historyDetailLoadingJobId === item.jobId"
+                          :disabled="!!historyDetailLoadingJobId && historyDetailLoadingJobId !== item.jobId"
+                          @click="loadAlphaHistory(item)"
                           >加载</el-button
                         >
                         <span v-else style="opacity: 0.55">缺少坐标</span>
@@ -1258,6 +1264,8 @@
                             v-if="proHistoryPlayable(item)"
                             link
                             type="primary"
+                            :loading="historyDetailLoadingJobId === item.jobId"
+                            :disabled="!!historyDetailLoadingJobId && historyDetailLoadingJobId !== item.jobId"
                             @click="loadProHistory(item)"
                             >加载</el-button
                           >
@@ -2611,6 +2619,8 @@
                         v-if="proHistoryPlayable(item)"
                         link
                         type="primary"
+                        :loading="historyDetailLoadingJobId === item.jobId"
+                        :disabled="!!historyDetailLoadingJobId && historyDetailLoadingJobId !== item.jobId"
                         @click="loadRegulationHistory(item)"
                         >加载</el-button
                       >
@@ -3547,6 +3557,47 @@ const resetAlphaInputs = () => {
 const alphaHistoryVisible = ref(false)
 const alphaHistoryLoading = ref(false)
 const alphaHistoryItems = ref([])
+const historyDetailLoadingJobId = ref('')
+
+const historyDetailErrorMessage = error => {
+  const detail = error?.response?.data?.message || error?.response?.data || error?.message || error
+  if (typeof detail === 'string') return detail
+  return detail ? JSON.stringify(detail) : '未知错误'
+}
+
+const historyRenderReady = item => {
+  const meta = item?.result?.meta || item?.meta || {}
+  return (
+    meta.terrainMin != null &&
+    Number.isFinite(Number(meta.terrainMin)) &&
+    meta.terrainMax != null &&
+    Number.isFinite(Number(meta.terrainMax))
+  )
+}
+
+const fetchHistoryDetail = async (item, loader) => {
+  if (!item?.jobId || historyDetailLoadingJobId.value) return null
+  // 兼容旧后端：若列表已经返回完整三维元数据，则无需再请求详情接口。
+  if (historyRenderReady(item)) return item
+  historyDetailLoadingJobId.value = item.jobId
+  try {
+    const detail = await loader(item.jobId)
+    if (!detail || !detail.result) throw new Error('历史记录详情为空')
+    return detail
+  } catch (error) {
+    ElMessage({
+      message: '历史记录加载失败: ' + historyDetailErrorMessage(error),
+      type: 'error',
+      duration: 5000,
+    })
+    return null
+  } finally {
+    if (historyDetailLoadingJobId.value === item.jobId) {
+      historyDetailLoadingJobId.value = ''
+    }
+  }
+}
+
 const alphaHistoryPlayable = item => {
   const meta = (item && item.result && item.result.meta) || {}
   return (
@@ -3564,7 +3615,7 @@ const openAlphaHistory = async () => {
   alphaHistoryVisible.value = true
   alphaHistoryLoading.value = true
   try {
-    const resp = await modelService.getAvaflowAlphaHistory({ limit: 50, kind: 'alpha' })
+    const resp = await modelService.getAvaflowAlphaHistory({ limit: 50, kind: 'alpha', summary: true })
     alphaHistoryItems.value = Array.isArray(resp?.items) ? resp.items : []
   } catch (error) {
     alphaHistoryItems.value = []
@@ -3577,17 +3628,19 @@ const historyRenderModel = item =>
   String(item?.result?.meta?.model || item?.meta?.model || item?.model || '')
     .trim()
     .toLowerCase()
-const loadAlphaHistory = item => {
+const loadAlphaHistory = async item => {
   if (!alphaHistoryPlayable(item)) {
     ElMessage({ message: '该记录缺少网格坐标信息，无法回放', type: 'warning' })
     return
   }
+  const detail = await fetchHistoryDetail(item, jobId => modelService.getAvaflowAlphaHistoryDetail(jobId))
+  if (!detail) return
   alphaHistoryVisible.value = false
   dialogAlpha.value = false
-  const result = { status: 'ok', ...item.result }
-  if (historyRenderModel(item) === 'kuijue') {
+  const result = { status: 'ok', ...(detail.result || {}) }
+  if (historyRenderModel(detail) === 'kuijue') {
     $emit('kuijueLayers', {
-      label: item.name || '堵江溃决灾害链模型',
+      label: detail.name || item.name || '堵江溃决灾害链模型',
       result,
     })
     return
@@ -5696,8 +5749,8 @@ const openRegulationHistory = async kind => {
   try {
     const resp =
       kind === 'alpha_barrier'
-        ? await modelService.getAvaflowAlphaHistory({ limit: 50, kind: 'barrier' })
-        : await modelService.getProHistory({ limit: 50 })
+        ? await modelService.getAvaflowAlphaHistory({ limit: 50, kind: 'barrier', summary: true })
+        : await modelService.getProHistory({ limit: 50, summary: true })
     const items = Array.isArray(resp && resp.items) ? resp.items : []
     regulationHistoryItems.value = items
       .slice()
@@ -5710,8 +5763,8 @@ const openRegulationHistory = async kind => {
   }
 }
 
-/** 加载某条历史记录：复用实时计算的渲染链路 */
-const loadRegulationHistory = item => {
+/** 加载某条历史记录：先按需读取完整渲染元数据，再复用实时计算的渲染链路 */
+const loadRegulationHistory = async item => {
   if (!proHistoryPlayable(item)) {
     ElMessage({
       message: '该记录缺少网格坐标信息，无法在三维场景中回放',
@@ -5719,13 +5772,21 @@ const loadRegulationHistory = item => {
     })
     return
   }
+  const kind = regulationHistoryKind.value
+  const detail = await fetchHistoryDetail(
+    item,
+    kind === 'alpha_barrier'
+      ? jobId => modelService.getAvaflowAlphaHistoryDetail(jobId)
+      : jobId => modelService.getProHistoryDetail(jobId),
+  )
+  if (!detail) return
   regulationHistoryVisible.value = false
   terrainRegulationVisible.value = false
-  const result = { status: 'ok', ...item.result }
-  if (regulationHistoryKind.value === 'alpha_barrier') {
-    if (historyRenderModel(item) === 'kuijue') {
+  const result = { status: 'ok', ...(detail.result || {}) }
+  if (kind === 'alpha_barrier') {
+    if (historyRenderModel(detail) === 'kuijue') {
       $emit('kuijueLayers', {
-        label: item.name || '堵江溃决灾害链模型',
+        label: detail.name || item.name || '堵江溃决灾害链模型',
         result,
       })
     } else {
@@ -5738,12 +5799,11 @@ const loadRegulationHistory = item => {
     $emit('proLayers', { result })
   }
   ElMessage({
-    message: '已加载 ' + (item.createdAtText || item.jobId) + ' 的模拟结果',
+    message: '已加载 ' + (detail.createdAtText || item.createdAtText || detail.jobId) + ' 的模拟结果',
     type: 'success',
     duration: 2500,
   })
 }
-
 // 关闭正方形的函数
 const closeSquare = () => {
   squareStore.closeSquare()
@@ -6427,7 +6487,7 @@ const openProHistory = async () => {
   proHistoryVisible.value = true
   proHistoryLoading.value = true
   try {
-    const resp = await modelService.getProHistory({ limit: 50 })
+    const resp = await modelService.getProHistory({ limit: 50, summary: true })
     proHistoryItems.value = Array.isArray(resp && resp.items) ? resp.items : []
   } catch (e) {
     proHistoryItems.value = []
@@ -6437,8 +6497,8 @@ const openProHistory = async () => {
   }
 }
 
-/** 加载某条历史记录：复用实时计算的渲染链路（proLayers） */
-const loadProHistory = item => {
+/** 加载某条历史记录：按需读取完整渲染元数据后复用实时计算的渲染链路（proLayers） */
+const loadProHistory = async item => {
   if (!proHistoryPlayable(item)) {
     ElMessage({
       message: '该记录缺少网格坐标信息，无法在三维场景中回放',
@@ -6446,11 +6506,13 @@ const loadProHistory = item => {
     })
     return
   }
+  const detail = await fetchHistoryDetail(item, jobId => modelService.getProHistoryDetail(jobId))
+  if (!detail) return
   proHistoryVisible.value = false
   dialog_avainit.value = false
-  $emit('proLayers', { result: { status: 'ok', ...item.result } })
+  $emit('proLayers', { result: { status: 'ok', ...(detail.result || {}) } })
   ElMessage({
-    message: '已加载 ' + (item.createdAtText || item.jobId) + ' 的模拟结果',
+    message: '已加载 ' + (detail.createdAtText || item.createdAtText || detail.jobId) + ' 的模拟结果',
     type: 'success',
     duration: 2500,
   })
