@@ -389,6 +389,72 @@
             </el-form>
           </el-dialog>
         </div>
+        <!-- 静态数据卡片：区域灾害本底数据（与资源目录勾选同源） -->
+        <div class="box box-used p_bottom">
+          <img src="../assets/img/云反射率.png" alt="" />
+          <el-popover
+            width="360"
+            trigger="click"
+            placement="right-start"
+            popper-class="data-layer-popover"
+            @show="$emit('dangerLevelRefresh')"
+          >
+            <template #reference>
+              <el-button :plain="true"
+                ><span>区域灾害本底数据</span>
+                <span v-if="dataLayerCount(RISK_BASE_LEAF_IDS)" class="data-layer-count"
+                  >{{ dataLayerCount(RISK_BASE_LEAF_IDS) }}/{{ RISK_BASE_LEAF_IDS.length }}</span
+                ></el-button
+              >
+            </template>
+            <div class="data-layer-panel">
+              <div class="data-layer-panel-head">
+                <span>区域灾害本底数据</span>
+                <span class="data-layer-panel-actions">
+                  <a href="#" @click.prevent="selectAllDataLayers(RISK_BASE_LEAF_IDS, true)">全选</a>
+                  <a href="#" @click.prevent="selectAllDataLayers(RISK_BASE_LEAF_IDS, false)">清空</a>
+                </span>
+              </div>
+              <p class="data-layer-panel-hint">
+                按“孕灾背景—风险源点—输移沟道—堵江与古灾害链事件”浏览；勾选后与资源目录同步加载。
+              </p>
+              <el-tree
+                ref="riskBaseTreeRef"
+                class="data-layer-tree"
+                :data="riskBaseTreeData"
+                :props="{ label: 'name', children: 'children' }"
+                node-key="id"
+                show-checkbox
+                default-expand-all
+                :expand-on-click-node="false"
+                @check="handleRiskBaseTreeCheck"
+              />
+              <div v-if="isDataLayerChecked(611)" class="data-layer-time">
+                <span>时间 / 降雨历时</span>
+                <el-select
+                  size="small"
+                  style="width: 100%"
+                  placeholder="选择时段"
+                  :model-value="
+                    dangerLevelSelected ||
+                    (dangerLevelFiles[0] && dangerLevelFiles[0].file) ||
+                    ''
+                  "
+                  @change="dangerLevelFileChange"
+                >
+                  <el-option
+                    v-for="f in dangerLevelFiles"
+                    :key="f.file"
+                    :label="
+                      f.fixed ? f.timeText : f.timeText + (f.durationText ? ' · ' + f.durationText : '')
+                    "
+                    :value="f.file"
+                  />
+                </el-select>
+              </div>
+            </div>
+          </el-popover>
+        </div>
         <!-- 冰川泥石流灾害链风险源判识模型 -->
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
@@ -562,74 +628,8 @@
           </el-dialog>
         </div>
         <IceRockRiskChainDialog />
-        <!-- 静态数据卡片：区域灾害本底数据点位（与资源目录勾选同源） -->
-        <div class="box box-used p_bottom">
-          <img src="../assets/img/云反射率.png" alt="" />
-          <el-popover
-            width="360"
-            trigger="click"
-            placement="right-start"
-            popper-class="data-layer-popover"
-            @show="$emit('dangerLevelRefresh')"
-          >
-            <template #reference>
-              <el-button :plain="true"
-                ><span>区域灾害本底数据点位</span>
-                <span v-if="dataLayerCount(RISK_BASE_LEAF_IDS)" class="data-layer-count"
-                  >{{ dataLayerCount(RISK_BASE_LEAF_IDS) }}/{{ RISK_BASE_LEAF_IDS.length }}</span
-                ></el-button
-              >
-            </template>
-            <div class="data-layer-panel">
-              <div class="data-layer-panel-head">
-                <span>区域灾害本底数据点位</span>
-                <span class="data-layer-panel-actions">
-                  <a href="#" @click.prevent="selectAllDataLayers(RISK_BASE_LEAF_IDS, true)">全选</a>
-                  <a href="#" @click.prevent="selectAllDataLayers(RISK_BASE_LEAF_IDS, false)">清空</a>
-                </span>
-              </div>
-              <p class="data-layer-panel-hint">
-                按“孕灾背景—风险源点—输移沟道—堵江与古灾害链事件”浏览；勾选后与资源目录同步加载。
-              </p>
-              <el-tree
-                ref="riskBaseTreeRef"
-                class="data-layer-tree"
-                :data="riskBaseTreeData"
-                :props="{ label: 'name', children: 'children' }"
-                node-key="id"
-                show-checkbox
-                default-expand-all
-                :expand-on-click-node="false"
-                @check="handleRiskBaseTreeCheck"
-              />
-              <div v-if="isDataLayerChecked(611)" class="data-layer-time">
-                <span>时间 / 降雨历时</span>
-                <el-select
-                  size="small"
-                  style="width: 100%"
-                  placeholder="选择时段"
-                  :model-value="
-                    dangerLevelSelected ||
-                    (dangerLevelFiles[0] && dangerLevelFiles[0].file) ||
-                    ''
-                  "
-                  @change="dangerLevelFileChange"
-                >
-                  <el-option
-                    v-for="f in dangerLevelFiles"
-                    :key="f.file"
-                    :label="
-                      f.fixed ? f.timeText : f.timeText + (f.durationText ? ' · ' + f.durationText : '')
-                    "
-                    :value="f.file"
-                  />
-                </el-select>
-              </div>
-            </div>
-          </el-popover>
-        </div>
-        <!-- 静态数据卡片：冰川泥石流风险源（与资源目录勾选同源） -->
-        <div class="box box-used p_bottom">
+        <!-- 静态数据卡片：冰川泥石流风险源（已隐藏） -->
+        <div v-if="false" class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-popover width="360" trigger="click" placement="right-start" popper-class="data-layer-popover">
             <template #reference>

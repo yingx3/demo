@@ -396,7 +396,7 @@ export const RISK_SOURCE_TREE_NODE = {
   children: [
     {
       id: 61,
-      name: '区域灾害本底数据点位',
+      name: '区域灾害本底数据',
       children: [
         { id: 6101, name: '孕灾背景', children: [...treeLayers(61011, 61020), ...treeLayers(61041, 61048)] },
         {
@@ -408,44 +408,35 @@ export const RISK_SOURCE_TREE_NODE = {
             ...treeLayers(61021, 61023),
           ],
         },
-        { id: 6103, name: '输移沟道', children: treeLayers(61031, 61032) },
-        { id: 6104, name: '堵江与古灾害链事件', children: [{ id: 613, name: '历史滑坡堵江与古堰塞—溃决灾害链' }] },
-      ],
-    },
-    {
-      id: 62,
-      name: '冰川泥石流灾害链风险源',
-      children: [
         {
-          id: 6201,
-          name: '冰川泥石流发生',
+          id: 6103,
+          name: '输移沟道',
           children: [
-            { id: 621, name: '研究区流域尺度泥石流易发性模拟结果' },
-            { id: 62011, name: '细化沟谷流域与易发性分级' },
+            ...treeLayers(61031, 61032),
+            {
+              id: 6202,
+              name: '沟道输移与汇入主河',
+              children: [
+                { id: 62012, name: '主沟道与受纳河拓扑' },
+                { id: 62013, name: '沟口堆积扇' },
+                { id: 62014, name: '正式汇入口' },
+              ],
+            },
           ],
         },
         {
-          id: 6202,
-          name: '沟道输移与汇入主河',
+          id: 6104,
+          name: '堵江与古灾害链事件',
           children: [
-            { id: 62012, name: '主沟道与受纳河拓扑' },
-            { id: 62013, name: '沟口堆积扇' },
-            { id: 62014, name: '正式汇入口' },
-          ],
-        },
-        {
-          id: 6203,
-          name: '堆积堵塞主河',
-          children: [
-            { id: 622, name: '历史未堵江点（对照，默认关闭）' },
-            { id: 623, name: '历史堵江点（支持现场影像）' },
-          ],
-        },
-        {
-          id: 6204,
-          name: '堰塞溃决致灾',
-          children: [
-            { id: 62021, name: '堵江危险性评价与分级' },
+            { id: 613, name: '历史滑坡堵江与古堰塞—溃决灾害链' },
+            {
+              id: 6203,
+              name: '堆积堵塞主河',
+              children: [
+                { id: 622, name: '历史未堵江点（对照，默认关闭）' },
+                { id: 623, name: '历史堵江点（支持现场影像）' },
+              ],
+            },
             { id: 62022, name: '预测堵江点（支持模拟示意图）' },
           ],
         },
@@ -465,11 +456,19 @@ export const RISK_SOURCE_TREE_NODE = {
 }
 
 export const RISK_BASE_TREE_NODE = RISK_SOURCE_TREE_NODE.children.find(node => node.id === 61)
-export const RISK_GLACIER_TREE_NODE = RISK_SOURCE_TREE_NODE.children.find(node => node.id === 62)
+
+// 原冰川泥石流风险源入口整体隐藏；保留一个空节点供已有组件安全读取。
+export const RISK_GLACIER_TREE_NODE = {
+  id: 62,
+  name: '冰川泥石流灾害链风险源',
+  hidden: true,
+  children: [],
+}
 
 const collectLeafIds = node => {
-  if (!node?.children?.length) return [node?.id].filter(Number.isFinite)
-  return node.children.flatMap(collectLeafIds)
+  if (!node) return []
+  if (Array.isArray(node.children)) return node.children.flatMap(collectLeafIds)
+  return [node.id].filter(Number.isFinite)
 }
 
 export const RISK_BASE_LEAF_IDS = collectLeafIds(RISK_BASE_TREE_NODE)

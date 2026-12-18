@@ -13,6 +13,7 @@ import {
 } from './riskSourceCatalog.js'
 
 test('regional disaster background tree follows the requested four-part structure', () => {
+  assert.equal(RISK_BASE_TREE_NODE.name, '区域灾害本底数据')
   assert.deepEqual(
     RISK_BASE_TREE_NODE.children.map(node => node.name),
     ['孕灾背景', '风险源点', '输移沟道', '堵江与古灾害链事件'],
@@ -28,27 +29,37 @@ test('regional disaster background tree exposes every referenced risk layer leaf
     61011, 61012, 61013, 61014, 61015, 61016, 61017, 61018, 61019, 61020,
     61041, 61042, 61043, 61044, 61045, 61046, 61047, 61048,
     611, 612, 61021, 61022, 61023,
-    61031, 61032,
-    613,
+    61031, 61032, 62012, 62013, 62014,
+    613, 622, 623, 62022,
   ]
   assert.deepEqual(RISK_BASE_LEAF_IDS, expected)
 })
 
-test('glacier debris-flow risk tree follows the chain process', () => {
+test('moved glacier debris-flow layers are nested in regional base groups', () => {
+  const transport = RISK_BASE_TREE_NODE.children.find(node => node.id === 6103)
+  const damming = RISK_BASE_TREE_NODE.children.find(node => node.id === 6104)
+  assert.deepEqual(transport.children.map(node => node.id), [61031, 61032, 6202])
   assert.deepEqual(
-    RISK_GLACIER_TREE_NODE.children.map(node => node.name),
-    ['冰川泥石流发生', '沟道输移与汇入主河', '堆积堵塞主河', '堰塞溃决致灾'],
+    transport.children.find(node => node.id === 6202).children.map(node => node.id),
+    [62012, 62013, 62014],
   )
+  assert.deepEqual(damming.children.map(node => node.id), [613, 6203, 62022])
+  assert.deepEqual(
+    damming.children.find(node => node.id === 6203).children.map(node => node.id),
+    [622, 623],
+  )
+  assert.deepEqual(RISK_SOURCE_PARENT_CHILDREN[6202], [62012, 62013, 62014])
+  assert.deepEqual(RISK_SOURCE_PARENT_CHILDREN[6203], [622, 623])
 })
 
-test('glacier debris-flow tree maps historical and predicted data to the right stages', () => {
-  assert.deepEqual(RISK_GLACIER_LEAF_IDS, [
-    621, 62011,
-    62012, 62013, 62014,
-    622, 623,
-    62021, 62022,
-  ])
-  assert.deepEqual(RISK_SOURCE_PARENT_CHILDREN[62], RISK_GLACIER_LEAF_IDS)
+test('remaining glacier risk data and its entry are hidden', () => {
+  assert.equal(RISK_SOURCE_TREE_NODE.children.some(node => node.id === 62), false)
+  assert.equal(RISK_GLACIER_TREE_NODE.hidden, true)
+  assert.deepEqual(RISK_GLACIER_TREE_NODE.children, [])
+  assert.deepEqual(RISK_GLACIER_LEAF_IDS, [])
+  for (const id of [621, 62011, 62021]) {
+    assert.equal(RISK_BASE_LEAF_IDS.includes(id), false, String(id))
+  }
 })
 
 test('ice-rock four-step delivery layers are appended without changing old layer ids', () => {
