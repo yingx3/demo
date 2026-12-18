@@ -139,19 +139,20 @@ export function kuijuePaletteForTime(frameTime) {
 
 export function kuijueNotchedPaletteForTime(frameTime) {
   const time = Number(frameTime)
-  if (!Number.isFinite(time) || time <= 10) {
-    return paletteResult('debris', '前期泥石流层厚度', DEBRIS_COLORS)
+  // 前 35 帧（1~170 秒）与未开槽工况完全一致，配色和图例也沿用原场景。
+  if (!Number.isFinite(time) || time <= 170) {
+    return kuijuePaletteForTime(time)
   }
-  if (time < 25) {
-    const ratio = smoothstep((time - 10) / 15)
+  if (time < 200) {
+    const ratio = smoothstep((time - 170) / 30)
     return paletteResult(
       'notch-transition',
       '开槽泄流过渡水深',
-      interpolatedColors(DEBRIS_COLORS, FLOOD_COLORS, ratio),
+      interpolatedColors(LAKE_COLORS, FLOOD_COLORS, ratio),
     )
   }
-  if (time <= 180) {
-    return paletteResult('channel', '河道下泄水深', FLOOD_COLORS)
+  if (time <= 255) {
+    return paletteResult('channel', '沿河道下泄水深', FLOOD_COLORS)
   }
   return paletteResult('downstream', '下游衰减水深', FLOOD_COLORS)
 }
