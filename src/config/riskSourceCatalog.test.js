@@ -77,6 +77,7 @@ test('ice-rock four-step delivery layers are appended without changing old layer
 
 test('ice-rock step groups are children of the existing model node', () => {
   const modelNode = RISK_SOURCE_TREE_NODE.children.find(node => node.id === 64)
+  assert.equal(modelNode.name, '冰岩崩灾害链风险源判识模型')
   assert.deepEqual(
     modelNode.children.map(node => node.id),
     [6401, 6402, 6403, 6404],

@@ -6,7 +6,7 @@
       <div class="theme">
         <div class="title">灾害链风险源判识</div>
         <img id="bar" src="../assets/img/left_line.png" alt="" />
-        <div class="box box-used p_bottom">
+        <div v-if="false" class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialogVisible = true"
             ><span>风险源定量识别与表征模型</span></el-button
@@ -389,11 +389,11 @@
             </el-form>
           </el-dialog>
         </div>
-        <!-- 冰川泥石流堵江灾害链风险源判识模型 -->
+        <!-- 冰川泥石流灾害链风险源 -->
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialogVisibleGullyDam = true"
-            ><span>冰川泥石流堵江灾害链风险源判识模型</span></el-button
+            ><span>冰川泥石流灾害链风险源</span></el-button
           >
           <el-dialog
             v-model="dialogVisibleGullyDam"
@@ -405,7 +405,7 @@
             <template #header>
               <div class="model-dialog-header gbm-header">
                 <div class="model-dialog-heading">
-                  <span class="model-dialog-title">冰川泥石流堵江灾害链风险源判识模型</span>
+                  <span class="model-dialog-title">冰川泥石流灾害链风险源</span>
                   <span class="model-dialog-subtitle">{{ riskChainStageSubtitle }}</span>
                 </div>
                 <el-tooltip content="查看参数说明" placement="top">
@@ -2973,7 +2973,7 @@ const formGBM = reactive({
   // 前端不用把 targetFolder 强行传死，若后端需要可以传；这里演示也可以传
   targetFolder: './src/assets/shps',
 })
-// --- 冰川泥石流堵江灾害链风险源判识模型 ---
+// --- 冰川泥石流灾害链风险源 ---
 const dialogVisibleGullyDam = ref(false)
 const uploadRefGullyDam = ref(null)
 const fileNameGullyDam = ref('')
@@ -6112,7 +6112,7 @@ const resetGbmInputs = () => {
   uploadRefGBM.value?.clearFiles?.()
 }
 
-// ========== 冰川泥石流堵江灾害链风险源判识模型 ==========
+// ========== 冰川泥石流灾害链风险源 ==========
 const currentGullyDamThreshold = () =>
   gullyDamThresholdMode.value === 'custom'
     ? Number(gullyDamCustomThreshold.value)
@@ -6230,7 +6230,7 @@ const submitGullyDam = async () => {
     ElMessage.closeAll()
     const detail = error?.response?.data?.message || error?.message || error
     ElMessage.error('堵江计算失败：' + detail)
-    console.error('冰川泥石流堵江灾害链风险源判识模型失败:', error)
+    console.error('冰川泥石流灾害链风险源失败:', error)
   } finally {
     gullyDamSubmitting.value = false
   }
@@ -9478,7 +9478,7 @@ const resetSeismicInputs = () => {
     max-height: 58vh;
   }
 }
-/* 冰川泥石流堵江灾害链风险源判识模型 */
+/* 冰川泥石流灾害链风险源 */
 :deep(.el-dialog.gully-dam-dialog) {
   width: min(680px, calc(100vw - 32px)) !important;
 }

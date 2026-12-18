@@ -1,4 +1,4 @@
-export const ICE_ROCK_MODEL_NAME = '冰岩崩—滑坡灾害链风险源判识模型'
+export const ICE_ROCK_MODEL_NAME = '冰岩崩灾害链风险源判识模型'
 
 export const ICE_ROCK_SUSC_LABELS = Object.freeze({
   1: '低易发',

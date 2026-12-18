@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  ICE_ROCK_MODEL_NAME,
   buildVqPropertyPatch,
   computeVqTrial,
   expandBuiltInIceRockData,
@@ -10,6 +11,10 @@ import {
   toBooleanFlag,
   toFiniteNumber,
 } from './iceRockRiskChain.js'
+
+test('ice-rock model name uses the simplified display label', () => {
+  assert.equal(ICE_ROCK_MODEL_NAME, '冰岩崩灾害链风险源判识模型')
+})
 
 test('parseCsv handles BOM, quoted commas and blank rows', () => {
   const rows = parseCsv('\uFEFF点位编号_PT_ID,名称_已修复截断\n19,新增重点核查点_5863\n20,"带,逗号"\n\n')
