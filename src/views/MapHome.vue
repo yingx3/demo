@@ -1362,7 +1362,7 @@ onMounted(() => {
   // initChainButton()
 })
 
-// 「地震」目录下的设备树节点与 monitoring-feed 设备 ID 映射。
+// 「地震动」目录下的设备树节点与 monitoring-feed 设备 ID 映射。
 const SEISMIC_TREE_DEVICE_MAP = Object.freeze({
   341: '5200369',
   342: '5200374',
@@ -1375,6 +1375,23 @@ const resolveActiveSeismicDeviceIds = ids => {
   if (list.includes(34)) Object.values(SEISMIC_TREE_DEVICE_MAP).forEach(id => active.add(id))
   for (const [treeId, deviceId] of Object.entries(SEISMIC_TREE_DEVICE_MAP)) {
     if (list.includes(Number(treeId))) active.add(deviceId)
+  }
+  return [...active]
+}
+
+// 「GNSS」目录下的站点树节点与 monitoring-feed 站号映射。
+const GNSS_TREE_STATION_MAP = Object.freeze({
+  351: 'ZMN01',
+  352: 'ZMN03',
+  353: 'ZMN31',
+  354: 'ZMN32',
+})
+const resolveActiveGnssStationIds = ids => {
+  const active = new Set()
+  const list = Array.isArray(ids) ? ids : []
+  if (list.includes(35)) Object.values(GNSS_TREE_STATION_MAP).forEach(id => active.add(id))
+  for (const [treeId, stationId] of Object.entries(GNSS_TREE_STATION_MAP)) {
+    if (list.includes(Number(treeId))) active.add(stationId)
   }
   return [...active]
 }
@@ -1767,11 +1784,12 @@ const checkedLayers = (ps, node) => {
           monitoringFeedLayerManager.addWeatherLayer()
           break
         case 34:
-          // 「地震」父节点的勾选由下方 setSeismicDevices 按子节点统一同步，
+          // 「地震动」父节点的勾选由下方 setSeismicDevices 按子节点统一同步，
           // 避免父节点和子节点重复加载。
           break
         case 35:
-          monitoringFeedLayerManager.addGnssLayer()
+          // 「GNSS」父节点的勾选由下方 setGnssStations 按子节点统一同步，
+          // 避免父节点和子节点重复加载。
           break
         case 114:
           addLayer_building()
@@ -1999,6 +2017,10 @@ const checkedLayers = (ps, node) => {
   const activeSeismicDeviceIds = resolveActiveSeismicDeviceIds(selectedIds.value)
   monitoringFeedLayerManager.setSeismicDevices(activeSeismicDeviceIds)
   if (!activeSeismicDeviceIds.length) monitoringFeedPopupRef.value?.closeSeismic?.()
+
+  const activeGnssStationIds = resolveActiveGnssStationIds(selectedIds.value)
+  monitoringFeedLayerManager.setGnssStations(activeGnssStationIds)
+  if (!activeGnssStationIds.length) monitoringFeedPopupRef.value?.closeGnss?.()
 }
 // ---- 灾害危险区划（风险源模型输出的 dangerLevel_*.png，静态图层）----
 /** 读取可用列表（后端扫描静态目录，返回时间、降雨历时与地理范围） */

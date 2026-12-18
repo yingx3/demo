@@ -220,7 +220,7 @@
             <div class="mf-predict-head">
               <div>
                 <div class="mf-chart-title">深度学习识别（Transformer1D）</div>
-                <div class="mf-predict-hint">使用设备 {{ seismicDeviceId }} 最新完整 Z 通道波形，建议 30000 点</div>
+                <div class="mf-predict-hint">使用 {{ seismicDeviceName }} 最新完整 Z 通道波形，建议 30000 点</div>
               </div>
               <el-button
                 type="primary"
@@ -261,7 +261,7 @@
             </div>
           </div>
         </template>
-        <el-empty v-else description="暂无地震动设备 5200369 数据" />
+        <el-empty v-else description="暂无地震动设备数据" />
         </template>
         <div v-else class="mf-history-panel">
           <div class="mf-history-toolbar">
@@ -623,13 +623,15 @@ const seismicWave = ref(null)
 const seismicWaveError = ref('')
 const seismicChartRef = ref(null)
 const seismicChannels = ['Z', 'X', 'Y']
-const SYNTHETIC_SEISMIC_NAMES = Object.freeze({
-  '5200374': '地震01',
-  '5200375': '地震02',
-  '5200376': '地震03',
+const SEISMIC_DEVICE_LABELS = Object.freeze({
+  '5200369': '地震动5200369',
+  '5200374': '地震动5200374',
+  '5200375': '地震动5200375',
+  '5200376': '地震动5200376',
 })
+const SYNTHETIC_SEISMIC_IDS = new Set(['5200374', '5200375', '5200376'])
 const isSyntheticSeismicId = value =>
-  Object.prototype.hasOwnProperty.call(SYNTHETIC_SEISMIC_NAMES, String(value || '').trim())
+  SYNTHETIC_SEISMIC_IDS.has(String(value || '').trim())
 const seismicPredictLoading = ref(false)
 const seismicPredictError = ref('')
 const seismicPredictResult = ref(null)
@@ -771,29 +773,25 @@ const isSyntheticSeismic = computed(() => {
 })
 
 const seismicDeviceName = computed(() => {
+  const id = seismicDeviceId.value
   const device = seismicData.value?.device || {}
   return (
+    SEISMIC_DEVICE_LABELS[id] ||
     device.displayName ||
     device.name ||
-    SYNTHETIC_SEISMIC_NAMES[seismicDeviceId.value] ||
-    ''
+    `地震动${id}`
   )
 })
 
 const seismicDeviceTitle = computed(() => {
-  if (isSyntheticSeismic.value) {
-    const label = seismicDeviceName.value || `地震 ${seismicDeviceId.value}`
-    return `地震动监测 · ${label}（${seismicDeviceId.value}）`
-  }
-  return `地震动监测 · 设备 ${seismicDeviceId.value}`
+  return `地震动监测 · ${seismicDeviceName.value}`
 })
 
 const seismicLoadingLabel = computed(() => {
   if (isSyntheticSeismic.value) {
-    const label = seismicDeviceName.value || `地震 ${seismicDeviceId.value}`
-    return `正在读取 ${label} 模拟历史数据...`
+    return `正在读取 ${seismicDeviceName.value} 模拟历史数据...`
   }
-  return `正在读取地震动设备 ${seismicDeviceId.value} 数据...`
+  return `正在读取 ${seismicDeviceName.value} 数据...`
 })
 
 const seismicTelemetry = computed(() => {
@@ -810,7 +808,7 @@ const seismicMetaLine = computed(() => {
       ? `${Number(telemetry.longitude).toFixed(6)}°E, ${Number(telemetry.latitude).toFixed(6)}°N`
       : '坐标未知'
   const prefix = isSyntheticSeismic.value ? '模拟历史（无实时数据流） · ' : ''
-  return `${prefix}设备 ${seismicDeviceId.value} · 采样率 ${sampleRate} Hz · ${formatCstTime(status.generatedAt)} · ${coords}`
+  return `${prefix}${seismicDeviceName.value} · 采样率 ${sampleRate} Hz · ${formatCstTime(status.generatedAt)} · ${coords}`
 })
 
 const seismicCards = computed(() => {

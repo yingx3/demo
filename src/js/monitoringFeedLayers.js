@@ -17,6 +17,13 @@ const FEED_FLAGS = {
   gnss: 'isFeedGnss',
 }
 
+const SEISMIC_DEVICE_LABELS = Object.freeze({
+  '5200369': '地震动5200369',
+  '5200374': '地震动5200374',
+  '5200375': '地震动5200375',
+  '5200376': '地震动5200376',
+})
+
 /**
  * 三个新增设备图层的 Cesium 管理器。
  * 与原「气象站」「地震动」图层使用完全独立的数据源、实体标记和拾取器。
@@ -25,6 +32,7 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
   const pickHandlers = { weather: null, seismic: null, gnss: null }
   let loadTokens = { weather: 0, seismic: 0, gnss: 0 }
   let lastSeismicDeviceKey = null
+  let lastGnssStationKey = null
   let disposed = false
 
   const getViewer = () => viewer?.value
@@ -171,8 +179,10 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
         const height = Number(device?.height ?? device?.height_m ?? telemetry.height ?? 0)
         if (!deviceId || !Number.isFinite(lng) || !Number.isFinite(lat)) return null
         const displayLabel =
+          SEISMIC_DEVICE_LABELS[deviceId] ||
           device?.displayName ||
-          (deviceId === '5200369' ? `地震 ${deviceId}` : device?.name || `地震 ${deviceId}`)
+          device?.name ||
+          `地震动${deviceId}`
         return {
           ...device,
           deviceId,
@@ -252,30 +262,47 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
 
   const removeGnssLayer = () => {
     loadTokens.gnss += 1
+    lastGnssStationKey = null
     removeDataSource(FEED_SOURCE_NAMES.gnss)
     destroyPickHandler('gnss')
   }
 
-  const addGnssLayer = async () => {
+  const setGnssStations = async stationIds => {
     const v = getViewer()
     if (!v?.dataSources) return
-    removeGnssLayer()
+    const filter = Array.isArray(stationIds) ? new Set(stationIds.map(id => String(id))) : null
+    const stationKey = filter ? [...filter].sort().join('|') : '*'
+    if (stationKey === lastGnssStationKey) return
     const token = ++loadTokens.gnss
+    removeDataSource(FEED_SOURCE_NAMES.gnss)
+    if (filter && !filter.size) {
+      lastGnssStationKey = ''
+      destroyPickHandler('gnss')
+      return
+    }
+    lastGnssStationKey = stationKey
     try {
       const data = await fetchMonitoringGnss()
       if (token !== loadTokens.gnss || disposed) return
       if (!data?.ok) throw new Error(data?.error || 'GNSS 数据不可用')
-      const stationIds = Object.keys(data.stations || {}).filter(id => id !== 'ZMN00')
-      if (!stationIds.length) {
+      const availableIds = Object.keys(data.stations || {}).filter(id => id !== 'ZMN00')
+      if (!availableIds.length) {
         Object.keys(data.latest || {})
           .filter(id => id !== 'ZMN00')
-          .forEach(id => stationIds.push(id))
+          .forEach(id => availableIds.push(id))
       }
-      const points = []
-      removeDataSource(FEED_SOURCE_NAMES.gnss)
-      const dataSource = new Cesium.CustomDataSource(FEED_SOURCE_NAMES.gnss)
+      const selectedIds = filter
+        ? availableIds.filter(id => filter.has(String(id)))
+        : availableIds
+      if (!selectedIds.length) {
+        lastGnssStationKey = null
+        destroyPickHandler('gnss')
+        return
+      }
 
-      stationIds.forEach(stationId => {
+      const points = []
+      const dataSource = new Cesium.CustomDataSource(FEED_SOURCE_NAMES.gnss)
+      selectedIds.forEach(stationId => {
         const meta = data.stations?.[stationId] || {}
         const latest = data.latest?.[stationId] || {}
         const lon = Number(meta.lng ?? latest.lon)
@@ -296,17 +323,27 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
       })
 
       if (!points.length) {
-        throw new Error('GNSS 四站缺少有效坐标')
+        throw new Error('所选 GNSS 站点缺少有效坐标')
       }
       v.dataSources.add(dataSource)
       ensurePickHandler('gnss')
       flyToPoints(points)
-      ElMessage.success(`已加载 GNSS 四站（${stationIds.join('、')}）`)
+      if (selectedIds.length === 1) {
+        ElMessage.success(`已加载 GNSS 站点 ${selectedIds[0]}`)
+      } else {
+        ElMessage.success(`已加载 GNSS ${selectedIds.length} 站（${selectedIds.join('、')}）`)
+      }
     } catch (error) {
+      if (token === loadTokens.gnss) lastGnssStationKey = null
       if (token === loadTokens.gnss && !disposed) {
         ElMessage.error(`加载 GNSS 图层失败：${error?.message || error}`)
       }
     }
+  }
+
+  const addGnssLayer = () => {
+    lastGnssStationKey = null
+    return setGnssStations(null)
   }
 
   const removeAll = () => {
@@ -325,6 +362,7 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
     addSeismicLayer,
     setSeismicDevices,
     addGnssLayer,
+    setGnssStations,
     removeWeatherLayer,
     removeSeismicLayer,
     removeGnssLayer,

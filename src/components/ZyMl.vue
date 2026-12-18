@@ -116,29 +116,47 @@ const treeData = ref([
       },
       {
         id: 34,
-        name: '地震',
+        name: '地震动',
         children: [
           {
             id: 341,
-            name: '地震5200369',
+            name: '地震动5200369',
           },
           {
             id: 342,
-            name: '地震01',
+            name: '地震动5200374',
           },
           {
             id: 343,
-            name: '地震02',
+            name: '地震动5200375',
           },
           {
             id: 344,
-            name: '地震03',
+            name: '地震动5200376',
           },
         ],
       },
       {
         id: 35,
         name: 'GNSS',
+        children: [
+          {
+            id: 351,
+            name: 'GNSS ZMN01',
+          },
+          {
+            id: 352,
+            name: 'GNSS ZMN03',
+          },
+          {
+            id: 353,
+            name: 'GNSS ZMN31',
+          },
+          {
+            id: 354,
+            name: 'GNSS ZMN32',
+          },
+        ],
       },
       // {
       //   id: 32,
