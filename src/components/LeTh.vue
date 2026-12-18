@@ -3573,6 +3573,10 @@ const openAlphaHistory = async () => {
     alphaHistoryLoading.value = false
   }
 }
+const historyRenderModel = item =>
+  String(item?.result?.meta?.model || item?.meta?.model || item?.model || '')
+    .trim()
+    .toLowerCase()
 const loadAlphaHistory = item => {
   if (!alphaHistoryPlayable(item)) {
     ElMessage({ message: '该记录缺少网格坐标信息，无法回放', type: 'warning' })
@@ -3580,9 +3584,17 @@ const loadAlphaHistory = item => {
   }
   alphaHistoryVisible.value = false
   dialogAlpha.value = false
+  const result = { status: 'ok', ...item.result }
+  if (historyRenderModel(item) === 'kuijue') {
+    $emit('kuijueLayers', {
+      label: item.name || '堵江溃决灾害链模型',
+      result,
+    })
+    return
+  }
   $emit('alphaLayers', {
     label: '冰川泥石流灾害链全过程模拟',
-    result: { status: 'ok', ...item.result },
+    result,
   })
 }
 const sdpLoading = ref(false)
