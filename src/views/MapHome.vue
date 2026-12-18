@@ -842,13 +842,16 @@ import {
 } from '../utils/riskSourceOverlay.js'
 import { buildAvainitFrames } from '../utils/avainitFrames.js'
 import {
-  AVAINIT_REGION_DEEP_COLOR,
   AVAINIT_REGION_DYNAMICS_ALPHA,
   AVAINIT_REGION_FADE_END_ALPHA,
+  AVAINIT_REGION_FADE_MID_PROGRESS,
   AVAINIT_REGION_FADE_MS,
   AVAINIT_REGION_FADE_START_ALPHA,
-  AVAINIT_REGION_LIGHT_COLOR,
+  AVAINIT_REGION_ORANGE_COLOR,
+  AVAINIT_REGION_ORANGE_YELLOW_COLOR,
+  AVAINIT_REGION_RED_COLOR,
   avainitRegionFadeAlpha,
+  avainitRegionFadeOutlineAlpha,
   avainitRegionFadeProgress,
 } from '../utils/avainitRegionFade.js'
 import {
@@ -2988,28 +2991,40 @@ const startAvainitPolygonAnimation = polygonEntity => {
   cancelAvainitRegionAnimation()
   const session = avainitRegionAnimationSession
   const startedAt = performance.now()
-  const lightColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_LIGHT_COLOR)
-  const deepColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_DEEP_COLOR)
+  const orangeYellowColor = Cesium.Color.fromCssColorString(
+    AVAINIT_REGION_ORANGE_YELLOW_COLOR,
+  )
+  const orangeColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_ORANGE_COLOR)
+  const redColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_RED_COLOR)
+  const colorAtProgress = progress => {
+    if (progress <= AVAINIT_REGION_FADE_MID_PROGRESS) {
+      const segment = progress / AVAINIT_REGION_FADE_MID_PROGRESS
+      return Cesium.Color.lerp(orangeYellowColor, orangeColor, segment, new Cesium.Color())
+    }
+    const segment =
+      (progress - AVAINIT_REGION_FADE_MID_PROGRESS) /
+      (1 - AVAINIT_REGION_FADE_MID_PROGRESS)
+    return Cesium.Color.lerp(orangeColor, redColor, segment, new Cesium.Color())
+  }
   const stateAt = elapsed => {
     const progress = avainitRegionFadeProgress(elapsed, AVAINIT_REGION_FADE_MS)
+    const baseColor = colorAtProgress(progress)
     return {
-      fill: Cesium.Color.lerp(lightColor, deepColor, progress, new Cesium.Color()).withAlpha(
-        avainitRegionFadeAlpha(progress),
-      ),
-      outline: Cesium.Color.lerp(lightColor, deepColor, progress, new Cesium.Color()),
+      fill: baseColor.withAlpha(avainitRegionFadeAlpha(progress)),
+      outline: baseColor.withAlpha(avainitRegionFadeOutlineAlpha(progress)),
     }
   }
 
   polygonEntity.polygon.material = new Cesium.ColorMaterialProperty(
     new Cesium.CallbackProperty(() => {
       if (session !== avainitRegionAnimationSession) {
-        return deepColor.withAlpha(AVAINIT_REGION_FADE_END_ALPHA)
+        return redColor.withAlpha(AVAINIT_REGION_FADE_END_ALPHA)
       }
       return stateAt(performance.now() - startedAt).fill
     }, false),
   )
   polygonEntity.polygon.outlineColor = new Cesium.CallbackProperty(() => {
-    if (session !== avainitRegionAnimationSession) return deepColor
+    if (session !== avainitRegionAnimationSession) return redColor
     return stateAt(performance.now() - startedAt).outline
   }, false)
   requestAvainitSceneRender()
@@ -3025,9 +3040,9 @@ const startAvainitPolygonAnimation = polygonEntity => {
     if (avainitRegionEntities.includes(polygonEntity)) {
       setAvainitPolygonStyle(
         polygonEntity,
-        deepColor,
+        redColor,
         AVAINIT_REGION_FADE_END_ALPHA,
-        deepColor,
+        redColor,
       )
     }
     requestAvainitSceneRender()
@@ -3041,12 +3056,12 @@ const settleAvainitRegionForFrames = () => {
   cancelAvainitRegionAnimation()
   const polygonEntity = avainitRegionEntities.find(entity => entity?.id === 'avainit_region')
   if (!polygonEntity?.polygon) return
-  const deepColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_DEEP_COLOR)
+  const redColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_RED_COLOR)
   setAvainitPolygonStyle(
     polygonEntity,
-    deepColor,
+    redColor,
     AVAINIT_REGION_DYNAMICS_ALPHA,
-    deepColor.withAlpha(0.9),
+    redColor.withAlpha(0.9),
   )
   requestAvainitSceneRender()
 }
@@ -3098,13 +3113,15 @@ function showBeddingFos(payload) {
   ).trim()
   const shouldAnimateUnstable =
     unstable && (!animationKey || animationKey !== avainitRegionAnimatedJobId)
-  const unstableLightColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_LIGHT_COLOR)
-  const unstableDeepColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_DEEP_COLOR)
+  const unstableStartColor = Cesium.Color.fromCssColorString(
+    AVAINIT_REGION_ORANGE_YELLOW_COLOR,
+  )
+  const unstableFinalColor = Cesium.Color.fromCssColorString(AVAINIT_REGION_RED_COLOR)
   const polygonColor = stable
     ? Cesium.Color.LIME
     : shouldAnimateUnstable
-      ? unstableLightColor
-      : unstableDeepColor
+      ? unstableStartColor
+      : unstableFinalColor
   const polygonAlpha = stable
     ? 0.22
     : shouldAnimateUnstable
@@ -3113,8 +3130,8 @@ function showBeddingFos(payload) {
   const polygonOutlineColor = stable
     ? Cesium.Color.LIME
     : shouldAnimateUnstable
-      ? unstableLightColor
-      : unstableDeepColor
+      ? unstableStartColor
+      : unstableFinalColor
 
   clearAvainitRegionEntities()
   avainitRegionUnstable = unstable
