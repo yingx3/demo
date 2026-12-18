@@ -5979,7 +5979,7 @@ const addLayer_dem = () => {
   })
   const layers = viewer.value.scene.imageryLayers
   layers.addImageryProvider(wmsImageryProvider)
-  flyToResultRect(Cesium.Rectangle.fromDegrees(92.1655311831515, 27.55878578080392, 98.753326319242, 30.663632897306222), 3000, 1.5)
+  focusGeoServerRectIfEnabled(Cesium.Rectangle.fromDegrees(92.1655311831515, 27.55878578080392, 98.753326319242, 30.663632897306222), 3000, 1.5)
 }
 const removeLayer_dem = () => {
   setLegend('dem', false)
@@ -6019,7 +6019,7 @@ const addLayer_slope = () => {
   })
   const layers = viewer.value.scene.imageryLayers
   layers.addImageryProvider(wmsImageryProvider)
-  flyToResultRect(Cesium.Rectangle.fromDegrees(92.1655311831515, 27.55878578080392, 98.753326319242, 30.663632897306222), 3000, 1.5)
+  focusGeoServerRectIfEnabled(Cesium.Rectangle.fromDegrees(92.1655311831515, 27.55878578080392, 98.753326319242, 30.663632897306222), 3000, 1.5)
 }
 const removeLayer_slope = () => {
   setLegend('slope', false)
@@ -6061,7 +6061,7 @@ const addLayer_aspect = () => {
   })
   const layers = viewer.value.scene.imageryLayers
   layers.addImageryProvider(wmsImageryProvider)
-  flyToResultRect(Cesium.Rectangle.fromDegrees(92.1655311831515, 27.55878578080392, 98.753326319242, 30.663632897306222), 3000, 1.5)
+  focusGeoServerRectIfEnabled(Cesium.Rectangle.fromDegrees(92.1655311831515, 27.55878578080392, 98.753326319242, 30.663632897306222), 3000, 1.5)
 }
 const removeLayer_aspect = () => {
   setLegend('aspect', false)
@@ -6103,7 +6103,7 @@ const addLayer_relief = () => {
   })
   const layers = viewer.value.scene.imageryLayers
   layers.addImageryProvider(wmsImageryProvider)
-  flyToResultRect(Cesium.Rectangle.fromDegrees(92.1655311831515, 27.55878578080392, 98.753326319242, 30.663632897306222), 3000, 1.5)
+  focusGeoServerRectIfEnabled(Cesium.Rectangle.fromDegrees(92.1655311831515, 27.55878578080392, 98.753326319242, 30.663632897306222), 3000, 1.5)
 }
 const removeLayer_relief = () => {
   setLegend('relief', false)
@@ -6426,6 +6426,8 @@ const linzi_hazard = 'linzi_hazard'     // 781 区域危险性评估（栅格）
 // 后续在 GeoServer 发布易贡点危险性图层后，把这里改回 'yigong_hazard' 即可
 const yigong_hazard = 'linzi_hazard'     // 782 点危险性评估（栅格）
 const HISTORY_SIM_WMS_LAYER = 'BCNSL_results' // 历史数据模拟
+// GeoServer 图层加载时默认保持当前用户视角；改为 true 可恢复自动定位。
+const AUTO_FOCUS_GEOSERVER_LAYERS = false
 const STUDY_AREA_RECT = Cesium.Rectangle.fromDegrees(
   92.1550260147193, 27.422589628183562, // 西, 南
   98.8797996278891, 30.68902208298092, // 东, 北
@@ -6522,6 +6524,24 @@ const flyToWmsLayer = (layerName, lift = RESULT_CAMERA_LIFT_M, duration = 1.5) =
       duration,
     })
   })
+}
+
+const focusGeoServerWmsLayerIfEnabled = (
+  layerName,
+  lift = RESULT_CAMERA_LIFT_M,
+  duration = 1.5,
+) => {
+  if (!AUTO_FOCUS_GEOSERVER_LAYERS) return
+  flyToWmsLayer(layerName, lift, duration)
+}
+
+const focusGeoServerRectIfEnabled = (
+  rectangle,
+  lift = RESULT_CAMERA_LIFT_M,
+  duration = 1.5,
+) => {
+  if (!AUTO_FOCUS_GEOSERVER_LAYERS) return
+  flyToResultRect(rectangle, lift, duration)
 }
 
 // WMS imagery provider 工厂：统一配置，避免重复
@@ -6854,7 +6874,7 @@ const addRiskSourceLayer = async id => {
     }
     raiseRiskSourceOverlayLayers()
     setRiskSourceLegend(cfg.layerName, true)
-    flyToResultRect(STUDY_AREA_RECT, RESULT_CAMERA_LIFT_M, 1.5)
+    focusGeoServerRectIfEnabled(STUDY_AREA_RECT, RESULT_CAMERA_LIFT_M, 1.5)
     ElMessage.success(cfg.name + '加载完成')
     return true
   } catch (error) {
@@ -7022,7 +7042,7 @@ const addLayer_population = () => {
     addedLayer.populationTag = true
     showPopulationLegend()
 
-    flyToWmsLayer(POPULATION_WMS_LAYER, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(POPULATION_WMS_LAYER, 3000, 1.5)
     ElMessage.success('人口数据加载完成')
   } catch (error) {
     console.error('加载人口数据失败:', error)
@@ -7118,7 +7138,7 @@ const addLayer_621 = () => {
     const addedLayer = layers.addImageryProvider(provider)
     addedLayer.historySimTag = true
 
-    flyToWmsLayer(HISTORY_SIM_WMS_LAYER, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(HISTORY_SIM_WMS_LAYER, 3000, 1.5)
     ElMessage.success('历史数据模拟加载完成')
   } catch (error) {
     console.error('加载历史数据模拟失败:', error)
@@ -8118,7 +8138,7 @@ const addLayer_HP_pop_Vulnerability = () => {
     const addedLayer = layers.addImageryProvider(provider)
     addedLayer.HP_pop_VulnerabilityTag = true
 
-    flyToWmsLayer(HP_pop_Vulnerability, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(HP_pop_Vulnerability, 3000, 1.5)
     ElMessage.success('滑坡人口脆弱性数据加载完成')
   } catch (error) {
     console.error('滑坡人口脆弱性数据失败:', error)
@@ -8148,7 +8168,7 @@ const addLayer_NSL_pop_Vulnerability = () => {
     const addedLayer = layers.addImageryProvider(provider)
     addedLayer.NSL_pop_VulnerabilityTag = true
 
-    flyToWmsLayer(NSL_pop_Vulnerability, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(NSL_pop_Vulnerability, 3000, 1.5)
     ElMessage.success('泥石流人口脆弱性数据加载完成')
   } catch (error) {
     console.error('泥石流人口脆弱性数据失败:', error)
@@ -8178,7 +8198,7 @@ const addLayer_SH_pop_Vulnerability = () => {
     const addedLayer = layers.addImageryProvider(provider)
     addedLayer.SH_pop_VulnerabilityTag = true
 
-    flyToWmsLayer(SH_pop_Vulnerability, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(SH_pop_Vulnerability, 3000, 1.5)
     ElMessage.success('山洪人口脆弱性数据加载完成')
   } catch (error) {
     console.error('山洪人口脆弱性数据失败:', error)
@@ -8207,7 +8227,7 @@ const addLayer_HP_Danger = () => {
     const addedLayer = layers.addImageryProvider(provider)
     addedLayer.HP_DangerTag = true
 
-    flyToWmsLayer(HP_Danger, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(HP_Danger, 3000, 1.5)
     ElMessage.success('滑坡危险性数据加载完成')
   } catch (error) {
     console.error('滑坡危险性数据失败:', error)
@@ -8236,7 +8256,7 @@ const addLayer_NSL_Danger = () => {
     const addedLayer = layers.addImageryProvider(provider)
     addedLayer.NSL_DangerTag = true
 
-    flyToWmsLayer(NSL_Danger, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(NSL_Danger, 3000, 1.5)
     ElMessage.success('泥石流危险性数据加载完成')
   } catch (error) {
     console.error('泥石流危险性数据失败:', error)
@@ -8265,7 +8285,7 @@ const addLayer_SH_Danger = () => {
     const addedLayer = layers.addImageryProvider(provider)
     addedLayer.SH_DangerTag = true
 
-    flyToWmsLayer(SH_Danger, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(SH_Danger, 3000, 1.5)
     ElMessage.success('山洪危险性数据加载完成')
   } catch (error) {
     console.error('山洪危险性数据失败:', error)
@@ -8291,7 +8311,7 @@ const addLayer_domestic_build = () => {
     const provider = createWmsProvider(domestic_build, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.domestic_buildTag = true
-    flyToWmsLayer(domestic_build, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(domestic_build, 3000, 1.5)
     ElMessage.success('建筑物提取加载完成')
   } catch (error) { console.error('建筑物提取失败:', error); ElMessage.error(`建筑物提取失败: ${error.message || error}`) }
 }
@@ -8307,7 +8327,7 @@ const addLayer_linzhi_pop = () => {
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.linzhi_popTag = true
     showPopulationLegend()
-    flyToWmsLayer(linzhi_pop, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(linzhi_pop, 3000, 1.5)
     ElMessage.success('人口提取加载完成')
   } catch (error) { console.error('人口提取失败:', error); ElMessage.error(`人口提取失败: ${error.message || error}`) }
 }
@@ -8323,7 +8343,7 @@ const addLayer_motuo_traffic = () => {
     const provider = createWmsProvider(motuo_traffic, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.motuo_trafficTag = true
-    flyToWmsLayer(motuo_traffic, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(motuo_traffic, 3000, 1.5)
     ElMessage.success('交通流量预测加载完成')
   } catch (error) { console.error('交通流量预测失败:', error); ElMessage.error(`交通流量预测失败: ${error.message || error}`) }
 }
@@ -8339,7 +8359,7 @@ const addLayer_build_one = () => {
     const provider = createWmsProvider(build_one, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.build_oneTag = true
-    flyToWmsLayer(build_one, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(build_one, 3000, 1.5)
     ElMessage.success('1层建筑物脆弱性加载完成')
   } catch (error) { console.error('1层建筑物脆弱性失败:', error); ElMessage.error(`1层建筑物脆弱性失败: ${error.message || error}`) }
 }
@@ -8354,7 +8374,7 @@ const addLayer_build_two = () => {
     const provider = createWmsProvider(build_two, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.build_twoTag = true
-    flyToWmsLayer(build_two, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(build_two, 3000, 1.5)
     ElMessage.success('2层建筑物脆弱性加载完成')
   } catch (error) { console.error('2层建筑物脆弱性失败:', error); ElMessage.error(`2层建筑物脆弱性失败: ${error.message || error}`) }
 }
@@ -8369,7 +8389,7 @@ const addLayer_build_three = () => {
     const provider = createWmsProvider(build_three, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.build_threeTag = true
-    flyToWmsLayer(build_three, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(build_three, 3000, 1.5)
     ElMessage.success('3层建筑物脆弱性加载完成')
   } catch (error) { console.error('3层建筑物脆弱性失败:', error); ElMessage.error(`3层建筑物脆弱性失败: ${error.message || error}`) }
 }
@@ -8384,7 +8404,7 @@ const addLayer_build_masonry = () => {
     const provider = createWmsProvider(build_masonry, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.build_masonryTag = true
-    flyToWmsLayer(build_masonry, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(build_masonry, 3000, 1.5)
     ElMessage.success('砌体建筑物脆弱性加载完成')
   } catch (error) { console.error('砌体建筑物脆弱性失败:', error); ElMessage.error(`砌体建筑物脆弱性失败: ${error.message || error}`) }
 }
@@ -8399,7 +8419,7 @@ const addLayer_building_risk = () => {
     const provider = createWmsProvider(building_risk, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.building_riskTag = true
-    flyToWmsLayer(building_risk, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(building_risk, 3000, 1.5)
     ElMessage.success('总体建筑物脆弱性加载完成')
   } catch (error) { console.error('总体建筑物脆弱性失败:', error); ElMessage.error(`总体建筑物脆弱性失败: ${error.message || error}`) }
 }
@@ -8415,7 +8435,7 @@ const addLayer_roadrisk_h = () => {
     const provider = createWmsProvider(roadrisk_h, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.roadrisk_hTag = true
-    flyToWmsLayer(roadrisk_h, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(roadrisk_h, 3000, 1.5)
     ElMessage.success('高等级道路加载完成')
   } catch (error) { console.error('高等级道路失败:', error); ElMessage.error(`高等级道路失败: ${error.message || error}`) }
 }
@@ -8430,7 +8450,7 @@ const addLayer_roadrisk_m = () => {
     const provider = createWmsProvider(roadrisk_m, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.roadrisk_mTag = true
-    flyToWmsLayer(roadrisk_m, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(roadrisk_m, 3000, 1.5)
     ElMessage.success('次等级道路加载完成')
   } catch (error) { console.error('次等级道路失败:', error); ElMessage.error(`次等级道路失败: ${error.message || error}`) }
 }
@@ -8445,7 +8465,7 @@ const addLayer_roadrisk_s = () => {
     const provider = createWmsProvider(roadrisk_s, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.roadrisk_sTag = true
-    flyToWmsLayer(roadrisk_s, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(roadrisk_s, 3000, 1.5)
     ElMessage.success('简单道路加载完成')
   } catch (error) { console.error('简单道路失败:', error); ElMessage.error(`简单道路失败: ${error.message || error}`) }
 }
@@ -8460,7 +8480,7 @@ const addLayer_road_risk = () => {
     const provider = createWmsProvider(road_risk, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.road_riskTag = true
-    flyToWmsLayer(road_risk, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(road_risk, 3000, 1.5)
     ElMessage.success('总体道路加载完成')
   } catch (error) { console.error('总体道路失败:', error); ElMessage.error(`总体道路失败: ${error.message || error}`) }
 }
@@ -8476,7 +8496,7 @@ const addLayer_bridge_d = () => {
     const provider = createWmsProvider(bridge_d, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.bridge_dTag = true
-    flyToWmsLayer(bridge_d, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(bridge_d, 3000, 1.5)
     ElMessage.success('双柱式桥梁脆弱性加载完成')
   } catch (error) { console.error('双柱式桥梁脆弱性失败:', error); ElMessage.error(`双柱式桥梁脆弱性失败: ${error.message || error}`) }
 }
@@ -8491,7 +8511,7 @@ const addLayer_bridge_s = () => {
     const provider = createWmsProvider(bridge_s, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.bridge_sTag = true
-    flyToWmsLayer(bridge_s, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(bridge_s, 3000, 1.5)
     ElMessage.success('单柱式桥梁脆弱性加载完成')
   } catch (error) { console.error('单柱式桥梁脆弱性失败:', error); ElMessage.error(`单柱式桥梁脆弱性失败: ${error.message || error}`) }
 }
@@ -8506,7 +8526,7 @@ const addLayer_bridge = () => {
     const provider = createWmsProvider(bridge, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.bridgeTag = true
-    flyToWmsLayer(bridge, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(bridge, 3000, 1.5)
     ElMessage.success('总体桥梁脆弱性加载完成')
   } catch (error) { console.error('总体桥梁脆弱性失败:', error); ElMessage.error(`总体桥梁脆弱性失败: ${error.message || error}`) }
 }
@@ -8522,7 +8542,7 @@ const addLayer_pop_risk = () => {
     const provider = createWmsProvider(pop_risk, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.pop_riskTag = true
-    flyToWmsLayer(pop_risk, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(pop_risk, 3000, 1.5)
     ElMessage.success('人口风险评估加载完成')
   } catch (error) { console.error('人口风险评估失败:', error); ElMessage.error(`人口风险评估失败: ${error.message || error}`) }
 }
@@ -8538,7 +8558,7 @@ const addLayer_linzi_hazard = () => {
     const provider = createWmsProvider(linzi_hazard, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.linzi_hazardTag = true
-    flyToWmsLayer(linzi_hazard, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(linzi_hazard, 3000, 1.5)
     ElMessage.success('区域危险性评估加载完成')
   } catch (error) { console.error('区域危险性评估失败:', error); ElMessage.error(`区域危险性评估失败: ${error.message || error}`) }
 }
@@ -8553,7 +8573,7 @@ const addLayer_yigong_hazard = () => {
     const provider = createWmsProvider(yigong_hazard, false)
     const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
     addedLayer.yigong_hazardTag = true
-    flyToWmsLayer(yigong_hazard, 3000, 1.5)
+    focusGeoServerWmsLayerIfEnabled(yigong_hazard, 3000, 1.5)
     ElMessage.success('点危险性评估加载完成')
   } catch (error) { console.error('点危险性评估失败:', error); ElMessage.error(`点危险性评估失败: ${error.message || error}`) }
 }
@@ -11490,7 +11510,7 @@ const handleFullRiskAnalysis = () => {
     fullRiskLegendEl.remove(); fullRiskLegendEl = null
   }
 
-  flyToWmsLayer(FULL_RISK_RESULT_LAYER, 3000, 1.5)
+  focusGeoServerWmsLayerIfEnabled(FULL_RISK_RESULT_LAYER, 3000, 1.5)
 }
 //使用echart绘制seismic图表
 let seismic_chart = null
