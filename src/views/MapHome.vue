@@ -761,7 +761,7 @@
     <template #header>
       <div class="risk-source-dialog-head">
         <span class="risk-source-dialog-title">{{ riskSourceRuleTitle }}</span>
-        <span class="risk-source-dialog-subtitle">冰川泥石流灾害链风险源 · 规则配置</span>
+        <span class="risk-source-dialog-subtitle">冰川泥石流灾害链风险源判识模型 · 规则配置</span>
       </div>
     </template>
     <div v-if="riskSourceRuleType === 'summary'" class="risk-source-rule-summary">
@@ -6681,7 +6681,7 @@ const removeRiskSourceLayer = id => {
 const removeAllRiskSourceLayers = () => {
   for (const id of [...riskSourceLayers.keys()]) removeRiskSourceLayer(id)
 }
-// 冰川泥石流灾害链风险源：规则表查看
+// 冰川泥石流灾害链风险源判识模型：规则表查看
 const riskSourceRuleDialogVisible = ref(false)
 const riskSourceRuleLoading = ref(false)
 const riskSourceRuleError = ref('')
