@@ -908,8 +908,8 @@
                     <tr><td>地形高程数据 DEM</td><td>.tif / .tiff</td><td>用于确认模拟区域地形</td></tr>
                     <tr><td>溃口位置</td><td>地图选点</td><td>在地图上选择溃口经纬度</td></tr>
                     <tr><td>阶段一 · 堰塞湖形成</td><td>数值</td><td>初始水深、上游入湖流量、泥沙体积分数、坝体渗透系数</td></tr>
-                    <tr><td>阶段二 · 溃口发展与溃决</td><td>数值</td><td>溃决洪水总水量、初始溃口宽度、下切速率、曼宁糙率</td></tr>
-                    <tr><td>阶段三 · 溃决洪水传播</td><td>数值</td><td>计算网格分辨率、模拟总时长、下游河床坡度、洪水峰值流量</td></tr>
+                    <tr><td>阶段二 · 溃口发展与溃决</td><td>数值</td><td>初始溃口宽度、下切速率、曼宁糙率</td></tr>
+                    <tr><td>阶段三 · 溃决洪水传播</td><td>数值</td><td>计算网格分辨率、模拟总时长、下游河床坡度</td></tr>
                   </tbody>
                 </table>
                 <p>以下三阶段参数用于完善方案输入界面，仅作输入展示，不参与当前示例帧的计算逻辑。</p>
@@ -982,7 +982,7 @@
                     </div>
                   </div>
                   <div class="kuijue-stage-grid">
-                    <el-form-item label="溃决洪水总水量 (m³)" class="form1_flood">
+                    <el-form-item v-if="false" label="溃决洪水总水量 (m³)" class="form1_flood">
                       <el-input v-model="formKuijue.total_volume" placeholder="请输入总水量" />
                     </el-form-item>
                     <el-form-item label="初始溃口宽度 (m)" class="form1_flood">
@@ -1015,7 +1015,7 @@
                     <el-form-item label="下游河床坡度" class="form1_flood">
                       <el-input v-model="formKuijue.channel_slope" placeholder="0.012" />
                     </el-form-item>
-                    <el-form-item label="洪水峰值流量 (m³/s)" class="form1_flood">
+                    <el-form-item v-if="false" label="洪水峰值流量 (m³/s)" class="form1_flood">
                       <el-input v-model="formKuijue.peak_discharge" placeholder="2500" />
                     </el-form-item>
                   </div>
@@ -6547,7 +6547,8 @@ let kuijueKeepAllOnOpen = false
 const formKuijue = reactive({
   breach_lon: '',
   breach_lat: '',
-  total_volume: '',
+  // 隐藏参数保留默认值，保持与后端 kuijue_start 接口兼容
+  total_volume: '1000000',
   initial_depth: '0',
   manning: '0.035',
   grid_resolution: '10',
@@ -6568,7 +6569,7 @@ const resetKuijueInputs = () => {
   Object.assign(formKuijue, {
     breach_lon: '',
     breach_lat: '',
-    total_volume: '',
+    total_volume: '1000000',
     initial_depth: '0',
     manning: '0.035',
     grid_resolution: '10',
