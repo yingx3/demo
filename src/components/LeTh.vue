@@ -1543,6 +1543,112 @@
       <div class="theme">
         <div class="title">风险评估</div>
         <img id="bar" src="../assets/img/left_line.png" alt="" />
+        <div class="box box-used p_bottom">
+          <img src="../assets/img/云反射率.png" alt="" />
+          <el-button :plain="true" @click="dialogVisibleQuanYu = true"
+            ><span>本底数据解析</span></el-button
+          >
+          <el-dialog
+            v-model="dialogVisibleQuanYu"
+            title="本底数据解析"
+            width="560"
+            :close-on-click-modal="false"
+            class="dialog_quanyu dialog_fullRisk"
+            @open="resetQuanYuInputs"
+          >
+            <template #header>
+              <div class="model-dialog-header quanyu-header">
+                <div class="model-dialog-heading">
+                  <span class="model-dialog-title">本底数据解析</span>
+                  <span class="model-dialog-subtitle">本底数据解析参数配置</span>
+                </div>
+                <el-tooltip content="查看参数说明" placement="top">
+                  <el-icon class="help-icon" @click="openHelpDialog_quanyu = true">
+                    <QuestionFilled />
+                  </el-icon>
+                </el-tooltip>
+              </div>
+            </template>
+            <el-dialog
+              v-model="openHelpDialog_quanyu"
+              class="model-help-dialog"
+              width="1200px"
+              :close-on-click-modal="false"
+              top="70px"
+            >
+              <template #title>
+                <div class="model-help-head">
+                  <span class="model-help-title">本底数据解析</span>
+                  <span class="model-help-subtitle">参数说明</span>
+                </div>
+              </template>
+              <div id="quanyu-model-info" class="help-body">
+                <h2>一、功能目的</h2>
+                <p>以 12 项孕灾环境因子栅格为输入，统一重采样与归一化后按权重叠加，输出全域尺度的风险分级结果，用于识别高风险区并支撑防治规划与重点区筛选。</p>
+                <h2>二、界面输入参数（栅格 .tif）</h2>
+                <table>
+                  <tbody>
+                    <tr><td>因子</td><td>默认文件</td><td>说明</td></tr>
+                    <tr><td>平均高程</td><td>elevation.tif</td><td>地形基准面，间接反映气温与冰川发育条件</td></tr>
+                    <tr><td>地形起伏度</td><td>relief.tif</td><td>高差变化，控制势能与物质搬运能力</td></tr>
+                    <tr><td>流域面积</td><td>watershed.tif</td><td>汇水规模，影响径流与物源汇集</td></tr>
+                    <tr><td>地层岩性</td><td>lithology.tif</td><td>岩性分类栅格，反映抗侵蚀能力</td></tr>
+                    <tr><td>断层密度</td><td>fault_density.tif</td><td>构造活动强度与岩体破碎程度</td></tr>
+                    <tr><td>土壤类型</td><td>soil_type.tif</td><td>土壤可蚀性差异</td></tr>
+                    <tr><td>距水系距离</td><td>water_dist.tif</td><td>距水系越近，承灾暴露度越高</td></tr>
+                    <tr><td>河网密度</td><td>drainage_density.tif</td><td>汇流通道发育程度</td></tr>
+                    <tr><td>降雨数据</td><td>rainfall.tif</td><td>降水驱动因子</td></tr>
+                    <tr><td>土地利用</td><td>land_use.tif</td><td>地表覆被与人类活动影响</td></tr>
+                    <tr><td>距公路距离</td><td>road_dist.tif</td><td>道路承灾体可达性与暴露度</td></tr>
+                    <tr><td>NDVI</td><td>ndvi.tif</td><td>植被覆盖度，影响水土保持能力</td></tr>
+                  </tbody>
+                </table>
+                <p>说明：12 项因子需全部选择，缺项在提交时会逐项提示因子名称；建议各因子使用同一空间范围与分辨率，坐标系不一致时由后端统一重采样。</p>
+                <h2>三、运行流程</h2>
+                <ol>
+                  <li>逐项选择 12 个因子栅格（点击每行的导入按钮从本地选取）；</li>
+                  <li>点击「运行」，后端完成重采样、归一化与加权叠加，约需 10 秒；</li>
+                  <li>计算完成后自动加载风险分级图层并定位到成果范围。</li>
+                </ol>
+                <h2>四、结果与提示</h2>
+                <ul>
+                  <li>结果为全域风险分级专题图层，可在资源目录中开关与调节透明度；</li>
+                  <li>因子权重与分级阈值由后端模型配置，界面不暴露；</li>
+                  <li>如个别因子缺失，建议先用同范围的近似数据替代，以保证叠加结果完整。</li>
+                </ul>
+              </div>
+            </el-dialog>
+            <p id="name_par_gbm" class="quanyu-section-label">栅格数据</p>
+            <el-form label-position="top" class="form_gbm quanyu-form">
+              <el-form-item v-for="item in quanyuFileItems" :key="item.key" :label="item.label" label-position="top" class="quanyu-file-field">
+                <el-input v-model="quanYuFileNames[item.key]" :placeholder="item.placeholder" readonly>
+                  <template #append>
+                    <el-upload
+                      :ref="el => { if (el) uploadRefsQuanYu[item.key] = el }"
+                      action="/node/upload_tif"
+                      name="file"
+                      :auto-upload="false"
+                      :multiple="false"
+                      :show-file-list="false"
+                      accept=".tif,.tiff"
+                      @change="(f,fs) => handleQuanYuFileChange(item.key, f, fs)"
+                    >
+                      <el-button class="quanyu-upload-trigger" @click.stop="triggerQuanYuUpload(item.key)">
+                        <i class="iconfont icon-daoru"></i>
+                      </el-button>
+                    </el-upload>
+                  </template>
+                </el-input>
+              </el-form-item>
+              <el-form-item class="quanyu-actions">
+                <el-button class="quanyu-submit" type="primary" @click="submitQuanYu" :loading="quanYuLoading">
+                  {{ quanYuLoading ? '计算中 ...' : '提交分析' }}
+                </el-button>
+                <el-button class="quanyu-cancel" @click="dialogVisibleQuanYu = false">取消</el-button>
+              </el-form-item>
+            </el-form>
+          </el-dialog>
+        </div>
         <!-- 静态数据卡片：人口分布（与资源目录勾选同源） -->
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
@@ -1671,112 +1777,6 @@
               >
             </div>
           </el-popover>
-        </div>
-        <div class="box box-used p_bottom">
-          <img src="../assets/img/云反射率.png" alt="" />
-          <el-button :plain="true" @click="dialogVisibleQuanYu = true"
-            ><span>全域风险分析</span></el-button
-          >
-          <el-dialog
-            v-model="dialogVisibleQuanYu"
-            title="全域风险分析"
-            width="560"
-            :close-on-click-modal="false"
-            class="dialog_quanyu dialog_fullRisk"
-            @open="resetQuanYuInputs"
-          >
-            <template #header>
-              <div class="model-dialog-header quanyu-header">
-                <div class="model-dialog-heading">
-                  <span class="model-dialog-title">全域风险分析</span>
-                  <span class="model-dialog-subtitle">全域风险评估参数配置</span>
-                </div>
-                <el-tooltip content="查看参数说明" placement="top">
-                  <el-icon class="help-icon" @click="openHelpDialog_quanyu = true">
-                    <QuestionFilled />
-                  </el-icon>
-                </el-tooltip>
-              </div>
-            </template>
-            <el-dialog
-              v-model="openHelpDialog_quanyu"
-              class="model-help-dialog"
-              width="1200px"
-              :close-on-click-modal="false"
-              top="70px"
-            >
-              <template #title>
-                <div class="model-help-head">
-                  <span class="model-help-title">全域风险分析</span>
-                  <span class="model-help-subtitle">参数说明</span>
-                </div>
-              </template>
-              <div id="quanyu-model-info" class="help-body">
-                <h2>一、功能目的</h2>
-                <p>以 12 项孕灾环境因子栅格为输入，统一重采样与归一化后按权重叠加，输出全域尺度的风险分级结果，用于识别高风险区并支撑防治规划与重点区筛选。</p>
-                <h2>二、界面输入参数（栅格 .tif）</h2>
-                <table>
-                  <tbody>
-                    <tr><td>因子</td><td>默认文件</td><td>说明</td></tr>
-                    <tr><td>平均高程</td><td>elevation.tif</td><td>地形基准面，间接反映气温与冰川发育条件</td></tr>
-                    <tr><td>地形起伏度</td><td>relief.tif</td><td>高差变化，控制势能与物质搬运能力</td></tr>
-                    <tr><td>流域面积</td><td>watershed.tif</td><td>汇水规模，影响径流与物源汇集</td></tr>
-                    <tr><td>地层岩性</td><td>lithology.tif</td><td>岩性分类栅格，反映抗侵蚀能力</td></tr>
-                    <tr><td>断层密度</td><td>fault_density.tif</td><td>构造活动强度与岩体破碎程度</td></tr>
-                    <tr><td>土壤类型</td><td>soil_type.tif</td><td>土壤可蚀性差异</td></tr>
-                    <tr><td>距水系距离</td><td>water_dist.tif</td><td>距水系越近，承灾暴露度越高</td></tr>
-                    <tr><td>河网密度</td><td>drainage_density.tif</td><td>汇流通道发育程度</td></tr>
-                    <tr><td>降雨数据</td><td>rainfall.tif</td><td>降水驱动因子</td></tr>
-                    <tr><td>土地利用</td><td>land_use.tif</td><td>地表覆被与人类活动影响</td></tr>
-                    <tr><td>距公路距离</td><td>road_dist.tif</td><td>道路承灾体可达性与暴露度</td></tr>
-                    <tr><td>NDVI</td><td>ndvi.tif</td><td>植被覆盖度，影响水土保持能力</td></tr>
-                  </tbody>
-                </table>
-                <p>说明：12 项因子需全部选择，缺项在提交时会逐项提示因子名称；建议各因子使用同一空间范围与分辨率，坐标系不一致时由后端统一重采样。</p>
-                <h2>三、运行流程</h2>
-                <ol>
-                  <li>逐项选择 12 个因子栅格（点击每行的导入按钮从本地选取）；</li>
-                  <li>点击「运行」，后端完成重采样、归一化与加权叠加，约需 10 秒；</li>
-                  <li>计算完成后自动加载风险分级图层并定位到成果范围。</li>
-                </ol>
-                <h2>四、结果与提示</h2>
-                <ul>
-                  <li>结果为全域风险分级专题图层，可在资源目录中开关与调节透明度；</li>
-                  <li>因子权重与分级阈值由后端模型配置，界面不暴露；</li>
-                  <li>如个别因子缺失，建议先用同范围的近似数据替代，以保证叠加结果完整。</li>
-                </ul>
-              </div>
-            </el-dialog>
-            <p id="name_par_gbm" class="quanyu-section-label">栅格数据</p>
-            <el-form label-position="top" class="form_gbm quanyu-form">
-              <el-form-item v-for="item in quanyuFileItems" :key="item.key" :label="item.label" label-position="top" class="quanyu-file-field">
-                <el-input v-model="quanYuFileNames[item.key]" :placeholder="item.placeholder" readonly>
-                  <template #append>
-                    <el-upload
-                      :ref="el => { if (el) uploadRefsQuanYu[item.key] = el }"
-                      action="/node/upload_tif"
-                      name="file"
-                      :auto-upload="false"
-                      :multiple="false"
-                      :show-file-list="false"
-                      accept=".tif,.tiff"
-                      @change="(f,fs) => handleQuanYuFileChange(item.key, f, fs)"
-                    >
-                      <el-button class="quanyu-upload-trigger" @click.stop="triggerQuanYuUpload(item.key)">
-                        <i class="iconfont icon-daoru"></i>
-                      </el-button>
-                    </el-upload>
-                  </template>
-                </el-input>
-              </el-form-item>
-              <el-form-item class="quanyu-actions">
-                <el-button class="quanyu-submit" type="primary" @click="submitQuanYu" :loading="quanYuLoading">
-                  {{ quanYuLoading ? '计算中 ...' : '提交分析' }}
-                </el-button>
-                <el-button class="quanyu-cancel" @click="dialogVisibleQuanYu = false">取消</el-button>
-              </el-form-item>
-            </el-form>
-          </el-dialog>
         </div>
       </div>
       <!-- 监测预警模块 -->

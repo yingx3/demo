@@ -11571,7 +11571,7 @@ const handleFullRiskAnalysis = () => {
   fullRiskLegendEl = document.createElement('div')
   fullRiskLegendEl.style.cssText = 'position:fixed;bottom:30px;left:30px;z-index:999;background:rgba(0,0,0,0.8);border:1px solid #38e1ff;border-radius:6px;padding:10px 14px;color:#fff;font-size:12px;'
   fullRiskLegendEl.innerHTML = `
-    <div style="font-weight:600;margin-bottom:6px;color:#38e1ff">全域风险分析</div>
+    <div style="font-weight:600;margin-bottom:6px;color:#38e1ff">本底数据解析</div>
     ${colors.map(c => `
       <div style="display:flex;align-items:center;gap:8px;margin:3px 0">
         <span style="width:20px;height:14px;background:${c.color};border-radius:2px;flex-shrink:0"></span>
