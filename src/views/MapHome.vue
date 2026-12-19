@@ -935,6 +935,14 @@ import {
   riskSourceRuleUrl,
 } from '../config/riskSourceCatalog'
 import {
+  GEOSERVER_WMS_BESPOKE_LEGEND_LAYERS,
+  geoserverWmsBaseName,
+  getGeoserverWmsFieldLabels,
+  getGeoserverWmsLabel,
+  getGeoserverWmsLegend,
+  isPlatformGeoserverWmsLayer,
+} from '../config/geoserverWmsCatalog.js'
+import {
   buildIceRockPointPopup,
   buildIceRockRasterPopup,
   buildIceRockVectorPopup,
@@ -5843,6 +5851,7 @@ const renderDisplacementChart = chartData => {
 }
 // ===== 地形因子图层图例 =====
 const legendLayers = ref([])
+const fullRiskBespokeLegendActive = ref(false)
 const LEGEND_PRESETS = {
   dem: {
     title: "高程",
@@ -6626,6 +6635,7 @@ const createWmsProvider = (layerName, transparent) => {
   ensureWmsLayerKnown(layerName)
   // 风险评估数据 / 历史数据模拟等 WMS 图层：点击后用平台卡片展示该点的要素信息
   ensureWmsFeatureClickHandler()
+  ensureGeoserverWmsLegendSync()
   return new Cesium.WebMapServiceImageryProvider({
     url: GEOSERVER_WMS_URL,
     layers: layerName,
@@ -7582,6 +7592,25 @@ const closeDujiangImagePopup = () => {
 // 平台不使用 Cesium 自带的 InfoBox：点 WMS 影像时它会选中图层对象，弹出
 // 标题是 UUID、内容空白的白色小框。这里改为：点击后向 GeoServer 取该点要素
 // （GetFeatureInfo），用平台统一风格的卡片展示；取不到要素就什么都不弹。
+const WMS_RISK_LEVEL_META = {
+  1: { label: '高', color: '#bd0026' },
+  2: { label: '中', color: '#fd8d3c' },
+  3: { label: '低', color: '#ffeda0' },
+}
+const WMS_VECTOR_RISK_LAYERS = new Set([
+  'build_one', 'build_two', 'build_three', 'build_masonry', 'building_risk',
+  'roadrisk_h', 'roadrisk_m', 'roadrisk_s', 'road_risk',
+  'bridge_d', 'bridge_s', 'bridge',
+])
+const getWmsRiskLevelMeta = (layerName, props = {}) => {
+  const base = geoserverWmsBaseName(layerName)
+  if (!WMS_VECTOR_RISK_LAYERS.has(base)) return null
+  const raw = base.startsWith('build') ? (props.risk_n ?? props.risk) : (props.risk ?? props.risk_n)
+  const level = Number(raw)
+  const meta = WMS_RISK_LEVEL_META[level]
+  return meta ? { ...meta, value: level, raw } : null
+}
+
 const WMS_LAYER_LABELS = {
   ygBuildings: '建筑物提取',
   pop_LinZhi: '人口提取',
@@ -7851,17 +7880,73 @@ emitter.on('ice-rock-risk:clear', clearIceRockRiskResults)
 /** 当前显示中的 WMS 图层名（从上层往下的顺序），用于逐层查询要素 */
 const wmsVisibleLayersTopDown = () => {
   const out = []
+  const seen = new Set()
   const layers = viewer.value?.scene?.imageryLayers
   if (!layers) return out
   for (let i = layers.length - 1; i >= 0; i--) {
     const layer = layers.get(i)
     if (!layer.show) continue
     const provider = layer.imageryProvider
-    if (provider && typeof provider.layers === 'string' && provider.layers) {
-      out.push(provider.layers)
-    }
+    const name = provider && typeof provider.layers === 'string' ? provider.layers : ''
+    if (!name || seen.has(name) || !isPlatformGeoserverWmsLayer(name)) continue
+    seen.add(name)
+    out.push(name)
   }
   return out
+}
+
+const GEOSERVER_WMS_LEGEND_ID_PREFIX = 'geoserver-wms-legend:'
+let geoserverWmsLegendCollection = null
+let geoserverWmsLegendListener = null
+
+const shouldAutoManageWmsLegend = layerName => {
+  const base = geoserverWmsBaseName(layerName)
+  if (GEOSERVER_WMS_BESPOKE_LEGEND_LAYERS.has(base)) return false
+  // 44 个风险源图层由 setRiskSourceLegend 管理，避免重复图例。
+  if (String(layerName).startsWith('ZHLXT_RISK:') && RISK_SOURCE_LEGENDS[base]) return false
+  // “本底数据解析”结果图层已有独立 DOM 图例，避免共用 linzi_hazard 时重复显示。
+  if (base === 'linzi_hazard' && fullRiskBespokeLegendActive.value) return false
+  return true
+}
+
+const syncGeoserverWmsLegends = () => {
+  if (!viewer.value?.scene?.imageryLayers) return
+  const managed = []
+  const seen = new Set()
+  for (const layerName of wmsVisibleLayersTopDown()) {
+    if (!shouldAutoManageWmsLegend(layerName)) continue
+    const preset = getGeoserverWmsLegend(layerName)
+    if (!preset) continue
+    const id = `${GEOSERVER_WMS_LEGEND_ID_PREFIX}${layerName}`
+    if (seen.has(id)) continue
+    seen.add(id)
+    managed.push({ id, ...preset })
+  }
+  const preserved = legendLayers.value.filter(item =>
+    !String(item.id || '').startsWith(GEOSERVER_WMS_LEGEND_ID_PREFIX),
+  )
+  legendLayers.value = [...preserved, ...managed]
+}
+
+const ensureGeoserverWmsLegendSync = () => {
+  const layers = viewer.value?.scene?.imageryLayers
+  if (!layers) return
+  if (geoserverWmsLegendCollection !== layers) {
+    if (geoserverWmsLegendCollection && geoserverWmsLegendListener) {
+      try { geoserverWmsLegendCollection.layerAdded.removeEventListener(geoserverWmsLegendListener) } catch (e) {}
+      try { geoserverWmsLegendCollection.layerRemoved.removeEventListener(geoserverWmsLegendListener) } catch (e) {}
+      try { geoserverWmsLegendCollection.layerMoved.removeEventListener(geoserverWmsLegendListener) } catch (e) {}
+      try { geoserverWmsLegendCollection.layerShownOrHidden.removeEventListener(geoserverWmsLegendListener) } catch (e) {}
+    }
+    const listener = () => syncGeoserverWmsLegends()
+    geoserverWmsLegendListener = listener
+    geoserverWmsLegendCollection = layers
+    layers.layerAdded.addEventListener(listener)
+    layers.layerRemoved.addEventListener(listener)
+    layers.layerMoved.addEventListener(listener)
+    layers.layerShownOrHidden.addEventListener(listener)
+  }
+  syncGeoserverWmsLegends()
 }
 
 /** 点击位置附近 8×8 像素对应的经纬度范围（GetFeatureInfo 的查询窗口） */
@@ -7973,6 +8058,7 @@ const WMS_FEATURE_POPUP_ENABLED = true
 let wmsFeatureClickHandler = null
 let gullyDamPopupGuardUntil = 0
 const ensureWmsFeatureClickHandler = () => {
+  ensureGeoserverWmsLegendSync()
   if (wmsFeatureClickHandler || !viewer.value?.scene) return
   wmsFeatureClickHandler = new Cesium.ScreenSpaceEventHandler(
     viewer.value.scene.canvas,
@@ -8003,13 +8089,21 @@ const ensureWmsFeatureClickHandler = () => {
       return
     }
     const visibleLayers = wmsVisibleLayersTopDown()
-    const candidates = [
+    const prioritizedLayers = [
       ...visibleLayers.filter(name => name.endsWith(':predicted_damming_points_44')),
       ...visibleLayers.filter(name => name.endsWith(':SETP_Glacial_Lake_Inventory_2023_v1')),
       ...visibleLayers.filter(name =>
         !name.endsWith(':predicted_damming_points_44') &&
         !name.endsWith(':SETP_Glacial_Lake_Inventory_2023_v1')),
-    ].slice(0, 8)
+    ]
+    // 遍历全部可见平台 GeoServer 图层，不再只查最上面的 8 层；命中首个有要素的图层即返回。
+    const candidates = []
+    const candidateSeen = new Set()
+    for (const name of prioritizedLayers) {
+      if (candidateSeen.has(name)) continue
+      candidateSeen.add(name)
+      candidates.push(name)
+    }
     for (const layerName of candidates) {
       if (gullyDamResultManager.isActive() && layerName.endsWith(':damming_assessment_601')) continue
       let feature = null
@@ -8085,7 +8179,14 @@ const ensureWmsFeatureClickHandler = () => {
           : `${fmtWmsValue(props.theta_deg)}°`],
         ['可能堵江', props.cf_stat || '—'],
       ]
-      const fieldLabels = RISK_SOURCE_FIELD_LABELS[riskConfig?.layerName] || {}
+      const layerBaseName = geoserverWmsBaseName(layerName)
+      const fieldLabels = {
+        ...getGeoserverWmsFieldLabels(layerName),
+        ...(RISK_SOURCE_FIELD_LABELS[riskConfig?.layerName || layerBaseName] || {}),
+      }
+      const riskLevelMeta = getWmsRiskLevelMeta(layerName, props)
+      const layerDisplayName = riskConfig?.name || getGeoserverWmsLabel(layerName) ||
+        WMS_LAYER_LABELS[layerName] || WMS_LAYER_LABELS[layerBaseName] || layerName
       const glacialLakeRows = [
         ['冰湖编号', props.GL_ID || '—'],
         ['冰湖面积（km²）', fmtWmsValue(props.Area_sqkm)],
@@ -8104,10 +8205,18 @@ const ensureWmsFeatureClickHandler = () => {
               .filter(([key, value]) =>
                 !['img_rel', 'IMG_REL', 'image', 'IMAGE'].includes(key) &&
                 value !== null && value !== undefined && value !== '')
-              .map(([key, value]) => [
-                key === 'GRAY_INDEX' ? '像元值' : (fieldLabels[key] || key),
-                fmtWmsValue(value),
-              ])
+              .map(([key, value]) => {
+                const label = key === 'GRAY_INDEX' ? '像元值' : (fieldLabels[key] || key)
+                const useRiskLevel = riskLevelMeta &&
+                  (key === 'risk_n' || key === 'risk') &&
+                  String(value) === String(riskLevelMeta.raw)
+                return [
+                  label,
+                  useRiskLevel
+                    ? `${riskLevelMeta.label}（${fmtWmsValue(value)}）`
+                    : fmtWmsValue(value),
+                ]
+              })
           : [['要素编号', feature.id || '—']])
       const gradeColors = { I: '#ff4d4f', II: '#ff9f43', III: '#f3d34a', IV: '#27c9a5' }
       showPointInfoPopup({
@@ -8115,16 +8224,20 @@ const ensureWmsFeatureClickHandler = () => {
           ? (props.dis_name || props.basin_code || props.sample_id || '预测堵江点')
           : isGlacialLake
             ? `冰湖 ${props.GL_ID || ''}`.trim()
-            : (riskConfig?.name || WMS_LAYER_LABELS[layerName] || layerName)),
-        badge: buildingRiskPopup?.badge || icePopup?.badge || (isPredictedDujiang ? '预测堵江点' : isGlacialLake ? '冰湖编目' : (riskConfig ? '风险源要素' : '图层要素')),
-        badgeColor: buildingRiskPopup?.badgeColor || icePopup?.badgeColor || (isPredictedDujiang
-          ? (gradeColors[props.haz_lvl] || '#38e1ff')
-          : isGlacialLake ? '#36d6e7' : ''),
+            : layerDisplayName),
+        badge: buildingRiskPopup?.badge || icePopup?.badge || riskLevelMeta?.label ||
+          (isPredictedDujiang ? '预测堵江点' : isGlacialLake ? '冰湖编目' : (props.GRAY_INDEX !== undefined ? '栅格像元' : (riskConfig ? '风险源要素' : '图层要素'))),
+        badgeColor: buildingRiskPopup?.badgeColor || icePopup?.badgeColor || riskLevelMeta?.color ||
+          (isPredictedDujiang
+            ? (gradeColors[props.haz_lvl] || '#38e1ff')
+            : isGlacialLake ? '#36d6e7' : ''),
         rows,
         images,
         hint: buildingRiskPopup?.hint || icePopup?.hint || (images.length
           ? '点击概念图可查看高清原图。'
-          : isGlacialLake ? '数据来源：2023年藏东南地区冰湖编目（GCE-Net 解译）' : ''),
+          : isGlacialLake
+            ? '数据来源：2023年藏东南地区冰湖编目（GCE-Net 解译）'
+            : (props.GRAY_INDEX !== undefined ? '该图层为栅格数据，弹窗展示当前点击位置的像元值。' : '')),
       })
       return
     }
@@ -11359,6 +11472,8 @@ const cleanentity = () => {
     fullRiskResultLayer = null
   }
   if (fullRiskLegendEl) { fullRiskLegendEl.remove(); fullRiskLegendEl = null }
+  fullRiskBespokeLegendActive.value = false
+  syncGeoserverWmsLegends()
   // 9. 关闭 UI 状态
   squareStore.closeSquare()
   squareStore.closeRisk()
@@ -11596,16 +11711,21 @@ let fullRiskLegendEl = null    // 图例 DOM 元素
 const handleFullRiskAnalysis = () => {
   console.log('[全域风险分析] 开始加载结果图层')
   // 移除旧的结果图层
+  fullRiskBespokeLegendActive.value = false
   if (fullRiskResultLayer && !fullRiskResultLayer.isDestroyed?.()) {
     viewer.value.scene.imageryLayers.remove(fullRiskResultLayer)
     fullRiskResultLayer = null
   }
   if (fullRiskLegendEl) { fullRiskLegendEl.remove(); fullRiskLegendEl = null }
+  syncGeoserverWmsLegends()
 
   try {
+    // 先标记专属图例，避免 layerAdded 事件先插入一条通用 linzi_hazard 图例造成闪烁。
+    fullRiskBespokeLegendActive.value = true
     const provider = createWmsProvider(FULL_RISK_RESULT_LAYER, false)
     fullRiskResultLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
   } catch (e) {
+    fullRiskBespokeLegendActive.value = false
     console.error('加载结果图层失败:', e)
   }
 
@@ -11630,9 +11750,13 @@ const handleFullRiskAnalysis = () => {
     <div id="quanyu-legend-close" style="position:absolute;top:2px;right:8px;cursor:pointer;color:#999">×</div>
   `
   document.body.appendChild(fullRiskLegendEl)
+  fullRiskBespokeLegendActive.value = true
+  syncGeoserverWmsLegends()
   fullRiskLegendEl.querySelector('#quanyu-legend-close').onclick = () => {
     if (fullRiskResultLayer) { viewer.value.scene.imageryLayers.remove(fullRiskResultLayer); fullRiskResultLayer = null }
     fullRiskLegendEl.remove(); fullRiskLegendEl = null
+    fullRiskBespokeLegendActive.value = false
+    syncGeoserverWmsLegends()
   }
 
   focusGeoServerWmsLayerIfEnabled(FULL_RISK_RESULT_LAYER, 3000, 1.5)
