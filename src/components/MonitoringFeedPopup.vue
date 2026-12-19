@@ -243,12 +243,6 @@
               <div class="mf-result-detail">
                 <span>泥石流概率：{{ formatProbability(seismicPredictResult.probability) }}</span>
                 <span>耗时：{{ seismicPredictResult.elapsedMs ?? '--' }} ms</span>
-                <span
-                  v-if="seismicPredictResult.enoughPoints === false"
-                  class="mf-inline-error"
-                >
-                  当前波形仅 {{ seismicPredictResult.totalPoints }} 点，模型已自动补零，结果参考性较低
-                </span>
               </div>
             </div>
             <div v-else class="mf-predict-empty">
@@ -348,12 +342,6 @@
                   <span>泥石流概率：{{ formatProbability(seismicHistoryPredictResult.probability) }}</span>
                   <span>识别文件：{{ seismicHistoryPredictResult.file }}</span>
                   <span>耗时：{{ seismicHistoryPredictResult.elapsedMs ?? '--' }} ms</span>
-                  <span
-                    v-if="seismicHistoryPredictResult.enoughPoints === false"
-                    class="mf-inline-error"
-                  >
-                    当前波形仅 {{ seismicHistoryPredictResult.totalPoints }} 点，模型已自动补零
-                  </span>
                 </div>
               </div>
               <div v-else class="mf-predict-empty">请选择一条 Z 通道历史波形后点击“开始识别”</div>

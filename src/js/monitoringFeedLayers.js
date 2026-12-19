@@ -94,10 +94,35 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
   }
 
   const flyToPoints = points => {
-    if (!points.length) return
-    const lon = points.reduce((sum, item) => sum + item.lon, 0) / points.length
-    const lat = points.reduce((sum, item) => sum + item.lat, 0) / points.length
-    flyToPoint(lon, lat, 18000)
+    const valid = (Array.isArray(points) ? points : []).filter(item =>
+      Number.isFinite(Number(item?.lon)) && Number.isFinite(Number(item?.lat)),
+    )
+    if (!valid.length) return
+    const v = getViewer()
+    if (!v?.camera) return
+    if (valid.length === 1) {
+      const point = valid[0]
+      const groundHeight = Number(point.height)
+      flyToPoint(
+        Number(point.lon),
+        Number(point.lat),
+        Number.isFinite(groundHeight) ? Math.max(groundHeight + 4000, 8000) : 12000,
+      )
+      return
+    }
+    const cartesians = valid.map(item => {
+      const groundHeight = Number(item.height)
+      return Cesium.Cartesian3.fromDegrees(
+        Number(item.lon),
+        Number(item.lat),
+        Number.isFinite(groundHeight) ? groundHeight : 0,
+      )
+    })
+    const sphere = Cesium.BoundingSphere.fromPoints(cartesians)
+    const range = Math.max(3000, sphere.radius * 2.6)
+    v.camera.flyToBoundingSphere(sphere, {
+      offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-90), range),
+    })
   }
 
   const markerStyle = (labelText, pixelOffsetY = -34) => ({
@@ -231,7 +256,7 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
       const dataSource = new Cesium.CustomDataSource(FEED_SOURCE_NAMES.seismic)
       const points = []
       selected.forEach(device => {
-        points.push({ lon: device.lng, lat: device.lat })
+        points.push({ lon: device.lng, lat: device.lat, height: device.height })
         dataSource.entities.add({
           id: `feed_seismic_${device.deviceId}`,
           name: device.displayLabel,
@@ -310,7 +335,7 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
         if (!Number.isFinite(lon) || !Number.isFinite(lat)) return
         const height = Number(meta.height ?? latest.height ?? 0)
         const q = latest.q_label || ''
-        points.push({ lon, lat })
+        points.push({ lon, lat, height })
         dataSource.entities.add({
           id: `feed_gnss_${stationId}`,
           name: `GNSS ${stationId}`,
