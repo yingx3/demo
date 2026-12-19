@@ -402,8 +402,8 @@
             <template #reference>
               <el-button :plain="true"
                 ><span>区域灾害本底数据</span>
-                <span v-if="dataLayerCount(RISK_BASE_LEAF_IDS)" class="data-layer-count"
-                  >{{ dataLayerCount(RISK_BASE_LEAF_IDS) }}/{{ RISK_BASE_LEAF_IDS.length }}</span
+                <span v-if="dataLayerCount(riskBaseVisibleLeafIds)" class="data-layer-count"
+                  >{{ dataLayerCount(riskBaseVisibleLeafIds) }}/{{ riskBaseVisibleLeafIds.length }}</span
                 ></el-button
               >
             </template>
@@ -411,8 +411,8 @@
               <div class="data-layer-panel-head">
                 <span>区域灾害本底数据</span>
                 <span class="data-layer-panel-actions">
-                  <a href="#" @click.prevent="selectAllDataLayers(RISK_BASE_LEAF_IDS, true)">全选</a>
-                  <a href="#" @click.prevent="selectAllDataLayers(RISK_BASE_LEAF_IDS, false)">清空</a>
+                  <a href="#" @click.prevent="selectAllDataLayers(riskBaseVisibleLeafIds, true)">全选</a>
+                  <a href="#" @click.prevent="selectAllDataLayers(riskBaseVisibleLeafIds, false)">清空</a>
                 </span>
               </div>
               <p class="data-layer-panel-hint">
@@ -4106,7 +4106,20 @@ const dataLayerCount = ids => (ids || []).filter(id => isDataLayerChecked(id)).l
 const toggleDataLayerItem = (id, checked) => $emit('dataLayerToggle', { id, checked })
 const riskBaseTreeRef = ref(null)
 const glacierRiskTreeRef = ref(null)
-const riskBaseTreeData = RISK_BASE_TREE_NODE.children
+const filterVisibleRiskBaseNodes = nodes => (Array.isArray(nodes) ? nodes : [])
+  .filter(node => !node?.hidden)
+  .map(node => Array.isArray(node?.children)
+    ? { ...node, children: filterVisibleRiskBaseNodes(node.children) }
+    : node)
+const collectRiskBaseLeafIds = nodes => (Array.isArray(nodes) ? nodes : [])
+  .flatMap(node => {
+    if (Array.isArray(node?.children) && node.children.length) {
+      return collectRiskBaseLeafIds(node.children)
+    }
+    return node?.id === undefined || node?.id === null ? [] : [Number(node.id)]
+  })
+const riskBaseTreeData = filterVisibleRiskBaseNodes(RISK_BASE_TREE_NODE.children)
+const riskBaseVisibleLeafIds = collectRiskBaseLeafIds(riskBaseTreeData)
 const glacierRiskTreeData = RISK_GLACIER_TREE_NODE.children
 const syncLayerTree = (treeRef, leafIds) => {
   nextTick(() => {
