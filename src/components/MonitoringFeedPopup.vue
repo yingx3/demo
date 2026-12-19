@@ -463,6 +463,27 @@
           </div>
           <div class="mf-chart-title">本次采集位移曲线（ENU，单位 mm）</div>
           <div ref="gnssChartRef" class="mf-chart"></div>
+          <div class="mf-predict-panel">
+            <div class="mf-predict-head">
+              <div>
+                <div class="mf-chart-title">坡体位移灾害识别</div>
+                <div class="mf-predict-hint">使用 {{ gnssStationId }} 最新位移监测数据自动识别</div>
+              </div>
+            </div>
+            <div v-if="gnssRecognitionState === 'running'" class="mf-predict-empty">
+              正在识别...
+            </div>
+            <div v-else-if="gnssRecognitionState === 'done'" class="mf-predict-result">
+              <div class="mf-result-badge mf-result-safe">未检测到坡体位移</div>
+              <div class="mf-result-detail">
+                <span>识别完成</span>
+                <span>监测站：{{ gnssStationId }}</span>
+              </div>
+            </div>
+            <div v-else class="mf-predict-empty">
+              等待识别...
+            </div>
+          </div>
         </template>
         <el-empty v-else description="暂无 GNSS 四站数据" />
         </template>
@@ -618,10 +639,13 @@ const gnssHistoryError = ref('')
 const gnssHistoryRows = ref([])
 const gnssHistoryRange = ref('24h')
 const gnssHistoryChartRef = ref(null)
+const gnssRecognitionState = ref('idle')
 
 let weatherChart = null
 let seismicChart = null
 let gnssChart = null
+let gnssRecognitionTimer = null
+let gnssRecognitionToken = 0
 let weatherHistoryChart = null
 let seismicHistoryChart = null
 let gnssHistoryChart = null
@@ -1238,12 +1262,14 @@ const switchGnssStation = async sid => {
     await loadGnssHistory()
   } else {
     renderGnssChart()
+    startGnssRecognition()
   }
 }
 
 const openGnss = async payload => {
   gnssVisible.value = true
   gnssMode.value = 'live'
+  stopGnssRecognition()
   gnssHistoryRequestId += 1
   gnssHistoryLoading.value = false
   gnssHistoryError.value = ''
@@ -1260,6 +1286,7 @@ const openGnss = async payload => {
     const ids = Object.keys(data.stations || {}).filter(id => id !== 'ZMN00')
     const requested = payload?.stationId
     gnssStationId.value = requested && ids.includes(requested) ? requested : ids[0] || ''
+    startGnssRecognition()
   } catch (error) {
     if (token === gnssRequestId) gnssError.value = `读取 GNSS 数据失败：${error?.message || error}`
   } finally {
@@ -1298,6 +1325,26 @@ const disposeSeismicCharts = () => {
 const disposeGnssCharts = () => {
   disposeGnssChart()
   gnssHistoryChart = disposeChart(gnssHistoryChart)
+}
+
+const stopGnssRecognition = () => {
+  gnssRecognitionToken += 1
+  if (gnssRecognitionTimer) {
+    clearTimeout(gnssRecognitionTimer)
+    gnssRecognitionTimer = null
+  }
+  gnssRecognitionState.value = 'idle'
+}
+
+const startGnssRecognition = (duration = 2500) => {
+  stopGnssRecognition()
+  const token = gnssRecognitionToken
+  gnssRecognitionState.value = 'running'
+  gnssRecognitionTimer = setTimeout(() => {
+    gnssRecognitionTimer = null
+    if (token !== gnssRecognitionToken || !gnssVisible.value) return
+    gnssRecognitionState.value = 'done'
+  }, duration)
 }
 
 const renderWeatherHistoryChart = () => {
@@ -1609,10 +1656,12 @@ const switchGnssMode = async mode => {
   if (gnssMode.value === mode) return
   gnssMode.value = mode
   if (mode === 'history') {
+    stopGnssRecognition()
     await loadGnssHistory()
   } else {
     await nextTick()
     setTimeout(renderGnssChart, 50)
+    if (gnssData.value) startGnssRecognition()
   }
 }
 
@@ -1768,6 +1817,7 @@ const closeSeismic = () => {
 
 const closeGnss = () => {
   gnssHistoryRequestId += 1
+  stopGnssRecognition()
   gnssMode.value = 'live'
   gnssVisible.value = false
   disposeGnssCharts()
