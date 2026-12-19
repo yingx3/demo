@@ -15,6 +15,7 @@ const FEED_DIR = path.resolve(process.env.MONITORING_FEED_DIR || DEFAULT_FEED_DI
 const MIGRATION_FILES = [
   path.join(__dirname, '../migrations/2026-12-17_monitoring_feed_history.sql'),
   path.join(__dirname, '../migrations/2026-12-18_synthetic_seismic_history.sql'),
+  path.join(__dirname, '../migrations/2026-12-19_monitoring_feed_dead_sources.sql'),
 ]
 const RETENTION_DAYS = Math.max(1, Number(process.env.MONITORING_RETENTION_DAYS || 7))
 const RETENTION_MS = RETENTION_DAYS * 24 * 3600 * 1000

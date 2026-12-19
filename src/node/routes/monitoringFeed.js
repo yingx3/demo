@@ -5,6 +5,14 @@ import path from 'path'
 import { spawn } from 'child_process'
 import { fileURLToPath } from 'url'
 import { pool } from '../db.js'
+import {
+  DEAD_TABLES,
+  GNSS_STATION_IDS,
+  getDeadGnssTable,
+  getDeviceSourceMode,
+  isDeadDevice,
+  loadMonitoringFeedDevice,
+} from '../monitoringFeedDead.js'
 
 /**
  * 新增监测设备数据只读路由。
@@ -163,6 +171,276 @@ async function buildSyntheticSeismicResponse(device) {
   }
 }
 
+function toIsoDate(value) {
+  if (!value) return null
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+function formatBeijingMinute(value) {
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return new Date(date.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ')
+}
+
+function normalizeWaveformValues(value) {
+  if (Array.isArray(value)) return value.map(Number).filter(Number.isFinite)
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value)
+      return Array.isArray(parsed) ? parsed.map(Number).filter(Number.isFinite) : []
+    } catch (error) {
+      return []
+    }
+  }
+  return []
+}
+
+async function buildDeadWeatherResponse(device) {
+  const latestResult = await pool.query(
+    `SELECT obs_time, temperature_c, humidity_pct, pressure_hpa, light_lux, wind_speed_ms,
+            wind_direction_deg, precipitation_mm, rain_total_mm, source
+     FROM ${DEAD_TABLES.weather}
+     WHERE station_id = 'CHGS01'
+     ORDER BY obs_time DESC
+     LIMIT 1`,
+  )
+  const historyResult = await pool.query(
+    `SELECT obs_time, temperature_c, humidity_pct, pressure_hpa, light_lux, wind_speed_ms,
+            wind_direction_deg, precipitation_mm, rain_total_mm
+     FROM ${DEAD_TABLES.weather}
+     WHERE station_id = 'CHGS01'
+     ORDER BY obs_time DESC
+     LIMIT 288`,
+  )
+  const latestRow = latestResult.rows[0] || null
+  const historyRows = historyResult.rows.reverse()
+  const deviceName = device?.name || 'CHGS01'
+  const longitude = device?.longitude ?? null
+  const latitude = device?.latitude ?? null
+  const height = device?.height_m ?? null
+  const deviceEui = device?.metadata?.deviceEui || null
+  const station = {
+    ID: 'CHGS01',
+    NAME: deviceName,
+    COUNTYNAME: '',
+    LON: longitude,
+    LAT: latitude,
+    height,
+    deviceEui,
+    deviceName,
+  }
+  const latest = latestRow ? {
+    deviceName,
+    deviceEui,
+    channelIndex: device?.metadata?.channelIndex || null,
+    latitude,
+    longitude,
+    height,
+    observedAt: toIsoDate(latestRow.obs_time),
+    metrics: {
+      temperature_c: latestRow.temperature_c,
+      humidity_pct: latestRow.humidity_pct,
+      light_lux: latestRow.light_lux,
+      pressure_hpa: latestRow.pressure_hpa,
+      wind_direction_deg: latestRow.wind_direction_deg,
+      wind_speed_ms: latestRow.wind_speed_ms,
+      rain_hourly_mm: latestRow.precipitation_mm,
+      rain_total_mm: latestRow.rain_total_mm,
+    },
+    metricUnits: {
+      temperature_c: '℃',
+      humidity_pct: '%',
+      light_lux: 'Lux',
+      pressure_hpa: 'hPa',
+      wind_direction_deg: '°',
+      wind_speed_ms: 'm/s',
+      rain_hourly_mm: 'mm/h',
+      rain_total_mm: 'mm',
+    },
+  } : null
+  const realtime = latestRow ? {
+    station_id: 'CHGS01',
+    obs_time_display: formatBeijingMinute(latestRow.obs_time),
+    temperature_c: latestRow.temperature_c,
+    precipitation_mm: latestRow.precipitation_mm,
+    wind_speed_ms: latestRow.wind_speed_ms,
+    wind_direction_deg: latestRow.wind_direction_deg,
+    humidity_pct: latestRow.humidity_pct,
+    weather_code: null,
+    source: latestRow.source || 'dead',
+    collected_at: toIsoDate(latestRow.obs_time),
+  } : null
+  return {
+    ok: true,
+    dead: true,
+    source: 'dead',
+    station,
+    realtime,
+    latest,
+    history: historyRows.map(row => ({
+      time: toIsoDate(row.obs_time),
+      temperature_c: row.temperature_c,
+      humidity_pct: row.humidity_pct,
+      pressure_hpa: row.pressure_hpa,
+      light_lux: row.light_lux,
+      wind_speed_ms: row.wind_speed_ms,
+      wind_direction_deg: row.wind_direction_deg,
+      precipitation_mm: row.precipitation_mm,
+      rain_total_mm: row.rain_total_mm,
+    })),
+  }
+}
+
+function deadSeismicDeviceDto(device) {
+  const deviceId = String(device?.device_id || '5200369')
+  const name = device?.name || '地震动监测站-69'
+  return {
+    deviceId,
+    name,
+    displayName: name,
+    lng: device?.longitude == null ? null : Number(device.longitude),
+    lat: device?.latitude == null ? null : Number(device.latitude),
+    height: device?.height_m == null ? null : Number(device.height_m),
+    directions: ['X', 'Y', 'Z'],
+    synthetic: false,
+    source: 'dead',
+  }
+}
+
+async function buildDeadSeismic5200369Response(deviceRow) {
+  const device = deadSeismicDeviceDto(deviceRow)
+  const telemetryResult = await pool.query(
+    `SELECT recorded_at, battery_v, tilt_deg, signal_intensity_dbm, sinr_db,
+            gps_intensity, memory_value, charging_status, charging_value
+     FROM ${DEAD_TABLES.seismicTelemetry}
+     WHERE device_id = $1
+     ORDER BY recorded_at DESC
+     LIMIT 50`,
+    [device.deviceId],
+  )
+  const telemetryRows = telemetryResult.rows
+  const telemetryRow = telemetryRows[0] || {}
+  const latestValue = key => telemetryRows.find(row => row[key] !== null && row[key] !== undefined)?.[key] ?? null
+  const waveformResult = await pool.query(
+    `SELECT id, direction, file_name, start_time, end_time, sample_rate_hz, point_count,
+            file_size_bytes, data_origin
+     FROM ${DEAD_TABLES.seismicWaveforms}
+     WHERE device_id = $1
+     ORDER BY start_time DESC
+     LIMIT 120`,
+    [device.deviceId],
+  )
+  const files = waveformResult.rows.map(row => {
+    const startMs = new Date(row.start_time).getTime()
+    const match = String(row.file_name || '').match(/(\d{8})_(\d{6})/)
+    return {
+      id: Number(row.id),
+      name: row.file_name,
+      direction: row.direction,
+      points: Number(row.point_count) || 0,
+      mtime: Number.isFinite(startMs) ? startMs : 0,
+      startTime: Number.isFinite(startMs) ? startMs : null,
+      fileTimeUtc: match ? `${match[1]}_${match[2]}` : null,
+      sizeBytes: row.file_size_bytes == null ? null : Number(row.file_size_bytes),
+    }
+  })
+  const preferredFiles = {}
+  for (const row of waveformResult.rows) {
+    if (!preferredFiles[row.direction]) preferredFiles[row.direction] = row.file_name
+  }
+  const telemetry = {
+    battery: latestValue('battery_v'),
+    tilt: latestValue('tilt_deg'),
+    latitude: device.lat,
+    longitude: device.lng,
+    height: device.height,
+    signalIntensity: latestValue('signal_intensity_dbm'),
+    sinr: latestValue('sinr_db'),
+    gpsIntensity: latestValue('gps_intensity'),
+    memory: latestValue('memory_value'),
+    chargingStatus: latestValue('charging_status'),
+    chargingValue: latestValue('charging_value'),
+  }
+  return {
+    ok: true,
+    dead: true,
+    source: 'dead',
+    device,
+    status: {
+      generatedAt: toIsoDate(telemetryRow.recorded_at),
+      sampleRate: 250,
+      primaryDeviceId: device.deviceId,
+      connected: false,
+      synthetic: false,
+      source: 'dead',
+      telemetry: { [device.deviceId]: telemetry },
+    },
+    preferredFiles,
+    files,
+  }
+}
+
+function mapDeadGnssRow(row, meta) {
+  const timestamp = new Date(row.record_time)
+  return {
+    station_id: row.station_id,
+    station_name: meta.name,
+    time_gpst: null,
+    timestamp_utc: Number.isNaN(timestamp.getTime()) ? null : timestamp.toISOString(),
+    timestamp_utc_ms: timestamp.getTime(),
+    q: row.q,
+    q_label: row.q_label,
+    ns: row.ns,
+    ratio: row.ratio,
+    age: row.age,
+    x: row.x,
+    y: row.y,
+    z: row.z,
+    lat: row.latitude ?? meta.lat,
+    lon: row.longitude ?? meta.lng,
+    height: row.height_m ?? meta.height,
+    de_mm: row.de_mm,
+    dn_mm: row.dn_mm,
+    du_mm: row.du_mm,
+    horizontal_displacement_mm: row.horizontal_displacement_mm,
+    displacement: row.horizontal_displacement_mm,
+    sigma_2d_mm: row.sigma_2d_mm,
+    sigma_u_mm: row.sigma_u_mm,
+  }
+}
+
+async function buildDeadGnssStationPayload(stationId, deviceRow) {
+  const table = getDeadGnssTable(stationId)
+  if (!table) return null
+  const meta = {
+    id: stationId,
+    name: deviceRow?.name || stationId,
+    lng: deviceRow?.longitude ?? null,
+    lat: deviceRow?.latitude ?? null,
+    height: deviceRow?.height_m ?? null,
+    ref_baseline: deviceRow?.metadata?.ref_baseline || null,
+  }
+  const result = await pool.query(
+    `SELECT station_id, record_time, x, y, z, latitude, longitude, height_m,
+            de_mm, dn_mm, du_mm, horizontal_displacement_mm, q, q_label, ns,
+            ratio, age, sigma_2d_mm, sigma_u_mm
+     FROM ${table}
+     WHERE station_id = $1
+     ORDER BY record_time DESC
+     LIMIT 60`,
+    [stationId],
+  )
+  const historyRows = result.rows.reverse()
+  const latestRow = historyRows[historyRows.length - 1] || null
+  return {
+    meta,
+    latest: latestRow ? mapDeadGnssRow(latestRow, meta) : null,
+    history: historyRows.map(row => mapDeadGnssRow(row, meta)),
+    maxTime: latestRow ? new Date(latestRow.record_time) : null,
+  }
+}
+
 function parsePredictionStdout(stdout) {
   const probMatch = /Sigmoid possibility:\s*([0-9.eE+-]+)/.exec(stdout)
   const classMatch = /pred_class:\s*(\d+)/.exec(stdout)
@@ -174,24 +452,13 @@ function parsePredictionStdout(stdout) {
   }
 }
 
-async function runSyntheticSeismicPrediction(deviceId, fileId) {
-  const table = syntheticSeismicTable(deviceId)
-  if (!table) return { status: 400, body: { ok: false, error: '模拟地震设备不存在' } }
-  const { rows } = await pool.query(
-    `SELECT id, device_id, direction, file_name, start_time, sample_rate_hz, point_count, waveform_mv
-     FROM ${table}
-     WHERE id = $1 AND device_id = $2 AND record_type = 'waveform'`,
-    [fileId, deviceId],
-  )
-  const record = rows[0]
-  if (!record || !Array.isArray(record.waveform_mv) || !record.waveform_mv.length) {
-    return { status: 404, body: { ok: false, error: '波形记录不存在' } }
-  }
+async function runStoredWavePrediction(record, options = {}) {
+  if (!record) return { status: 404, body: { ok: false, error: '波形记录不存在' } }
   const direction = String(record.direction || '').toUpperCase()
   if (direction !== 'Z') {
     return { status: 400, body: { ok: false, error: '深度学习识别仅支持 Z 通道波形' } }
   }
-  const values = record.waveform_mv.map(Number).filter(Number.isFinite)
+  const values = normalizeWaveformValues(record.waveform_mv)
   if (!values.length) return { status: 404, body: { ok: false, error: '波形数据为空' } }
 
   const sampleRate = Number(record.sample_rate_hz) || 250
@@ -199,7 +466,7 @@ async function runSyntheticSeismicPrediction(deviceId, fileId) {
   const startMs = new Date(record.start_time).getTime()
   const tempFile = path.join(
     os.tmpdir(),
-    `monitoring-feed-${deviceId}-${fileId}-${process.pid}-${Date.now()}.csv`,
+    `monitoring-feed-${record.device_id || '5200369'}-${record.id || 'file'}-${process.pid}-${Date.now()}.csv`,
   )
   const lines = ['Timestamp,Direction,Voltage_mV']
   values.forEach((value, index) => {
@@ -216,11 +483,7 @@ async function runSyntheticSeismicPrediction(deviceId, fileId) {
     if (!fs.existsSync(scriptPath)) {
       return {
         status: 500,
-        body: {
-          ok: false,
-          error: '未找到深度学习识别脚本 transformer1d.py',
-          script: scriptPath,
-        },
+        body: { ok: false, error: '未找到深度学习识别脚本 transformer1d.py', script: scriptPath },
       }
     }
     const started = Date.now()
@@ -278,9 +541,11 @@ async function runSyntheticSeismicPrediction(deviceId, fileId) {
       status: ok ? 200 : 500,
       body: {
         ok,
-        synthetic: true,
+        synthetic: Boolean(options.synthetic),
+        ...(options.dead ? { dead: true } : {}),
+        source: options.source || (options.synthetic ? 'synthetic_history' : 'dead'),
         file: record.file_name,
-        fileId: Number(record.id),
+        fileId: record.id == null ? null : Number(record.id),
         direction,
         sampleRate,
         totalPoints,
@@ -305,6 +570,23 @@ async function runSyntheticSeismicPrediction(deviceId, fileId) {
     } catch (error) {}
   }
 }
+
+async function runSyntheticSeismicPrediction(deviceId, fileId) {
+  const table = syntheticSeismicTable(deviceId)
+  if (!table) return { status: 400, body: { ok: false, error: '模拟地震设备不存在' } }
+  const { rows } = await pool.query(
+    `SELECT id, device_id, direction, file_name, start_time, sample_rate_hz, point_count, waveform_mv
+     FROM ${table}
+     WHERE id = $1 AND device_id = $2 AND record_type = 'waveform'`,
+    [fileId, deviceId],
+  )
+  return runStoredWavePrediction(rows[0], { synthetic: true, source: 'synthetic_history' })
+}
+
+async function runDeadSeismicPrediction(record) {
+  return runStoredWavePrediction(record, { dead: true, source: 'dead' })
+}
+
 router.use('/monitoring-feed', (req, res, next) => {
   res.set('Cache-Control', 'no-store')
   next()
@@ -368,6 +650,35 @@ function parseWaveCsv(filePath, maxPoints) {
   }
 }
 
+function buildStoredWaveformResponse(record, maxPointsValue) {
+  const values = normalizeWaveformValues(record?.waveform_mv)
+  if (!values.length) return null
+  const sampleRate = Number(record.sample_rate_hz) || 250
+  const startMs = new Date(record.start_time).getTime()
+  const endMs = new Date(record.end_time).getTime()
+  const maxPoints = Math.max(100, Math.min(Number(maxPointsValue) || 4000, 30000))
+  const points = values.map((value, index) => ({
+    t: startMs + Math.round((index * 1000) / sampleRate),
+    v: value,
+  }))
+  const sampled = decimate(points, maxPoints)
+  return {
+    ok: true,
+    fileId: record.id == null ? null : Number(record.id),
+    file: record.file_name,
+    direction: record.direction,
+    sampleRate,
+    totalPoints: Number(record.point_count) || values.length,
+    count: sampled.length,
+    decimated: sampled.length !== values.length,
+    startTime: startMs,
+    endTime: Number.isFinite(endMs) ? endMs : points.length ? points[points.length - 1].t : startMs,
+    header: ['Timestamp', 'Direction', 'Voltage_mV'],
+    time: sampled.map(point => point.t),
+    value: sampled.map(point => point.v),
+  }
+}
+
 function choosePreferredFiles(files, preferredFiles) {
   const result = {}
   for (const channel of CHANNELS) {
@@ -407,8 +718,13 @@ router.get('/monitoring-feed/status', (req, res) => {
   })
 })
 
-router.get('/monitoring-feed/weather', (req, res) => {
+router.get('/monitoring-feed/weather', async (req, res) => {
   try {
+    if (await isDeadDevice('weather', 'CHGS01')) {
+      const device = await loadMonitoringFeedDevice('weather', 'CHGS01')
+      return res.json(await buildDeadWeatherResponse(device))
+    }
+
     const station = readJson('weather/weather_station.json')
     const realtimeEnvelope = readJson('weather/weather_realtime.json')
     const latest = readJson('weather/weather_latest_full.json')
@@ -467,6 +783,24 @@ router.get('/monitoring-feed/seismic', async (req, res) => {
       return res.json(await buildSyntheticSeismicResponse(device))
     }
 
+    if (!requestedId || requestedId === '5200369') {
+      if (await isDeadDevice('seismic', '5200369')) {
+        const deviceRow = await loadMonitoringFeedDevice('seismic', '5200369')
+        const deadResponse = await buildDeadSeismic5200369Response(deviceRow)
+        if (requestedId === '5200369') return res.json(deadResponse)
+        return res.json({
+          ok: true,
+          dead: true,
+          source: 'dead',
+          device: deadResponse.device,
+          devices: [deadResponse.device, ...syntheticDevices],
+          status: deadResponse.status,
+          preferredFiles: deadResponse.preferredFiles,
+          files: deadResponse.files,
+        })
+      }
+    }
+
     const status = readJson('seismic/seismic_status.json')
     const rawDevice = readJson('seismic/dzd-device.json')
     const manifest = readJson('seismic/dzd_files_manifest.json')
@@ -512,38 +846,51 @@ router.get('/monitoring-feed/seismic/wave', async (req, res) => {
          WHERE id = $1 AND device_id = $2 AND record_type = 'waveform'`,
         [fileId, deviceId],
       )
-      const record = rows[0]
-      if (!record || !Array.isArray(record.waveform_mv) || !record.waveform_mv.length) {
-        return res.status(404).json({ ok: false, error: '波形记录不存在' })
-      }
-      const values = record.waveform_mv.map(Number).filter(Number.isFinite)
-      const sampleRate = Number(record.sample_rate_hz) || 250
-      const startMs = new Date(record.start_time).getTime()
-      const endMs = new Date(record.end_time).getTime()
-      const maxPoints = Math.max(100, Math.min(Number(req.query.max) || 4000, 30000))
-      const points = values.map((value, index) => ({
-        t: startMs + Math.round((index * 1000) / sampleRate),
-        v: value,
-      }))
-      const sampled = decimate(points, maxPoints)
-      return res.json({
-        ok: true,
-        fileId: record.id,
-        file: record.file_name,
-        direction: record.direction,
-        sampleRate,
-        totalPoints: Number(record.point_count) || values.length,
-        count: sampled.length,
-        decimated: sampled.length !== values.length,
-        startTime: startMs,
-        endTime: Number.isFinite(endMs) ? endMs : points.length ? points[points.length - 1].t : startMs,
-        header: ['Timestamp', 'Direction', 'Voltage_mV'],
-        time: sampled.map(point => point.t),
-        value: sampled.map(point => point.v),
-      })
+      const payload = buildStoredWaveformResponse(rows[0], req.query.max)
+      if (!payload) return res.status(404).json({ ok: false, error: '波形记录不存在' })
+      return res.json(payload)
     }
 
-    const requested = String(req.query.file || '').trim()
+    let requested = String(req.query.file || '').trim()
+    const dead5200369 = await isDeadDevice('seismic', '5200369')
+    if (dead5200369 && (!deviceId || deviceId === '5200369')) {
+      const fileId = Number(req.query.fileId)
+      let record = null
+      if (Number.isInteger(fileId) && fileId > 0) {
+        const result = await pool.query(
+          `SELECT id, device_id, direction, file_name, start_time, end_time,
+                  sample_rate_hz, point_count, waveform_mv
+           FROM ${DEAD_TABLES.seismicWaveforms}
+           WHERE id = $1 AND device_id = $2
+           LIMIT 1`,
+          [fileId, '5200369'],
+        )
+        record = result.rows[0] || null
+        if (!record) return res.status(404).json({ ok: false, error: '死数据波形记录不存在' })
+      } else if (requested && path.basename(requested) === requested) {
+        const result = await pool.query(
+          `SELECT id, device_id, direction, file_name, start_time, end_time,
+                  sample_rate_hz, point_count, waveform_mv
+           FROM ${DEAD_TABLES.seismicWaveforms}
+           WHERE device_id = $1 AND file_name = $2
+           LIMIT 1`,
+          ['5200369', requested],
+        )
+        record = result.rows[0] || null
+      }
+
+      if (record) {
+        const payload = buildStoredWaveformResponse(record, req.query.max)
+        if (payload) return res.json(payload)
+        requested = String(record.file_name || requested || '').trim()
+        if (!WAVE_FILE_PATTERN.test(requested)) {
+          return res.status(404).json({ ok: false, error: '死数据波形内容不可用' })
+        }
+      } else if (requested && !WAVE_FILE_PATTERN.test(requested)) {
+        return res.status(404).json({ ok: false, error: '死数据波形记录不存在' })
+      }
+    }
+
     if (!requested || path.basename(requested) !== requested || !WAVE_FILE_PATTERN.test(requested)) {
       return res.status(400).json({ ok: false, error: 'file 参数不合法' })
     }
@@ -554,7 +901,7 @@ router.get('/monitoring-feed/seismic/wave', async (req, res) => {
     }
     const maxPoints = Math.max(100, Math.min(Number(req.query.max) || 4000, 30000))
     const parsed = parseWaveCsv(fullPath, maxPoints)
-    const status = readJson('seismic/seismic_status.json')
+    const status = dead5200369 ? null : readJson('seismic/seismic_status.json')
     const direction = parsed.direction || (WAVE_FILE_PATTERN.exec(requested) || [])[1] || null
     res.json({
       ok: true,
@@ -593,6 +940,35 @@ router.post('/monitoring-feed/seismic/predict', async (req, res) => {
       }
     }
     const requested = String(req.body?.file || req.query.file || '').trim()
+    if (await isDeadDevice('seismic', '5200369') && (!deviceId || deviceId === '5200369')) {
+      if (requested) {
+        const result = await pool.query(
+          `SELECT id, device_id, direction, file_name, start_time, sample_rate_hz,
+                  point_count, waveform_mv
+           FROM ${DEAD_TABLES.seismicWaveforms}
+           WHERE device_id = $1 AND file_name = $2
+           LIMIT 1`,
+          ['5200369', requested],
+        )
+        const record = result.rows[0] || null
+        if (record && normalizeWaveformValues(record.waveform_mv).length) {
+          try {
+            const prediction = await runDeadSeismicPrediction(record)
+            return res.status(prediction.status).json(prediction.body)
+          } catch (error) {
+            console.error('[monitoring-feed] dead seismic/predict 失败:', error)
+            return res.status(500).json({ ok: false, error: error.message })
+          }
+        }
+        if (!record && !WAVE_FILE_PATTERN.test(requested)) {
+          return res.status(404).json({ ok: false, error: '死数据波形记录不存在' })
+        }
+        if (record && !WAVE_FILE_PATTERN.test(requested)) {
+          return res.status(404).json({ ok: false, error: '死数据波形内容不可用' })
+        }
+      }
+    }
+
     if (!requested || path.basename(requested) !== requested || !WAVE_FILE_PATTERN.test(requested)) {
       return res.status(400).json({ ok: false, error: 'file 参数不合法' })
     }
@@ -685,25 +1061,81 @@ router.post('/monitoring-feed/seismic/predict', async (req, res) => {
     res.status(500).json({ ok: false, error: error.message })
   }
 })
-router.get('/monitoring-feed/gnss', (req, res) => {
+router.get('/monitoring-feed/gnss', async (req, res) => {
   try {
     const stationsDoc = readJson('gnss/stations.json')
     const latestDoc = readJson('gnss/latest.json')
     const historyDoc = readJson('gnss/gnss_history.json')
-    const missing = okOrMissing(
-      res,
-      stationsDoc || latestDoc || historyDoc,
-      '尚未找到 GNSS 采集数据，请先运行 monitoring_feed 采集脚本',
+
+    const deviceResult = await pool.query(
+      `SELECT device_id, name, longitude, latitude, height_m, metadata
+       FROM monitoring_feed_devices
+       WHERE device_type = 'gnss' AND device_id = ANY($1::text[])`,
+      [GNSS_STATION_IDS],
     )
-    if (missing) return missing
+    const deviceMap = new Map(deviceResult.rows.map(row => [String(row.device_id), row]))
+    const stationIds = new Set([
+      ...GNSS_STATION_IDS,
+      ...Object.keys(stationsDoc?.stations || {}),
+      ...Object.keys(latestDoc?.stations || {}),
+      ...Object.keys(historyDoc?.stations || {}),
+    ])
+    const stations = {}
+    const latest = {}
+    const history = {}
+    const stationErrors = {}
+    let anyData = false
+    let deadLatestTime = null
+
+    for (const stationId of stationIds) {
+      const deadTable = getDeadGnssTable(stationId)
+      const sourceMode = deadTable ? await getDeviceSourceMode('gnss', stationId) : 'live'
+      if (sourceMode === 'dead' && deadTable) {
+        const payload = await buildDeadGnssStationPayload(stationId, deviceMap.get(stationId))
+        if (payload) {
+          stations[stationId] = payload.meta
+          if (payload.latest) {
+            latest[stationId] = payload.latest
+            anyData = true
+            if (payload.maxTime && (!deadLatestTime || payload.maxTime > deadLatestTime)) {
+              deadLatestTime = payload.maxTime
+            }
+          }
+          if (payload.history.length) history[stationId] = payload.history
+        }
+        continue
+      }
+
+      if (stationsDoc?.stations?.[stationId]) stations[stationId] = stationsDoc.stations[stationId]
+      if (latestDoc?.stations?.[stationId]) latest[stationId] = latestDoc.stations[stationId]
+      if (historyDoc?.stations?.[stationId]) history[stationId] = historyDoc.stations[stationId]
+      if (historyDoc?.stationErrors?.[stationId]) {
+        stationErrors[stationId] = historyDoc.stationErrors[stationId]
+      }
+      if (stations[stationId] || latest[stationId] || history[stationId]) anyData = true
+    }
+
+    if (!anyData) {
+      return okOrMissing(
+        res,
+        null,
+        '尚未找到 GNSS 采集数据，请先运行 monitoring_feed 采集脚本',
+      )
+    }
+
+    const liveGeneratedAt = historyDoc?.generatedAt || latestDoc?.generatedAt || null
+    const liveGeneratedMs = liveGeneratedAt ? new Date(liveGeneratedAt).getTime() : NaN
+    const generatedAt = deadLatestTime && (!Number.isFinite(liveGeneratedMs) || deadLatestTime.getTime() > liveGeneratedMs)
+      ? deadLatestTime.toISOString()
+      : liveGeneratedAt
 
     res.json({
       ok: true,
-      generatedAt: historyDoc?.generatedAt || latestDoc?.generatedAt || null,
-      stations: stationsDoc?.stations || {},
-      latest: latestDoc?.stations || {},
-      history: historyDoc?.stations || {},
-      stationErrors: historyDoc?.stationErrors || {},
+      generatedAt,
+      stations,
+      latest,
+      history,
+      stationErrors,
     })
   } catch (error) {
     console.error('[monitoring-feed] gnss 读取失败:', error)

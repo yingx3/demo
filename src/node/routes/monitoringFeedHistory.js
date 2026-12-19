@@ -4,6 +4,14 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { pool } from '../db.js'
 import { lttbDecimate } from '../utils/seismicWaveform.js'
+import {
+  DEAD_TABLES,
+  GNSS_STATION_IDS,
+  anchorRangeToMax,
+  getDeadGnssTable,
+  getDeadMaxTime,
+  isDeadDevice,
+} from '../monitoringFeedDead.js'
 
 const router = express.Router()
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -54,6 +62,48 @@ function decimate(points, maxPoints) {
     out.push(points[Math.min(points.length - 1, Math.floor(i * step))])
   }
   return out
+}
+
+function normalizeWaveValues(value) {
+  if (Array.isArray(value)) return value.map(Number).filter(Number.isFinite)
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value)
+      return Array.isArray(parsed) ? parsed.map(Number).filter(Number.isFinite) : []
+    } catch (error) {
+      return []
+    }
+  }
+  return []
+}
+
+function buildStoredWaveResponse(record, maxPointsValue) {
+  const values = normalizeWaveValues(record?.waveform_mv)
+  if (!values.length) return null
+  const sampleRate = Number(record.sample_rate_hz) || 250
+  const startMs = new Date(record.start_time).getTime()
+  const endMs = new Date(record.end_time).getTime()
+  const maxPoints = Math.max(100, Math.min(Number(maxPointsValue) || 4000, 30000))
+  const points = values.map((value, index) => ({
+    t: startMs + Math.round((index * 1000) / sampleRate),
+    v: value,
+  }))
+  const sampled = decimate(points, maxPoints)
+  return {
+    ok: true,
+    fileId: record.id == null ? null : Number(record.id),
+    file: record.file_name,
+    direction: record.direction,
+    sampleRate,
+    totalPoints: Number(record.point_count) || values.length,
+    count: sampled.length,
+    decimated: sampled.length !== values.length,
+    startTime: startMs,
+    endTime: Number.isFinite(endMs) ? endMs : points.length ? points[points.length - 1].t : startMs,
+    header: ['Timestamp', 'Direction', 'Voltage_mV'],
+    time: sampled.map(point => point.t),
+    value: sampled.map(point => point.v),
+  }
 }
 
 function parseWaveText(text, maxPoints, sampler = decimate) {
@@ -246,6 +296,7 @@ function buildSyntheticWaveProfile(row) {
 
 async function buildSeismicOverview(deviceId, direction, from, to, maxPoints) {
   const syntheticTable = syntheticSeismicTable(deviceId)
+  const dead = !syntheticTable && deviceId === '5200369' && await isDeadDevice('seismic', deviceId)
   let loaded = []
   if (syntheticTable) {
     const result = await pool.query(
@@ -259,6 +310,32 @@ async function buildSeismicOverview(deviceId, direction, from, to, maxPoints) {
     )
     loaded = (await mapWithConcurrency(result.rows, 4, async row => {
       const profile = buildSyntheticWaveProfile(row)
+      if (!profile || !profile.points.length) return null
+      return {
+        profile,
+        pointCount: Number(row.point_count) || profile.totalPoints,
+      }
+    })).filter(Boolean)
+  } else if (dead) {
+    const result = await pool.query(
+      `SELECT id, file_name, direction, start_time, end_time, sample_rate_hz,
+              point_count, waveform_mv
+       FROM ${DEAD_TABLES.seismicWaveforms}
+       WHERE device_id = $1 AND direction = $2
+         AND start_time >= $3 AND start_time <= $4
+       ORDER BY start_time ASC`,
+      [deviceId, direction, from, to],
+    )
+    loaded = (await mapWithConcurrency(result.rows, 6, async row => {
+      let profile = row.waveform_mv ? buildSyntheticWaveProfile(row) : null
+      if (!profile || !profile.points.length) {
+        try {
+          profile = await loadWaveProfile(row.file_name)
+        } catch (error) {
+          console.warn('[monitoring-feed] 跳过不可用死数据波形:', row.file_name, error.message || error)
+          return null
+        }
+      }
       if (!profile || !profile.points.length) return null
       return {
         profile,
@@ -308,7 +385,19 @@ async function buildSeismicOverview(deviceId, direction, from, to, maxPoints) {
 router.get('/monitoring-feed/history/weather', async (req, res) => {
   try {
     const stationId = String(req.query.stationId || 'CHGS01').trim()
-    const { from, to } = parseRange(req, 24)
+    const dead = await isDeadDevice('weather', stationId)
+    const table = dead ? DEAD_TABLES.weather : 'monitoring_feed_weather_history'
+    let range = parseRange(req, 24)
+    if (dead) {
+      const maxTime = await getDeadMaxTime({
+        table,
+        timeColumn: 'obs_time',
+        deviceColumn: 'station_id',
+        deviceId: stationId,
+      })
+      range = anchorRangeToMax(range, maxTime)
+    }
+    const { from, to } = range
     const interval = String(req.query.interval || 'raw').toLowerCase()
     if (interval === '1h') {
       const result = await pool.query(
@@ -322,22 +411,22 @@ router.get('/monitoring-feed/history/weather', async (req, res) => {
                 sum(precipitation_mm) AS precipitation_mm,
                 max(rain_total_mm) AS rain_total_mm,
                 count(*)::int AS sample_count
-         FROM monitoring_feed_weather_history
+         FROM ${table}
          WHERE station_id = $1 AND obs_time >= $2 AND obs_time <= $3
          GROUP BY 1 ORDER BY 1 ASC`,
         [stationId, from, to],
       )
-      return res.json({ ok: true, stationId, interval: '1h', rows: result.rows })
+      return res.json({ ok: true, stationId, interval: '1h', source: dead ? 'dead' : 'live', rows: result.rows })
     }
     const result = await pool.query(
       `SELECT obs_time AS time, temperature_c, humidity_pct, pressure_hpa, light_lux,
               wind_speed_ms, wind_direction_deg, precipitation_mm, rain_total_mm
-       FROM monitoring_feed_weather_history
+       FROM ${table}
        WHERE station_id = $1 AND obs_time >= $2 AND obs_time <= $3
        ORDER BY obs_time ASC LIMIT 20000`,
       [stationId, from, to],
     )
-    res.json({ ok: true, stationId, interval: 'raw', rows: result.rows })
+    res.json({ ok: true, stationId, interval: 'raw', source: dead ? 'dead' : 'live', rows: result.rows })
   } catch (error) {
     console.error('[monitoring-feed] history/weather 失败:', error)
     res.status(500).json({ ok: false, error: error.message })
@@ -347,9 +436,21 @@ router.get('/monitoring-feed/history/weather', async (req, res) => {
 router.get('/monitoring-feed/history/seismic/telemetry', async (req, res) => {
   try {
     const deviceId = String(req.query.deviceId || '5200369').trim()
-    const table = syntheticSeismicTable(deviceId) || 'monitoring_feed_seismic_telemetry'
-    const syntheticFilter = table === 'monitoring_feed_seismic_telemetry' ? '' : " AND record_type = 'telemetry'"
-    const { from, to } = parseRange(req, 24)
+    const syntheticTable = syntheticSeismicTable(deviceId)
+    const dead = !syntheticTable && deviceId === '5200369' && await isDeadDevice('seismic', deviceId)
+    const table = syntheticTable || (dead ? DEAD_TABLES.seismicTelemetry : 'monitoring_feed_seismic_telemetry')
+    const syntheticFilter = syntheticTable ? " AND record_type = 'telemetry'" : ''
+    let range = parseRange(req, 24)
+    if (dead) {
+      const maxTime = await getDeadMaxTime({
+        table,
+        timeColumn: 'recorded_at',
+        deviceColumn: 'device_id',
+        deviceId,
+      })
+      range = anchorRangeToMax(range, maxTime)
+    }
+    const { from, to } = range
     let interval = String(req.query.interval || '').toLowerCase()
     if (!['raw', '5m', '1h'].includes(interval)) {
       interval = to.getTime() - from.getTime() <= 24 * 3600 * 1000 ? 'raw' : '5m'
@@ -364,7 +465,7 @@ router.get('/monitoring-feed/history/seismic/telemetry', async (req, res) => {
          ORDER BY recorded_at ASC LIMIT 20000`,
         [deviceId, from, to],
       )
-      return res.json({ ok: true, deviceId, interval: 'raw', rows: result.rows })
+      return res.json({ ok: true, deviceId, interval: 'raw', source: dead ? 'dead' : (syntheticTable ? 'synthetic_history' : 'live'), rows: result.rows })
     }
     const bucket = BUCKET_SQL[interval]
     const result = await pool.query(
@@ -379,7 +480,7 @@ router.get('/monitoring-feed/history/seismic/telemetry', async (req, res) => {
        GROUP BY 1 ORDER BY 1 ASC`,
       [deviceId, from, to],
     )
-    res.json({ ok: true, deviceId, interval, rows: result.rows })
+    res.json({ ok: true, deviceId, interval, source: dead ? 'dead' : (syntheticTable ? 'synthetic_history' : 'live'), rows: result.rows })
   } catch (error) {
     console.error('[monitoring-feed] history/seismic/telemetry 失败:', error)
     res.status(500).json({ ok: false, error: error.message })
@@ -389,10 +490,22 @@ router.get('/monitoring-feed/history/seismic/telemetry', async (req, res) => {
 router.get('/monitoring-feed/history/seismic/waveforms', async (req, res) => {
   try {
     const deviceId = String(req.query.deviceId || '5200369').trim()
-    const table = syntheticSeismicTable(deviceId) || 'monitoring_feed_seismic_waveforms'
-    const isSynthetic = table !== 'monitoring_feed_seismic_waveforms'
+    const syntheticTable = syntheticSeismicTable(deviceId)
+    const dead = !syntheticTable && deviceId === '5200369' && await isDeadDevice('seismic', deviceId)
+    const table = syntheticTable || (dead ? DEAD_TABLES.seismicWaveforms : 'monitoring_feed_seismic_waveforms')
+    const isSynthetic = Boolean(syntheticTable)
     const direction = String(req.query.direction || '').toUpperCase()
-    const { from, to } = parseRange(req, 24 * 7)
+    let range = parseRange(req, 24 * 7)
+    if (dead) {
+      const maxTime = await getDeadMaxTime({
+        table,
+        timeColumn: 'start_time',
+        deviceColumn: 'device_id',
+        deviceId,
+      })
+      range = anchorRangeToMax(range, maxTime)
+    }
+    const { from, to } = range
     const limit = Math.max(1, Math.min(Number(req.query.limit) || 20, 200))
     const offset = Math.max(0, Number(req.query.offset) || 0)
     const params = [deviceId, from, to]
@@ -421,6 +534,7 @@ router.get('/monitoring-feed/history/seismic/waveforms', async (req, res) => {
     res.json({
       ok: true,
       deviceId,
+      source: dead ? 'dead' : (isSynthetic ? 'synthetic_history' : 'live'),
       direction: direction || null,
       total: totalResult.rows[0]?.total || 0,
       limit,
@@ -440,7 +554,18 @@ router.get('/monitoring-feed/history/seismic/overview', async (req, res) => {
     if (!['X', 'Y', 'Z'].includes(direction)) {
       return res.status(400).json({ ok: false, error: 'direction 参数必须为 X、Y 或 Z' })
     }
-    const { from, to } = parseRange(req, 24 * 7)
+    const dead = deviceId === '5200369' && await isDeadDevice('seismic', deviceId)
+    let range = parseRange(req, 24 * 7)
+    if (dead) {
+      const maxTime = await getDeadMaxTime({
+        table: DEAD_TABLES.seismicWaveforms,
+        timeColumn: 'start_time',
+        deviceColumn: 'device_id',
+        deviceId,
+      })
+      range = anchorRangeToMax(range, maxTime)
+    }
+    const { from, to } = range
     const points = Math.max(
       500,
       Math.min(Number(req.query.points || req.query.max) || 3500, 6000),
@@ -450,6 +575,7 @@ router.get('/monitoring-feed/history/seismic/overview', async (req, res) => {
       ok: true,
       deviceId,
       direction,
+      source: dead ? 'dead' : (syntheticSeismicTable(deviceId) ? 'synthetic_history' : 'live'),
       from: from.toISOString(),
       to: to.toISOString(),
       ...overview,
@@ -476,50 +602,57 @@ router.get('/monitoring-feed/history/seismic/wave', async (req, res) => {
          WHERE id = $1 AND device_id = $2 AND record_type = 'waveform'`,
         [fileId, deviceId],
       )
-      const syntheticRecord = result.rows[0]
-      if (!syntheticRecord || !Array.isArray(syntheticRecord.waveform_mv) || !syntheticRecord.waveform_mv.length) {
-        return res.status(404).json({ ok: false, error: '波形记录不存在' })
-      }
-      const values = syntheticRecord.waveform_mv.map(Number).filter(Number.isFinite)
-      if (!values.length) return res.status(404).json({ ok: false, error: '波形数据为空' })
-      const sampleRate = Number(syntheticRecord.sample_rate_hz) || 250
-      const startMs = new Date(syntheticRecord.start_time).getTime()
-      const endMs = new Date(syntheticRecord.end_time).getTime()
-      const maxPoints = Math.max(100, Math.min(Number(req.query.max) || 4000, 30000))
-      const points = values.map((value, index) => ({
-        t: startMs + Math.round((index * 1000) / sampleRate),
-        v: value,
-      }))
-      const sampled = decimate(points, maxPoints)
-      return res.json({
-        ok: true,
-        fileId: syntheticRecord.id,
-        file: syntheticRecord.file_name,
-        direction: syntheticRecord.direction,
-        sampleRate,
-        totalPoints: Number(syntheticRecord.point_count) || values.length,
-        count: sampled.length,
-        decimated: sampled.length !== values.length,
-        startTime: startMs,
-        endTime: Number.isFinite(endMs) ? endMs : points.length ? points[points.length - 1].t : startMs,
-        header: ['Timestamp', 'Direction', 'Voltage_mV'],
-        time: sampled.map(point => point.t),
-        value: sampled.map(point => point.v),
-      })
+      const payload = buildStoredWaveResponse(result.rows[0], req.query.max)
+      if (!payload) return res.status(404).json({ ok: false, error: '波形记录不存在' })
+      return res.json(payload)
     }
 
-    const fileId = String(req.query.fileId || '').trim()
+    let fileId = String(req.query.fileId || '').trim()
     let fileName = String(req.query.file || '').trim()
     let record = null
-    if (fileId) {
-      const result = await pool.query(
-        'SELECT id, file_name, direction FROM monitoring_feed_seismic_waveforms WHERE id = $1',
-        [fileId],
-      )
-      record = result.rows[0] || null
-      if (!record) return res.status(404).json({ ok: false, error: '波形记录不存在' })
-      fileName = record.file_name
+    const dead = (!deviceId || deviceId === '5200369') && await isDeadDevice('seismic', '5200369')
+    if (dead) {
+      if (fileId) {
+        const result = await pool.query(
+          `SELECT id, device_id, direction, file_name, start_time, end_time,
+                  sample_rate_hz, point_count, waveform_mv
+           FROM ${DEAD_TABLES.seismicWaveforms}
+           WHERE id = $1 AND device_id = $2
+           LIMIT 1`,
+          [Number(fileId), '5200369'],
+        )
+        record = result.rows[0] || null
+        if (!record) return res.status(404).json({ ok: false, error: '死数据波形记录不存在' })
+        fileName = record.file_name
+      } else if (fileName) {
+        const result = await pool.query(
+          `SELECT id, device_id, direction, file_name, start_time, end_time,
+                  sample_rate_hz, point_count, waveform_mv
+           FROM ${DEAD_TABLES.seismicWaveforms}
+           WHERE device_id = $1 AND file_name = $2
+           LIMIT 1`,
+          ['5200369', fileName],
+        )
+        record = result.rows[0] || null
+      }
+      if (record) {
+        const payload = buildStoredWaveResponse(record, req.query.max)
+        if (payload) return res.json(payload)
+      } else if (fileName && !WAVE_FILE_PATTERN.test(fileName)) {
+        return res.status(404).json({ ok: false, error: '死数据波形记录不存在' })
+      }
+    } else {
+      if (fileId) {
+        const result = await pool.query(
+          'SELECT id, file_name, direction FROM monitoring_feed_seismic_waveforms WHERE id = $1',
+          [fileId],
+        )
+        record = result.rows[0] || null
+        if (!record) return res.status(404).json({ ok: false, error: '波形记录不存在' })
+        fileName = record.file_name
+      }
     }
+
     if (!fileName || path.basename(fileName) !== fileName || !WAVE_FILE_PATTERN.test(fileName)) {
       return res.status(400).json({ ok: false, error: 'file 参数不合法' })
     }
@@ -532,10 +665,10 @@ router.get('/monitoring-feed/history/seismic/wave', async (req, res) => {
     const direction = parsed.direction || record?.direction || (WAVE_FILE_PATTERN.exec(fileName) || [])[1] || null
     res.json({
       ok: true,
-      fileId: record?.id || null,
+      fileId: record?.id == null ? null : Number(record.id),
       file: fileName,
       direction,
-      sampleRate: 250,
+      sampleRate: Number(record?.sample_rate_hz) || 250,
       totalPoints: parsed.totalPoints,
       count: parsed.points.length,
       decimated: parsed.points.length !== parsed.totalPoints,
@@ -551,57 +684,89 @@ router.get('/monitoring-feed/history/seismic/wave', async (req, res) => {
   }
 })
 
+async function queryGnssHistoryRows(stationId, range, interval) {
+  const deadTable = getDeadGnssTable(stationId)
+  const dead = deadTable ? await isDeadDevice('gnss', stationId) : false
+  const table = dead ? deadTable : 'monitoring_feed_gnss_history'
+  let effective = range
+  if (dead) {
+    const maxTime = await getDeadMaxTime({
+      table,
+      timeColumn: 'record_time',
+      deviceColumn: 'station_id',
+      deviceId: stationId,
+    })
+    effective = anchorRangeToMax(range, maxTime)
+  }
+  const params = [effective.from, effective.to, stationId]
+  if (interval === 'raw') {
+    const result = await pool.query(
+      `SELECT station_id, record_time AS time, latitude, longitude, height_m,
+              de_mm, dn_mm, du_mm, horizontal_displacement_mm,
+              q, q_label, ns, sigma_2d_mm, sigma_u_mm
+       FROM ${table}
+       WHERE record_time >= $1 AND record_time <= $2 AND station_id = $3
+       ORDER BY station_id ASC, record_time ASC LIMIT 30000`,
+      params,
+    )
+    return { rows: result.rows, source: dead ? 'dead' : 'live' }
+  }
+  const bucket = BUCKET_SQL[interval]
+  const result = await pool.query(
+    `SELECT station_id,
+            date_bin('${bucket}'::interval, record_time, TIMESTAMPTZ '2000-01-01') AS time,
+            avg(de_mm) AS de_mm, avg(dn_mm) AS dn_mm, avg(du_mm) AS du_mm,
+            avg(horizontal_displacement_mm) AS horizontal_displacement_mm,
+            avg(sigma_2d_mm) AS sigma_2d_mm, avg(sigma_u_mm) AS sigma_u_mm,
+            min(horizontal_displacement_mm) AS min_horizontal_mm,
+            max(horizontal_displacement_mm) AS max_horizontal_mm,
+            count(*)::int AS sample_count,
+            sum(CASE WHEN q = 1 THEN 1 ELSE 0 END)::int AS fix_count,
+            sum(CASE WHEN q = 2 THEN 1 ELSE 0 END)::int AS float_count,
+            CASE WHEN sum(CASE WHEN q = 1 THEN 1 ELSE 0 END) > 0 THEN 'FIX' ELSE 'FLOAT' END AS q_label,
+            max(record_time) AS latest_record_time
+     FROM ${table}
+     WHERE record_time >= $1 AND record_time <= $2 AND station_id = $3
+     GROUP BY station_id, 2
+     ORDER BY station_id ASC, 2 ASC`,
+    params,
+  )
+  return { rows: result.rows, source: dead ? 'dead' : 'live' }
+}
+
 router.get('/monitoring-feed/history/gnss', async (req, res) => {
   try {
     const stationId = String(req.query.stationId || '').trim()
-    const { from, to } = parseRange(req, 24)
+    const range = parseRange(req, 24)
     let interval = String(req.query.interval || 'auto').toLowerCase()
     if (!['raw', '1m', '5m', '1h'].includes(interval)) {
-      const span = to.getTime() - from.getTime()
+      const span = range.to.getTime() - range.from.getTime()
       if (span <= 3600 * 1000) interval = 'raw'
       else if (span <= 24 * 3600 * 1000) interval = '1m'
       else if (span <= 7 * 24 * 3600 * 1000) interval = '5m'
       else interval = '1h'
     }
-    const params = [from, to]
-    let stationWhere = ''
-    if (stationId) {
-      params.push(stationId)
-      stationWhere = ` AND station_id = $${params.length}`
+    const stationIds = stationId ? [stationId] : [...GNSS_STATION_IDS]
+    const results = []
+    for (const id of stationIds) {
+      results.push(await queryGnssHistoryRows(id, range, interval))
     }
-    if (interval === 'raw') {
-      const result = await pool.query(
-        `SELECT station_id, record_time AS time, latitude, longitude, height_m,
-                de_mm, dn_mm, du_mm, horizontal_displacement_mm,
-                q, q_label, ns, sigma_2d_mm, sigma_u_mm
-         FROM monitoring_feed_gnss_history
-         WHERE record_time >= $1 AND record_time <= $2${stationWhere}
-         ORDER BY station_id ASC, record_time ASC LIMIT 30000`,
-        params,
-      )
-      return res.json({ ok: true, stationId: stationId || null, interval: 'raw', rows: result.rows })
-    }
-    const bucket = BUCKET_SQL[interval]
-    const result = await pool.query(
-      `SELECT station_id,
-              date_bin('${bucket}'::interval, record_time, TIMESTAMPTZ '2000-01-01') AS time,
-              avg(de_mm) AS de_mm, avg(dn_mm) AS dn_mm, avg(du_mm) AS du_mm,
-              avg(horizontal_displacement_mm) AS horizontal_displacement_mm,
-              avg(sigma_2d_mm) AS sigma_2d_mm, avg(sigma_u_mm) AS sigma_u_mm,
-              min(horizontal_displacement_mm) AS min_horizontal_mm,
-              max(horizontal_displacement_mm) AS max_horizontal_mm,
-              count(*)::int AS sample_count,
-              sum(CASE WHEN q = 1 THEN 1 ELSE 0 END)::int AS fix_count,
-              sum(CASE WHEN q = 2 THEN 1 ELSE 0 END)::int AS float_count,
-              CASE WHEN sum(CASE WHEN q = 1 THEN 1 ELSE 0 END) > 0 THEN 'FIX' ELSE 'FLOAT' END AS q_label,
-              max(record_time) AS latest_record_time
-       FROM monitoring_feed_gnss_history
-       WHERE record_time >= $1 AND record_time <= $2${stationWhere}
-       GROUP BY station_id, 2
-       ORDER BY station_id ASC, 2 ASC`,
-      params,
-    )
-    res.json({ ok: true, stationId: stationId || null, interval, rows: result.rows })
+    const rows = results
+      .flatMap(item => item.rows)
+      .sort((a, b) => {
+        const stationCompare = String(a.station_id).localeCompare(String(b.station_id))
+        if (stationCompare !== 0) return stationCompare
+        return new Date(a.time).getTime() - new Date(b.time).getTime()
+      })
+      .slice(0, interval === 'raw' ? 30000 : undefined)
+    const sources = [...new Set(results.map(item => item.source))]
+    res.json({
+      ok: true,
+      stationId: stationId || null,
+      source: sources.length === 1 ? sources[0] : 'mixed',
+      interval,
+      rows,
+    })
   } catch (error) {
     console.error('[monitoring-feed] history/gnss 失败:', error)
     res.status(500).json({ ok: false, error: error.message })
