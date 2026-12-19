@@ -26,7 +26,6 @@
       v-loading="loading"
       :data="rows"
       size="small"
-      stripe
       max-height="420"
       empty-text="暂无对应监测设备"
       class="mdl-table"
@@ -43,7 +42,6 @@
       <el-table-column label="高程(m)" width="96">
         <template #default="{ row }">{{ formatHeight(row.height) }}</template>
       </el-table-column>
-      <el-table-column prop="status" label="状态" width="98" />
     </el-table>
     <div class="mdl-hint">
       点击设备行后，地图会自动定位到该设备点并打开对应的设备数据弹窗。
@@ -100,7 +98,6 @@ const loadGnss = async () => {
       longitude: meta?.lng ?? latest[id]?.lon,
       latitude: meta?.lat ?? latest[id]?.lat,
       height: meta?.height ?? latest[id]?.height,
-      status: latest[id]?.q_label || '--',
     }))
     .sort((a, b) => String(a.id).localeCompare(String(b.id), 'zh-CN', { numeric: true }))
 }
@@ -128,7 +125,6 @@ const loadSeismic = async () => {
         longitude,
         latitude,
         height: device?.height ?? device?.height_m ?? telemetry.height ?? 0,
-        status: device?.synthetic || id !== '5200369' ? '模拟历史' : '实时接入',
       }
     })
     .filter(Boolean)
@@ -227,6 +223,15 @@ onBeforeUnmount(() => {
   --el-table-text-color: #dceefc;
   --el-table-header-text-color: #9fd4f4;
   background: transparent;
+}
+
+:global(.monitoring-device-list-dialog .el-table__body tr td.el-table__cell) {
+  background: rgba(7, 31, 56, 0.72) !important;
+  color: #dceefc !important;
+}
+
+:global(.monitoring-device-list-dialog .el-table__body tr:hover td.el-table__cell) {
+  background: rgba(30, 77, 112, 0.88) !important;
 }
 
 :global(.monitoring-device-list-dialog .el-table__row) {
