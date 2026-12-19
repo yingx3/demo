@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
-  color: #cfe9ff;
+  color: #24557a;
   font-size: 13px;
 }
 
