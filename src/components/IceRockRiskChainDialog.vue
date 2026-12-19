@@ -97,7 +97,7 @@
               <label>源斑最小面积 (km²)</label>
               <el-input v-model="modelParams.minSourcePatch" type="number" step="0.01" min="0" size="small" />
             </div>
-            <div class="ice-risk-check-field">
+            <div v-if="false" class="ice-risk-check-field">
               <el-checkbox v-model="modelParams.includeHistory">补入历史中低易发冰岩崩单元</el-checkbox>
             </div>
           </div>
@@ -359,11 +359,11 @@ const progressPercent = computed(() => {
 const stageHint = computed(() => {
   const summary = resultSummary.value || {}
   if (displayMode.value === 'stage2') {
-    const codes = summary.riskCodeCounts || {}
-    return `101 个冰岩崩风险区 · 流速阈值 0.6006 m/a · 自动筛选 ${codes[1] ?? 92} / 历史补入 ${codes[2] ?? 7} / 重合 ${codes[3] ?? 2}`
+    const counts = summary.zoneSusceptibilityCounts || {}
+    return `101 个冰岩崩风险区 · 按滑坡易发等级分色 · 低易发 ${counts[1] ?? 0} / 中易发 ${counts[2] ?? 0} / 高易发 ${counts[3] ?? 0}`
   }
   if (displayMode.value === 'stage3') {
-    return `20 处风险源与待核查点 · 历史 ${summary.historyCount ?? 11} / 调查 ${summary.surveyCount ?? 7} / 新增 ${summary.reviewCount ?? 2} · 地形证据面 ${summary.evidenceCount ?? 6}`
+    return '20 处风险点 · 按堵江试算结论分色'
   }
   const counts = summary.susceptibilityCounts || {}
   return `10,604 个斜坡单元 · 低易发 ${counts[1] ?? 4949} / 中易发 ${counts[2] ?? 3556} / 高易发 ${counts[3] ?? 2099}`

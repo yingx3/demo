@@ -29,6 +29,30 @@ export const ICE_ROCK_ORIGIN_LABELS = Object.freeze({
   Review: '新增重点核查点',
 })
 
+export const ICE_ROCK_VQ_GRADE_ORDER = Object.freeze([
+  'veryHigh',
+  'high',
+  'medium',
+  'low',
+  'veryLow',
+])
+
+export const ICE_ROCK_VQ_GRADE_LABELS = Object.freeze({
+  veryHigh: '极高',
+  high: '高',
+  medium: '中',
+  low: '较低',
+  veryLow: '低',
+})
+
+export const ICE_ROCK_VQ_GRADE_COLORS = Object.freeze({
+  veryHigh: '#ef4444',
+  high: '#f97316',
+  medium: '#eab308',
+  low: '#3b82f6',
+  veryLow: '#22c55e',
+})
+
 export const ICE_ROCK_ORIGIN_COLORS = Object.freeze({
   History: '#ef4444',
   Survey: '#f59e0b',
@@ -514,6 +538,8 @@ export function prepareIceRockResultData({
     reviewCount: pointFeatures.filter(feature => feature.properties.origin === 'Review').length,
     withReferenceVolumeCount: pointFeatures.filter(feature => Number(feature.properties.reference_vol_m3) > 0).length,
     susceptibilityCounts: countBy(normalizedSlopeUnits.features, props => props.susc_lvl),
+    zoneSusceptibilityCounts: countBy(normalizedRiskZones.features, props => props.susc_lvl),
+    pointVqCounts: countBy(pointFeatures, props => props.vq_grade_key),
     riskCodeCounts: countBy(normalizedRiskZones.features, props => props.ice_code),
     evidenceTypeCounts: countBy(normalizedEvidence.features, props => props.evid_type),
   }

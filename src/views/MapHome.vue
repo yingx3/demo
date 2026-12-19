@@ -653,7 +653,7 @@
       >3 汇水校核</button>
     </div>
     <div class="risk-result-layer-hint">
-      {{ iceRockRiskDisplayMode === 'stage1' ? '斜坡单元崩滑易发底图' : iceRockRiskDisplayMode === 'stage2' ? '101 个冰岩崩风险区 · 按筛选类型分色' : '20 处风险点 · 6 组地形证据面' }}
+      {{ iceRockRiskDisplayMode === 'stage1' ? '斜坡单元崩滑易发底图' : iceRockRiskDisplayMode === 'stage2' ? '101 个冰岩崩风险区 · 按滑坡易发等级分色' : '20 处风险点 · 按堵江试算结论分色' }}
     </div>
   </div>
   <!-- 地形因子图层图例（随图层勾选自动显示） -->
@@ -947,6 +947,12 @@ import {
   buildIceRockRasterPopup,
   buildIceRockVectorPopup,
 } from '../utils/iceRockRiskPopup'
+import {
+  ICE_ROCK_SUSC_COLORS,
+  ICE_ROCK_VQ_GRADE_COLORS,
+  ICE_ROCK_VQ_GRADE_LABELS,
+  ICE_ROCK_VQ_GRADE_ORDER,
+} from '../utils/iceRockRiskChain.js'
 import {
   getSeismicMarkerVisual,
   getSeismicPulseRadii,
@@ -2289,31 +2295,31 @@ const riskResultDisplayMode = ref('stage1')
 const iceRockRiskResultAvailable = ref(false)
 const iceRockRiskDisplayMode = ref('stage1')
 const iceRockRelatedSuId = ref('')
+const iceRockRiskStats = ref(null)
 
-const iceRockLegendForMode = mode => {
+const iceRockLegendForMode = (mode, stats = iceRockRiskStats.value) => {
   if (mode === 'stage2') {
+    const counts = stats?.zoneSusceptibilityCounts || {}
     return {
       id: ICE_ROCK_RISK_LEGEND_ID,
-      title: '冰岩崩流速筛选',
+      title: '冰岩崩风险区滑坡易发等级',
       items: [
-        { label: '自动筛选 (92)', color: '#e03131', shape: 'polygon' },
-        { label: '历史补入 (7)', color: '#7048e8', shape: 'polygon' },
-        { label: '自动且历史重合 (2)', color: '#9c36b5', shape: 'polygon' },
+        { label: `低易发 (${counts[1] ?? 0})`, color: ICE_ROCK_SUSC_COLORS[1], shape: 'polygon' },
+        { label: `中易发 (${counts[2] ?? 0})`, color: ICE_ROCK_SUSC_COLORS[2], shape: 'polygon' },
+        { label: `高易发 (${counts[3] ?? 0})`, color: ICE_ROCK_SUSC_COLORS[3], shape: 'polygon' },
       ],
     }
   }
   if (mode === 'stage3') {
+    const counts = stats?.pointVqCounts || {}
     return {
       id: ICE_ROCK_RISK_LEGEND_ID,
-      title: '后端汇水与堵江校核',
-      items: [
-        { label: '历史冰岩崩点 (11)', color: '#ef4444', shape: 'point' },
-        { label: '隐伏调查点 (7)', color: '#f59e0b', shape: 'point' },
-        { label: '新增核查点 (2)', color: '#38bdf8', shape: 'point' },
-        { label: '陡坡源斑', color: '#ef4444', shape: 'polygon' },
-        { label: '后端汇水', color: '#3b82f6', shape: 'polygon' },
-        { label: '后端缓坡', color: '#22c55e', shape: 'polygon' },
-      ],
+      title: '堵江试算结论',
+      items: ICE_ROCK_VQ_GRADE_ORDER.map(key => ({
+        label: `${ICE_ROCK_VQ_GRADE_LABELS[key]} (${counts[key] ?? 0})`,
+        color: ICE_ROCK_VQ_GRADE_COLORS[key],
+        shape: 'point',
+      })),
     }
   }
   return {
@@ -7697,10 +7703,17 @@ const iceRockRiskLayerManager = createIceRockRiskLayerManager({
   onDisplayModeChange: mode => {
     iceRockRiskDisplayMode.value = mode
     if (iceRockRiskResultAvailable.value) {
-      iceRockLegendDefinition = iceRockLegendForMode(mode)
+      iceRockLegendDefinition = iceRockLegendForMode(mode, iceRockRiskStats.value)
       refreshRiskResultLegends()
     }
     emitter.emit('ice-rock-risk:mode-sync', mode)
+  },
+  onStatsChange: stats => {
+    iceRockRiskStats.value = stats
+    if (iceRockRiskResultAvailable.value) {
+      iceRockLegendDefinition = iceRockLegendForMode(iceRockRiskDisplayMode.value, stats)
+      refreshRiskResultLegends()
+    }
   },
   onLegendChange: visible => {
     iceRockRiskResultAvailable.value = Boolean(visible)
@@ -7709,7 +7722,7 @@ const iceRockRiskLayerManager = createIceRockRiskLayerManager({
       iceRockRelatedSuId.value = ''
     }
     iceRockLegendDefinition = visible
-      ? iceRockLegendForMode(iceRockRiskDisplayMode.value)
+      ? iceRockLegendForMode(iceRockRiskDisplayMode.value, iceRockRiskStats.value)
       : null
     refreshRiskResultLegends()
   },
@@ -11457,6 +11470,7 @@ const cleanentity = () => {
   suscLegendDefinition = null
   gullyDamLegendDefinition = null
   iceRockLegendDefinition = null
+  iceRockRiskStats.value = null
   iceRockRiskResultAvailable.value = false
   iceRockRiskDisplayMode.value = 'stage1'
   iceRockRelatedSuId.value = ''

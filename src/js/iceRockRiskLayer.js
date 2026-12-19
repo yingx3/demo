@@ -7,6 +7,9 @@ import {
   ICE_ROCK_ORIGIN_LABELS,
   ICE_ROCK_SUSC_COLORS,
   ICE_ROCK_SUSC_LABELS,
+  ICE_ROCK_VQ_GRADE_COLORS,
+  ICE_ROCK_VQ_GRADE_LABELS,
+  ICE_ROCK_VQ_GRADE_ORDER,
 } from '../utils/iceRockRiskChain.js'
 
 export const ICE_ROCK_RISK_LEGEND_ID = 'ice-rock-risk-result-legend'
@@ -20,12 +23,6 @@ const SOURCE_NAMES = {
 }
 const ZONE_COLOR = '#ff7a18'
 const ZONE_OUTLINE_COLOR = '#111827'
-const ICE_CODE_COLORS = {
-  1: '#e03131',
-  2: '#7048e8',
-  3: '#9c36b5',
-  4: '#868e96',
-}
 const BASE_CANVAS_WIDTH = 2048
 const BASE_STROKE_COLOR = 'rgba(10, 24, 42, 0.42)'
 const BASE_FILLS = {
@@ -255,6 +252,7 @@ export function createIceRockRiskLayerManager({
   onLegendChange,
   onRelatedScopeChange,
   onDisplayModeChange,
+  onStatsChange,
 }) {
   let baseImageryLayer = null
   let zoneDataSource = null
@@ -281,6 +279,43 @@ export function createIceRockRiskLayerManager({
   }
   const safeText = value => escapeHtml(value === null || value === undefined || value === '' ? '—' : value)
   const normalizeSuId = value => normalizeCompareId(value)
+  const resolvePointVqGrade = props => {
+    const trial = computeVqTrial(props?.vol_m3, props?.q_m3s)
+    let key = String(props?.vq_grade_key || trial?.gradeKey || '').trim()
+    if (!ICE_ROCK_VQ_GRADE_ORDER.includes(key)) {
+      const conclusion = String(props?.vq_grade || trial?.gradeLabel || '')
+      if (conclusion.startsWith('极高')) key = 'veryHigh'
+      else if (conclusion.startsWith('高')) key = 'high'
+      else if (conclusion.startsWith('中')) key = 'medium'
+      else if (conclusion.startsWith('较低')) key = 'low'
+      else key = 'veryLow'
+    }
+    return {
+      key,
+      label: ICE_ROCK_VQ_GRADE_LABELS[key] || '低',
+      color: ICE_ROCK_VQ_GRADE_COLORS[key] || trial?.badgeColor || '#22c55e',
+    }
+  }
+  const buildRiskStats = () => {
+    const zoneSusceptibilityCounts = {}
+    for (const feature of zoneFeatures) {
+      const level = Number(feature.properties?.susc_lvl)
+      if ([1, 2, 3].includes(level)) {
+        zoneSusceptibilityCounts[level] = (zoneSusceptibilityCounts[level] || 0) + 1
+      }
+    }
+    const pointVqCounts = {}
+    for (const feature of pointFeatures) {
+      const key = resolvePointVqGrade(feature.properties).key
+      pointVqCounts[key] = (pointVqCounts[key] || 0) + 1
+    }
+    return {
+      zoneCount: zoneFeatures.length,
+      pointCount: pointFeatures.length,
+      zoneSusceptibilityCounts,
+      pointVqCounts,
+    }
+  }
   const pointsBySu = suId => pointFeatures.filter(feature => normalizeSuId(feature.properties?.su_id) === normalizeSuId(suId))
   const pointBySu = suId => pointsBySu(suId)[0] || null
   const zoneBySu = suId => zoneFeatures.find(feature => normalizeSuId(feature.properties?.su_id) === normalizeSuId(suId)) || null
@@ -611,10 +646,6 @@ export function createIceRockRiskLayerManager({
     if (unitEntry) appendPolygonHighlight(unitEntry.feature, { color: '#ffe066', width: 4 })
     const zone = zoneBySu(target)
     if (zone) appendPolygonHighlight(zone, { color: '#7fe7ff', width: 5 })
-    for (const feature of evidenceBySu(target)) {
-      const style = ICE_ROCK_EVIDENCE_STYLES[feature.properties?.evid_type] || { color: '#ffe066' }
-      appendPolygonHighlight(feature, { color: style.color, width: 4 })
-    }
     for (const feature of pointsBySu(target)) {
       appendPointHighlight(feature, { color: '#ffe066', size: 22 })
     }
@@ -753,14 +784,6 @@ export function createIceRockRiskLayerManager({
           viewer.selectedEntity = undefined
           return
         }
-        const evidenceFeature = findFeatureAt(evidenceEntries, lonLat[0], lonLat[1])
-        if (evidenceFeature) {
-          onResultClick?.()
-          highlightPolygonFeature(evidenceFeature)
-          showEvidencePopup(evidenceFeature.properties)
-          viewer.selectedEntity = undefined
-          return
-        }
       }
       clearHighlight()    }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
   }
@@ -821,7 +844,8 @@ export function createIceRockRiskLayerManager({
       const lon = Number(props.lon ?? geometryCoords?.[0])
       const lat = Number(props.lat ?? geometryCoords?.[1])
       if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue
-      const color = Cesium.Color.fromCssColorString(ICE_ROCK_ORIGIN_COLORS[props.origin] || '#38bdf8')
+      const grade = resolvePointVqGrade(props)
+      const color = Cesium.Color.fromCssColorString(grade.color)
       const entity = pointDataSource.entities.add({
         position: Cesium.Cartesian3.fromDegrees(lon, lat),
         point: {
@@ -861,16 +885,16 @@ export function createIceRockRiskLayerManager({
     }
     if (zoneDataSource) zoneDataSource.show = stage !== 'stage1'
     if (zoneOutlineDataSource) zoneOutlineDataSource.show = false
-    if (evidenceDataSource) evidenceDataSource.show = stage === 'stage3'
+    if (evidenceDataSource) evidenceDataSource.show = false
     if (pointDataSource) pointDataSource.show = stage === 'stage3'
     if (highlightDataSource) highlightDataSource.show = true
 
     if (!zoneDataSource) return
     for (const entity of zoneDataSource.entities.values) {
       if (!entity.polygon) continue
-      const code = Number(entity.iceRockRiskProps?.ice_code)
       if (stage === 'stage2') {
-        const color = Cesium.Color.fromCssColorString(ICE_CODE_COLORS[code] || '#868e96')
+        const susc = Number(entity.iceRockRiskProps?.susc_lvl)
+        const color = Cesium.Color.fromCssColorString(ICE_ROCK_SUSC_COLORS[susc] || '#868e96')
         entity.polygon.material = color.withAlpha(0.88)
         entity.polygon.outline = true
         entity.polygon.outlineColor = Cesium.Color.fromCssColorString('#0b1f33').withAlpha(0.85)
@@ -973,6 +997,7 @@ export function createIceRockRiskLayerManager({
     await viewer.dataSources.add(zoneDataSource)
     await viewer.dataSources.add(zoneOutlineDataSource)
     await viewer.dataSources.add(evidenceDataSource)
+    evidenceDataSource.show = false
     await viewer.dataSources.add(pointDataSource)
     await viewer.dataSources.add(highlightDataSource)
 
@@ -995,6 +1020,7 @@ export function createIceRockRiskLayerManager({
       }
     })
     addPointEntities(pointFeatures)
+    onStatsChange?.(buildRiskStats())
 
     viewer.dataSources.raiseToTop(pointDataSource)
     viewer.dataSources.raiseToTop(highlightDataSource)
@@ -1037,31 +1063,48 @@ export function createIceRockRiskLayerManager({
     if (entity?.iceRockRiskTag || entity?.iceRockRiskDecorTag) return true
     if (!lonLat) return false
     if (findPointAt(pointFeatures, lonLat[0], lonLat[1])) return true
-    return Boolean(findFeatureAt(evidenceEntries, lonLat[0], lonLat[1]))
+    return false
   }
   const applyPointTrial = ({ ptId, v, q, result } = {}) => {
     const id = normalizeCompareId(ptId)
     if (!id) return false
-    trialByPointId.set(id, {
+    const feature = pointFeatures.find(item => normalizeCompareId(item.properties?.pt_id) === id)
+    if (!feature) return false
+    const computed = computeVqTrial(v, q)
+    const gradeKeyRaw = String(
+      result?.gradeKey || computed?.gradeKey || feature.properties?.vq_grade_key || '',
+    ).trim()
+    const gradeKey = ICE_ROCK_VQ_GRADE_ORDER.includes(gradeKeyRaw) ? gradeKeyRaw : 'veryLow'
+    const gradeLabel = String(
+      result?.gradeLabel || computed?.gradeLabel || feature.properties?.vq_grade || '',
+    ).trim()
+    const badgeColor =
+      result?.badgeColor || computed?.badgeColor || ICE_ROCK_VQ_GRADE_COLORS[gradeKey] || '#22c55e'
+    const trialRecord = {
       ...(result || {}),
       vol_m3: v,
       q_m3s: q,
-      vq_grade: result?.gradeLabel || '',
-      vq_ratio: result?.ratio,
-    })
-    const feature = pointFeatures.find(item => normalizeCompareId(item.properties?.pt_id) === id)
-    if (feature) {
-      feature.properties = {
-        ...feature.properties,
-        vol_m3: v,
-        q_m3s: q,
-        vq_grade: result?.gradeLabel || '',
-        vq_ratio: result?.ratio,
-      }
-      const entity = pointDataSource?.entities?.values?.find(item => normalizeCompareId(item.iceRockRiskProps?.pt_id) === id)
-      if (entity) entity.iceRockRiskProps = { ...feature.properties }
+      vq_grade: gradeLabel,
+      vq_grade_key: gradeKey,
+      vq_ratio: result?.ratio ?? computed?.ratio ?? null,
+      vq_badge_color: badgeColor,
     }
-    return Boolean(feature)
+    trialByPointId.set(id, trialRecord)
+    feature.properties = { ...feature.properties, ...trialRecord }
+    const entity = pointDataSource?.entities?.values?.find(
+      item => normalizeCompareId(item.iceRockRiskProps?.pt_id) === id,
+    )
+    if (entity) {
+      entity.iceRockRiskProps = { ...feature.properties }
+      const grade = resolvePointVqGrade(feature.properties)
+      if (entity.point) {
+        const color = Cesium.Color.fromCssColorString(grade.color)
+        entity.point.color = new Cesium.ConstantProperty(color)
+        entity.point.outlineColor = new Cesium.ConstantProperty(Cesium.Color.WHITE)
+      }
+    }
+    onStatsChange?.(buildRiskStats())
+    return true
   }
 
   return {
