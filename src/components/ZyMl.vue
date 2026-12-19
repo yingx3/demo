@@ -288,6 +288,7 @@ const treeData = ref([
           {
             id: 733,
             name: '交通流量预测',//motuo_traffic
+            hidden: true,
           },
         ],
       },

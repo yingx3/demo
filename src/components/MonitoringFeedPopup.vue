@@ -167,14 +167,13 @@
             历史记录（7天）
           </button>
         </div>
-        <el-alert
+        <!-- <el-alert
           v-if="isSyntheticSeismic"
-          title="该站点当前没有真实设备数据流，以下为参考设备 5200369 生成并叠加站点差异的模拟历史数据。"
           type="info"
           :closable="false"
           show-icon
           class="mf-synthetic-alert"
-        />
+        /> -->
         <template v-if="seismicMode === 'live'">
         <div v-if="seismicLoading" class="mf-loading">{{ seismicLoadingLabel }}</div>
         <el-alert
@@ -802,7 +801,7 @@ const seismicMetaLine = computed(() => {
       ? `${Number(telemetry.longitude).toFixed(6)}°E, ${Number(telemetry.latitude).toFixed(6)}°N`
       : '坐标未知'
   const prefix = isSyntheticSeismic.value ? '模拟历史（无实时数据流） · ' : ''
-  return `${prefix}${seismicDeviceName.value} · 采样率 ${sampleRate} Hz · ${formatCstTime(status.generatedAt)} · ${coords}`
+  return `${seismicDeviceName.value} · 采样率 ${sampleRate} Hz · ${formatCstTime(status.generatedAt)} · ${coords}`
 })
 
 const seismicCards = computed(() => {
