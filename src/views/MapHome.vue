@@ -7953,6 +7953,19 @@ const queryWmsFeatureInfo = async (layerName, bbox) => {
   return Array.isArray(features) && features.length ? features[0] : null
 }
 
+/** 总体建筑物脆弱性面较小，用真实地面点击位置做一次小范围 GetFeatureInfo，避免 8px 椭球窗口偏移。 */
+const queryWmsFeatureAtGroundPosition = async (layerName, position) => {
+  const lonLat = clickLonLat(position)
+  if (!lonLat) return null
+  const span = 0.00006
+  return queryWmsFeatureInfo(layerName, [
+    lonLat[0] - span,
+    lonLat[1] - span,
+    lonLat[0] + span,
+    lonLat[1] + span,
+  ])
+}
+
 // 需求：GeoServer WMS 图层点击不再弹任何信息（含平台卡片与 Cesium 自带白框）。
 // 如需恢复要素弹窗，把这里改成 true 即可（下面的查询逻辑完整保留）。
 const WMS_FEATURE_POPUP_ENABLED = true
@@ -8001,7 +8014,11 @@ const ensureWmsFeatureClickHandler = () => {
       if (gullyDamResultManager.isActive() && layerName.endsWith(':damming_assessment_601')) continue
       let feature = null
       try {
-        if (layerName.endsWith(`:${RISK_SOURCE_ICE_LAKE_LAYER}`)) {
+        const layerBaseName = String(layerName).split(':').pop()
+        if (layerBaseName === building_risk) {
+          feature = await queryWmsFeatureAtGroundPosition(layerName, movement.position)
+          if (!feature) feature = await queryWmsFeatureInfo(layerName, bbox)
+        } else if (layerName.endsWith(`:${RISK_SOURCE_ICE_LAKE_LAYER}`)) {
           feature = await queryIceLakeAtPosition(movement.position)
           if (!feature) feature = await queryWmsFeatureInfo(layerName, bbox)
         } else {
@@ -8016,6 +8033,37 @@ const ensureWmsFeatureClickHandler = () => {
       const riskConfig = RISK_SOURCE_LAYER_BY_WMS_NAME.get(layerName)
       const isPredictedDujiang = riskConfig?.layerName === 'predicted_damming_points_44'
       const isGlacialLake = riskConfig?.layerName === 'SETP_Glacial_Lake_Inventory_2023_v1'
+      const isBuildingRisk = String(layerName).split(':').pop() === building_risk
+      const rawBuildingRisk = props.risk_n ?? props.RISK_N
+      const buildingRiskValue =
+        rawBuildingRisk === null || rawBuildingRisk === undefined || rawBuildingRisk === ''
+          ? NaN
+          : Number(rawBuildingRisk)
+      const buildingRiskMeta =
+        buildingRiskValue === 1
+          ? { label: '高脆弱性', color: '#ff6b6b' }
+          : buildingRiskValue === 2
+            ? { label: '中脆弱性', color: '#ffb357' }
+            : buildingRiskValue === 3
+              ? { label: '低脆弱性', color: '#ffe58f' }
+              : { label: '未分级', color: '#9fc6e6' }
+      const buildingRiskPopup = isBuildingRisk
+        ? {
+            title: '总体建筑物脆弱性',
+            badge: buildingRiskMeta.label,
+            badgeColor: buildingRiskMeta.color,
+            rows: [
+              ['要素编号', props.FID ?? props.fid ?? feature.id ?? '—'],
+              [
+                '脆弱性等级',
+                Number.isFinite(buildingRiskValue)
+                  ? `${buildingRiskMeta.label}（risk_n=${buildingRiskValue}）`
+                  : (rawBuildingRisk ?? '—'),
+              ],
+            ],
+            hint: '总体建筑物脆弱性图层：1=高脆弱性（红），2=中脆弱性（橙），3=低脆弱性（黄）。',
+          }
+        : null
       const icePopup = buildIceRockRasterPopup(layerName, props) || buildIceRockVectorPopup(layerName, props)
       const imageRelative = props.img_rel || props.IMG_REL || props.image || props.IMAGE
       const images = riskConfig && imageRelative
@@ -8047,7 +8095,7 @@ const ensureWmsFeatureClickHandler = () => {
         ['中心经度（°）', fmtWmsValue(props.Longitude)],
         ['中心纬度（°）', fmtWmsValue(props.Latitude)],
       ]
-      const rows = icePopup?.rows || (isPredictedDujiang
+      const rows = buildingRiskPopup?.rows || icePopup?.rows || (isPredictedDujiang
         ? predictedRows
         : isGlacialLake
           ? glacialLakeRows
@@ -8063,18 +8111,18 @@ const ensureWmsFeatureClickHandler = () => {
           : [['要素编号', feature.id || '—']])
       const gradeColors = { I: '#ff4d4f', II: '#ff9f43', III: '#f3d34a', IV: '#27c9a5' }
       showPointInfoPopup({
-        title: icePopup?.title || (isPredictedDujiang
+        title: buildingRiskPopup?.title || icePopup?.title || (isPredictedDujiang
           ? (props.dis_name || props.basin_code || props.sample_id || '预测堵江点')
           : isGlacialLake
             ? `冰湖 ${props.GL_ID || ''}`.trim()
             : (riskConfig?.name || WMS_LAYER_LABELS[layerName] || layerName)),
-        badge: icePopup?.badge || (isPredictedDujiang ? '预测堵江点' : isGlacialLake ? '冰湖编目' : (riskConfig ? '风险源要素' : '图层要素')),
-        badgeColor: icePopup?.badgeColor || (isPredictedDujiang
+        badge: buildingRiskPopup?.badge || icePopup?.badge || (isPredictedDujiang ? '预测堵江点' : isGlacialLake ? '冰湖编目' : (riskConfig ? '风险源要素' : '图层要素')),
+        badgeColor: buildingRiskPopup?.badgeColor || icePopup?.badgeColor || (isPredictedDujiang
           ? (gradeColors[props.haz_lvl] || '#38e1ff')
           : isGlacialLake ? '#36d6e7' : ''),
         rows,
         images,
-        hint: icePopup?.hint || (images.length
+        hint: buildingRiskPopup?.hint || icePopup?.hint || (images.length
           ? '点击概念图可查看高清原图。'
           : isGlacialLake ? '数据来源：2023年藏东南地区冰湖编目（GCE-Net 解译）' : ''),
       })
