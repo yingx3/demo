@@ -20,7 +20,7 @@ const GNSS_XLSX_DIR = path.resolve(
 const HISTORY_MS = 7 * 24 * 60 * 60 * 1000
 const WEATHER_STEP_MS = 5 * 60 * 1000
 const SEISMIC_TELEMETRY_STEP_MS = 15 * 1000
-const SEISMIC_WAVEFORM_STEP_MS = 2 * 60 * 60 * 1000
+const SEISMIC_WAVEFORM_STEP_MS = 10 * 60 * 1000
 const WAVEFORM_SAMPLE_RATE = 250
 const WAVEFORM_POINTS = 2048
 const WAVEFORM_DURATION_MS = Math.round(((WAVEFORM_POINTS - 1) * 1000) / WAVEFORM_SAMPLE_RATE)
@@ -704,27 +704,47 @@ async function seedSeismicWaveforms(client) {
 
   await client.query(`DELETE FROM ${DEAD_TABLES.seismicSamples}`)
   await client.query(`DELETE FROM ${DEAD_TABLES.seismicWaveforms}`)
+  await client.query('DROP TABLE IF EXISTS pg_temp.tmp_dead_seismic_wave_keep')
   await client.query(
+    `CREATE TEMP TABLE tmp_dead_seismic_wave_keep ON COMMIT DROP AS
+     SELECT id
+     FROM (
+       SELECT id,
+              row_number() OVER (
+                PARTITION BY direction,
+                             date_bin('10 minutes'::interval, start_time, TIMESTAMPTZ '2000-01-01')
+                ORDER BY point_count DESC, start_time ASC, id ASC
+              ) AS rn
+       FROM monitoring_feed_seismic_waveforms
+       WHERE device_id = $1
+     ) ranked
+     WHERE rn = 1`,
+    [SEISMIC_DEVICE_ID],
+  )
+  const waveformCopyResult = await client.query(
     `INSERT INTO ${DEAD_TABLES.seismicWaveforms}
       (id, device_id, direction, file_name, file_time_utc, start_time, end_time,
        sample_rate_hz, point_count, min_mv, max_mv, mean_mv, rms_mv,
        file_size_bytes, file_mtime, waveform_mv, metadata, created_at, data_origin)
-     SELECT id, device_id, direction, file_name, file_time_utc, start_time, end_time,
-            sample_rate_hz, point_count, min_mv, max_mv, mean_mv, rms_mv,
-            file_size_bytes, file_mtime, NULL::jsonb, metadata, created_at, 'copied'
-     FROM monitoring_feed_seismic_waveforms
-     WHERE device_id = $1`,
+     SELECT w.id, w.device_id, w.direction, w.file_name, w.file_time_utc, w.start_time, w.end_time,
+            w.sample_rate_hz, w.point_count, w.min_mv, w.max_mv, w.mean_mv, w.rms_mv,
+            w.file_size_bytes, w.file_mtime, NULL::jsonb, w.metadata, w.created_at, 'copied'
+     FROM monitoring_feed_seismic_waveforms w
+     INNER JOIN tmp_dead_seismic_wave_keep k ON k.id = w.id
+     WHERE w.device_id = $1
+     ORDER BY w.start_time ASC`,
     [SEISMIC_DEVICE_ID],
   )
+  const copiedCount = Number(waveformCopyResult.rowCount || 0)
   await client.query(
     `INSERT INTO ${DEAD_TABLES.seismicSamples}
       (waveform_id, sample_index, sample_time, voltage_mv)
      SELECT s.waveform_id, s.sample_index, s.sample_time, s.voltage_mv
      FROM monitoring_feed_seismic_samples s
-     INNER JOIN monitoring_feed_seismic_waveforms w ON w.id = s.waveform_id
-     WHERE w.device_id = $1`,
-    [SEISMIC_DEVICE_ID],
+     INNER JOIN tmp_dead_seismic_wave_keep k ON k.id = s.waveform_id`,
   )
+  await client.query('DROP TABLE IF EXISTS pg_temp.tmp_dead_seismic_wave_keep')
+
   await client.query(
     `SELECT setval(
        pg_get_serial_sequence('${DEAD_TABLES.seismicWaveforms}', 'id'),
@@ -741,11 +761,12 @@ async function seedSeismicWaveforms(client) {
     [SEISMIC_DEVICE_ID],
   )).rows.map(row => ({ ...row, ms: asDate(row.start_time).getTime() }))
 
-  const existingByDirection = { X: [], Y: [], Z: [] }
+  const existingBuckets = { X: new Set(), Y: new Set(), Z: new Set() }
   for (const row of copiedRows) {
-    if (existingByDirection[row.direction]) existingByDirection[row.direction].push(row.ms)
+    if (existingBuckets[row.direction]) {
+      existingBuckets[row.direction].add(Math.floor(row.ms / SEISMIC_WAVEFORM_STEP_MS))
+    }
   }
-  for (const direction of ['X', 'Y', 'Z']) existingByDirection[direction].sort((a, b) => a - b)
 
   const directionStats = {}
   for (const direction of ['X', 'Y', 'Z']) {
@@ -778,12 +799,9 @@ async function seedSeismicWaveforms(client) {
 
   for (let timestampMs = firstGridMs; timestampMs <= endMs; timestampMs += SEISMIC_WAVEFORM_STEP_MS) {
     windowIndex += 1
+    const bucket = Math.floor(timestampMs / SEISMIC_WAVEFORM_STEP_MS)
     for (const direction of ['X', 'Y', 'Z']) {
-      const indexed = existingByDirection[direction].map(ms => ({ ms }))
-      const { prev, next } = nearestRows(indexed, timestampMs)
-      const covered = (prev && Math.abs(timestampMs - prev.ms) <= 30 * 60 * 1000) ||
-        (next && Math.abs(next.ms - timestampMs) <= 30 * 60 * 1000)
-      if (covered) continue
+      if (existingBuckets[direction].has(bucket)) continue
       generatedRows.push(
         generateDeadWaveform(
           direction,
@@ -810,9 +828,10 @@ async function seedSeismicWaveforms(client) {
   )
   return {
     table: DEAD_TABLES.seismicWaveforms,
-    copied: sourceRows,
+    cadenceMinutes: SEISMIC_WAVEFORM_STEP_MS / 60000,
+    copied: copiedCount,
     generated: inserted,
-    total: sourceRows + inserted,
+    total: copiedCount + inserted,
     start: beijingDateString(new Date(startMs)),
     end: beijingDateString(new Date(endMs)),
     templates: Object.fromEntries(Object.entries(templates).map(([key, value]) => [key, value.length])),
