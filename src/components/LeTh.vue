@@ -1649,13 +1649,13 @@
             </el-form>
           </el-dialog>
         </div>
-        <!-- 静态数据卡片：人口分布（与资源目录勾选同源） -->
-        <div class="box box-used p_bottom">
+        <!-- 静态数据卡片：人口分布1（已隐藏，保留原加载逻辑） -->
+        <div v-if="false" class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-popover width="290" trigger="click" placement="right-start" popper-class="data-layer-popover">
             <template #reference>
               <el-button :plain="true"
-                ><span>人口分布</span>
+                ><span>人口分布1</span>
                 <span v-if="dataLayerCount([732])" class="data-layer-count"
                   >{{ dataLayerCount([732]) }}/1</span
                 ></el-button
@@ -1663,7 +1663,7 @@
             </template>
             <div class="data-layer-panel">
               <div class="data-layer-panel-head">
-                <span>人口分布</span>
+                <span>人口分布1</span>
                 <span class="data-layer-panel-actions">
                   <a href="#" @click.prevent="selectAllDataLayers([732], true)">全选</a>
                   <a href="#" @click.prevent="selectAllDataLayers([732], false)">清空</a>
@@ -1679,13 +1679,13 @@
             </div>
           </el-popover>
         </div>
-        <!-- 静态数据卡片：脆弱性结果（与资源目录勾选同源） -->
-        <div class="box box-used p_bottom">
+        <!-- 静态数据卡片：脆弱性结果1（已隐藏，保留原加载逻辑） -->
+        <div v-if="false" class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-popover width="290" trigger="click" placement="right-start" popper-class="data-layer-popover">
             <template #reference>
               <el-button :plain="true"
-                ><span>脆弱性结果</span>
+                ><span>脆弱性结果1</span>
                 <span v-if="dataLayerCount(vulnerabilityLayerIds)" class="data-layer-count"
                   >{{ dataLayerCount(vulnerabilityLayerIds) }}/{{ vulnerabilityLayerIds.length }}</span
                 ></el-button
@@ -1693,7 +1693,7 @@
             </template>
             <div class="data-layer-panel">
               <div class="data-layer-panel-head">
-                <span>脆弱性结果</span>
+                <span>脆弱性结果1</span>
                 <span class="data-layer-panel-actions">
                   <a href="#" @click.prevent="selectAllDataLayers(vulnerabilityLayerIds, true)">全选</a>
                   <a href="#" @click.prevent="selectAllDataLayers(vulnerabilityLayerIds, false)">清空</a>
@@ -1712,13 +1712,13 @@
             </div>
           </el-popover>
         </div>
-        <!-- 静态数据卡片：危险性评估结果（与资源目录勾选同源） -->
-        <div class="box box-used p_bottom">
+        <!-- 静态数据卡片：危险性评估结果1（已隐藏，保留原加载逻辑） -->
+        <div v-if="false" class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-popover width="290" trigger="click" placement="right-start" popper-class="data-layer-popover">
             <template #reference>
               <el-button :plain="true"
-                ><span>危险性评估结果</span>
+                ><span>危险性评估结果1</span>
                 <span v-if="dataLayerCount([721, 722, 723])" class="data-layer-count"
                   >{{ dataLayerCount([721, 722, 723]) }}/3</span
                 ></el-button
@@ -1726,7 +1726,7 @@
             </template>
             <div class="data-layer-panel">
               <div class="data-layer-panel-head">
-                <span>危险性评估结果</span>
+                <span>危险性评估结果1</span>
                 <span class="data-layer-panel-actions">
                   <a href="#" @click.prevent="selectAllDataLayers([721, 722, 723], true)">全选</a>
                   <a href="#" @click.prevent="selectAllDataLayers([721, 722, 723], false)">清空</a>
@@ -1745,13 +1745,13 @@
             </div>
           </el-popover>
         </div>
-        <!-- 静态数据卡片：风险评估结果（与资源目录勾选同源） -->
-        <div class="box box-used p_bottom">
+        <!-- 静态数据卡片：风险评估结果1（已隐藏，保留原加载逻辑） -->
+        <div v-if="false" class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-popover width="290" trigger="click" placement="right-start" popper-class="data-layer-popover">
             <template #reference>
               <el-button :plain="true"
-                ><span>风险评估结果</span>
+                ><span>风险评估结果1</span>
                 <span v-if="dataLayerCount(riskLayerIds)" class="data-layer-count"
                   >{{ dataLayerCount(riskLayerIds) }}/{{ riskLayerIds.length }}</span
                 ></el-button
@@ -1759,7 +1759,7 @@
             </template>
             <div class="data-layer-panel">
               <div class="data-layer-panel-head">
-                <span>风险评估结果</span>
+                <span>风险评估结果1</span>
                 <span class="data-layer-panel-actions">
                   <a href="#" @click.prevent="selectAllDataLayers(riskLayerIds, true)">全选</a>
                   <a href="#" @click.prevent="selectAllDataLayers(riskLayerIds, false)">清空</a>
