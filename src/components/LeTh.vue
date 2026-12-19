@@ -5760,6 +5760,22 @@ const submitChainRegulation = async terrainEdits =>
   )
 
 const regulationHistoryMeta = item => item?.result?.meta || item?.meta || {}
+const isRegulationProHistoryItem = item => {
+  const meta = regulationHistoryMeta(item)
+  const scenarioId = String(
+    item?.scenarioId || meta?.scenarioId || item?.result?.scenarioId || '',
+  )
+    .trim()
+    .toLowerCase()
+  return Boolean(
+    item?.terrainEdited ||
+      item?.barrierEdited ||
+      item?.notchEdited ||
+      (Array.isArray(meta?.terrainEdits) && meta.terrainEdits.length > 0) ||
+      scenarioId === 'notched_open_channel',
+  )
+}
+
 const regulationHistoryCondition = item => {
   const meta = regulationHistoryMeta(item)
   const scenarioId = String(
@@ -5795,9 +5811,11 @@ const openRegulationHistory = async kind => {
     const resp =
       kind === 'alpha_barrier'
         ? await modelService.getAvaflowAlphaHistory({ limit: 50, kind: 'barrier', summary: true })
-        : await modelService.getProHistory({ limit: 50, summary: true })
+        : await modelService.getProHistory({ limit: 50, summary: true, kind: 'regulation' })
     const items = Array.isArray(resp && resp.items) ? resp.items : []
-    regulationHistoryItems.value = items
+    const visibleItems =
+      kind === 'alpha_barrier' ? items : items.filter(isRegulationProHistoryItem)
+    regulationHistoryItems.value = visibleItems
       .slice()
       .sort((a, b) => Number(!!b.terrainEdited) - Number(!!a.terrainEdited))
   } catch (e) {
