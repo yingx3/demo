@@ -16,7 +16,7 @@ test('regional disaster background tree follows the requested four-part structur
   assert.equal(RISK_BASE_TREE_NODE.name, '区域灾害本底数据')
   assert.deepEqual(
     RISK_BASE_TREE_NODE.children.map(node => node.name),
-    ['孕灾背景', '风险源点', '输移沟道', '堵江与古灾害链事件'],
+    ['孕灾背景', '风险源点', '水系数据', '堵江与古灾害链事件'],
   )
 })
 

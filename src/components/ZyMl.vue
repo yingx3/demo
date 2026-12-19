@@ -18,7 +18,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch, getCurrentInstance } from 'vue'
 import { useSquareStore } from '../stores/squareStore'
-import { RISK_SOURCE_TREE_NODE } from '../config/riskSourceCatalog'
+import { RISK_BASE_TREE_NODE, RISK_SOURCE_TREE_NODE } from '../config/riskSourceCatalog'
 // import { PropType } from 'vue'
 // 树组件实例
 const treeRef = ref(null)
@@ -208,7 +208,11 @@ const treeData = ref([
       // },
     ],
   },
-  RISK_SOURCE_TREE_NODE,
+  {
+    id: RISK_SOURCE_TREE_NODE.id,
+    name: RISK_SOURCE_TREE_NODE.name,
+    children: RISK_BASE_TREE_NODE.children,
+  },
   {
     id: 7,
     name: '风险评估数据',

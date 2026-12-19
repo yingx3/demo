@@ -416,7 +416,7 @@
                 </span>
               </div>
               <p class="data-layer-panel-hint">
-                按“孕灾背景—风险源点—输移沟道—堵江与古灾害链事件”浏览；勾选后与资源目录同步加载。
+                按“孕灾背景—风险源点—水系数据—堵江与古灾害链事件”浏览；勾选后与资源目录同步加载。
               </p>
               <el-tree
                 ref="riskBaseTreeRef"
