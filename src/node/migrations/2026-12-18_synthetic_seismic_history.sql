@@ -7,18 +7,18 @@
 INSERT INTO monitoring_feed_devices (device_type, device_id, name, longitude, latitude, height_m, metadata, active)
 VALUES
   (
-    'seismic', '5200374', '地震01', 94.92959444, 29.77321667, NULL,
-    '{"source":"synthetic_history","templateDeviceId":"5200369","historyTable":"monitoring_feed_seismic_history_5200374","directions":["X","Y","Z"],"synthetic":true}'::jsonb,
+    'seismic', '5200374', '地震01', 94.92959444, 29.77321667, 3149,
+    '{"source":"synthetic_history","templateDeviceId":"5200369","historyTable":"monitoring_feed_seismic_history_5200374","directions":["X","Y","Z"],"synthetic":true,"heightSource":"OpenTopoData SRTM30m","heightApprox":true}'::jsonb,
     true
   ),
   (
-    'seismic', '5200375', '地震02', 94.93275833, 29.76556111, NULL,
-    '{"source":"synthetic_history","templateDeviceId":"5200369","historyTable":"monitoring_feed_seismic_history_5200375","directions":["X","Y","Z"],"synthetic":true}'::jsonb,
+    'seismic', '5200375', '地震02', 94.93275833, 29.76556111, 3059,
+    '{"source":"synthetic_history","templateDeviceId":"5200369","historyTable":"monitoring_feed_seismic_history_5200375","directions":["X","Y","Z"],"synthetic":true,"heightSource":"OpenTopoData SRTM30m","heightApprox":true}'::jsonb,
     true
   ),
   (
-    'seismic', '5200376', '地震03', 94.92926389, 29.76200278, NULL,
-    '{"source":"synthetic_history","templateDeviceId":"5200369","historyTable":"monitoring_feed_seismic_history_5200376","directions":["X","Y","Z"],"synthetic":true}'::jsonb,
+    'seismic', '5200376', '地震03', 94.92926389, 29.76200278, 3089,
+    '{"source":"synthetic_history","templateDeviceId":"5200369","historyTable":"monitoring_feed_seismic_history_5200376","directions":["X","Y","Z"],"synthetic":true,"heightSource":"OpenTopoData SRTM30m","heightApprox":true}'::jsonb,
     true
   )
 ON CONFLICT (device_type, device_id) DO UPDATE SET
@@ -156,3 +156,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_mf_seismic_hist_5200376_file
 COMMENT ON TABLE monitoring_feed_seismic_history_5200374 IS '地震01（5200374）模拟历史：遥测与 X/Y/Z 波形数组';
 COMMENT ON TABLE monitoring_feed_seismic_history_5200375 IS '地震02（5200375）模拟历史：遥测与 X/Y/Z 波形数组';
 COMMENT ON TABLE monitoring_feed_seismic_history_5200376 IS '地震03（5200376）模拟历史：遥测与 X/Y/Z 波形数组';
+
+-- 色东普三站大概高程（SRTM 30m 查询值，用于显示与地图定位）
+UPDATE monitoring_feed_seismic_history_5200374 SET height_m = 3149 WHERE height_m IS DISTINCT FROM 3149;
+UPDATE monitoring_feed_seismic_history_5200375 SET height_m = 3059 WHERE height_m IS DISTINCT FROM 3059;
+UPDATE monitoring_feed_seismic_history_5200376 SET height_m = 3089 WHERE height_m IS DISTINCT FROM 3089;
