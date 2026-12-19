@@ -7,17 +7,17 @@
 INSERT INTO monitoring_feed_devices (device_type, device_id, name, longitude, latitude, height_m, metadata, active)
 VALUES
   (
-    'seismic', '5200374', '地震01', 94.92959444, 29.77321667, 3149,
+    'seismic', '5200374', '色东普374站', 94.92959444, 29.77321667, 3149,
     '{"source":"synthetic_history","templateDeviceId":"5200369","historyTable":"monitoring_feed_seismic_history_5200374","directions":["X","Y","Z"],"synthetic":true,"heightSource":"OpenTopoData SRTM30m","heightApprox":true}'::jsonb,
     true
   ),
   (
-    'seismic', '5200375', '地震02', 94.93275833, 29.76556111, 3059,
+    'seismic', '5200375', '色东普375站', 94.93275833, 29.76556111, 3059,
     '{"source":"synthetic_history","templateDeviceId":"5200369","historyTable":"monitoring_feed_seismic_history_5200375","directions":["X","Y","Z"],"synthetic":true,"heightSource":"OpenTopoData SRTM30m","heightApprox":true}'::jsonb,
     true
   ),
   (
-    'seismic', '5200376', '地震03', 94.92926389, 29.76200278, 3089,
+    'seismic', '5200376', '色东普376站', 94.92926389, 29.76200278, 3089,
     '{"source":"synthetic_history","templateDeviceId":"5200369","historyTable":"monitoring_feed_seismic_history_5200376","directions":["X","Y","Z"],"synthetic":true,"heightSource":"OpenTopoData SRTM30m","heightApprox":true}'::jsonb,
     true
   )
@@ -153,9 +153,9 @@ CREATE INDEX IF NOT EXISTS idx_mf_seismic_hist_5200376_wave
 CREATE UNIQUE INDEX IF NOT EXISTS uq_mf_seismic_hist_5200376_file
   ON monitoring_feed_seismic_history_5200376 (file_name) WHERE file_name IS NOT NULL;
 
-COMMENT ON TABLE monitoring_feed_seismic_history_5200374 IS '地震01（5200374）模拟历史：遥测与 X/Y/Z 波形数组';
-COMMENT ON TABLE monitoring_feed_seismic_history_5200375 IS '地震02（5200375）模拟历史：遥测与 X/Y/Z 波形数组';
-COMMENT ON TABLE monitoring_feed_seismic_history_5200376 IS '地震03（5200376）模拟历史：遥测与 X/Y/Z 波形数组';
+COMMENT ON TABLE monitoring_feed_seismic_history_5200374 IS '色东普374站（5200374）模拟历史：遥测与 X/Y/Z 波形数组';
+COMMENT ON TABLE monitoring_feed_seismic_history_5200375 IS '色东普375站（5200375）模拟历史：遥测与 X/Y/Z 波形数组';
+COMMENT ON TABLE monitoring_feed_seismic_history_5200376 IS '色东普376站（5200376）模拟历史：遥测与 X/Y/Z 波形数组';
 
 -- 色东普三站大概高程（SRTM 30m 查询值，用于显示与地图定位）
 UPDATE monitoring_feed_seismic_history_5200374 SET height_m = 3149 WHERE height_m IS DISTINCT FROM 3149;

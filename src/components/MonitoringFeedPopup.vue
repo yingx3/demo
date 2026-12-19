@@ -590,10 +590,10 @@ const seismicWaveError = ref('')
 const seismicChartRef = ref(null)
 const seismicChannels = ['Z', 'X', 'Y']
 const SEISMIC_DEVICE_LABELS = Object.freeze({
-  '5200369': '地震动5200369',
-  '5200374': '地震动5200374',
-  '5200375': '地震动5200375',
-  '5200376': '地震动5200376',
+  '5200369': '易贡369站',
+  '5200374': '色东普374站',
+  '5200375': '色东普375站',
+  '5200376': '色东普376站',
 })
 const SYNTHETIC_SEISMIC_IDS = new Set(['5200374', '5200375', '5200376'])
 const isSyntheticSeismicId = value =>

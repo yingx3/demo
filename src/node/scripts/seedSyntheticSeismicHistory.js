@@ -23,7 +23,7 @@ const HISTORY_MS = HISTORY_DAYS * 24 * 60 * 60 * 1000
 const STATIONS = [
   {
     deviceId: '5200374',
-    name: '地震01',
+    name: '色东普374站',
     longitude: 94.92959444,
     latitude: 29.77321667,
     height: 3149,
@@ -35,7 +35,7 @@ const STATIONS = [
   },
   {
     deviceId: '5200375',
-    name: '地震02',
+    name: '色东普375站',
     longitude: 94.93275833,
     latitude: 29.76556111,
     height: 3059,
@@ -47,7 +47,7 @@ const STATIONS = [
   },
   {
     deviceId: '5200376',
-    name: '地震03',
+    name: '色东普376站',
     longitude: 94.92926389,
     latitude: 29.76200278,
     height: 3089,

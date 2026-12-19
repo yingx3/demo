@@ -13,6 +13,7 @@ import {
   isDeadDevice,
   loadMonitoringFeedDevice,
 } from '../monitoringFeedDead.js'
+import { resolveSeismicDeviceName } from '../monitoringFeedDeviceLabels.js'
 
 /**
  * 新增监测设备数据只读路由。
@@ -62,7 +63,7 @@ const syntheticSeismicTable = value =>
 
 function syntheticSeismicDeviceDto(row) {
   const deviceId = String(row.device_id)
-  const name = row.name || `地震 ${deviceId}`
+  const name = resolveSeismicDeviceName(deviceId, row.name || `地震 ${deviceId}`)
   return {
     deviceId,
     name,
@@ -90,11 +91,15 @@ async function loadSyntheticSeismicDevices() {
 function liveSeismicDeviceDto(status, rawDevice) {
   const deviceId = String(rawDevice?.deviceId || status?.primaryDeviceId || 5200369)
   const telemetry = status?.telemetry?.[deviceId] || {}
+  const name = resolveSeismicDeviceName(
+    deviceId,
+    rawDevice?.name || `地震动监测站-${deviceId.slice(-2)}`,
+  )
   return {
     ...(rawDevice || {}),
     deviceId,
-    name: rawDevice?.name || `地震动监测站-${deviceId.slice(-2)}`,
-    displayName: `地震 ${deviceId}`,
+    name,
+    displayName: name,
     lng: rawDevice?.lng ?? telemetry.longitude,
     lat: rawDevice?.lat ?? telemetry.latitude,
     height: rawDevice?.height ?? telemetry.height,
@@ -294,7 +299,7 @@ async function buildDeadWeatherResponse(device) {
 
 function deadSeismicDeviceDto(device) {
   const deviceId = String(device?.device_id || '5200369')
-  const name = device?.name || '地震动监测站-69'
+  const name = resolveSeismicDeviceName(deviceId, device?.name || '地震动监测站-69')
   return {
     deviceId,
     name,

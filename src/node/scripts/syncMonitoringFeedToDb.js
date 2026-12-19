@@ -1,3 +1,4 @@
+import { resolveSeismicDeviceName } from '../monitoringFeedDeviceLabels.js'
 import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
@@ -104,7 +105,10 @@ async function syncDeviceRegistry() {
   rows.push({
     device_type: 'seismic',
     device_id: seismicId,
-    name: dzdDevice.name || `地震动监测站-${seismicId.slice(-2)}`,
+    name: resolveSeismicDeviceName(
+      seismicId,
+      dzdDevice.name || `地震动监测站-${seismicId.slice(-2)}`,
+    ),
     longitude: toNumber(dzdDevice.lng ?? telemetry.longitude),
     latitude: toNumber(dzdDevice.lat ?? telemetry.latitude),
     height_m: toNumber(dzdDevice.height ?? telemetry.height),

@@ -1,3 +1,4 @@
+import { resolveSeismicDeviceName } from '../monitoringFeedDeviceLabels.js'
 import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
@@ -16,6 +17,7 @@ const MIGRATION_FILES = [
   path.join(__dirname, '../migrations/2026-12-17_monitoring_feed_history.sql'),
   path.join(__dirname, '../migrations/2026-12-18_synthetic_seismic_history.sql'),
   path.join(__dirname, '../migrations/2026-12-19_monitoring_feed_dead_sources.sql'),
+  path.join(__dirname, '../migrations/2026-12-20_rename_seismic_devices.sql'),
 ]
 const RETENTION_DAYS = Math.max(1, Number(process.env.MONITORING_RETENTION_DAYS || 7))
 const RETENTION_MS = RETENTION_DAYS * 24 * 3600 * 1000
@@ -364,7 +366,10 @@ async function syncDeviceRegistry() {
   rows.push({
     device_type: 'seismic',
     device_id: seismicId,
-    name: dzdDevice.name || `地震动监测站-${seismicId.slice(-2)}`,
+    name: resolveSeismicDeviceName(
+      seismicId,
+      dzdDevice.name || `地震动监测站-${seismicId.slice(-2)}`,
+    ),
     longitude: toNumber(dzdDevice.lng ?? telemetry.longitude),
     latitude: toNumber(dzdDevice.lat ?? telemetry.latitude),
     height_m: toNumber(dzdDevice.height ?? telemetry.height),
