@@ -5694,6 +5694,8 @@ const renderDisplacementChart = chartData => {
       formatter: function (params) {
         const date = new Date(params[0].data[0])
         const formattedDate = date.toLocaleString('zh-CN', {
+          timeZone: 'Asia/Shanghai',
+          hour12: false,
           year: 'numeric',
           month: '2-digit',
           day: '2-digit',
@@ -5727,7 +5729,9 @@ const renderDisplacementChart = chartData => {
       },
       axisLabel: {
         formatter: function (value) {
-          return new Date(value).toLocaleDateString('zh-CN', {
+          return new Date(value).toLocaleString('zh-CN', {
+            timeZone: 'Asia/Shanghai',
+            hour12: false,
             month: '2-digit',
             day: '2-digit',
             hour: '2-digit',
@@ -9057,7 +9061,7 @@ const openWeatherTable = async (stationId, stationName) => {
   await renderWeatherChart()
 }
 
-// [新增] 近 7 天气象趋势折线图：温度/风速（左轴）、湿度/降水（右轴）
+// [新增] 近 7 天气象趋势折线图：温度、湿度、风速、降水各使用独立纵轴
 const renderWeatherChart = async () => {
   await nextTick()
   if (!weatherChartRef.value) {
@@ -9074,7 +9078,7 @@ const renderWeatherChart = async () => {
   const option = {
     tooltip: { trigger: 'axis' },
     legend: { top: 0, textStyle: { color: '#e8f1fb' } },
-    grid: { left: 48, right: 52, top: 36, bottom: 30 },
+    grid: { left: 88, right: 88, top: 48, bottom: 30 },
     xAxis: {
       type: 'category',
       data: rows.map(r => r.time_label),
@@ -9085,14 +9089,36 @@ const renderWeatherChart = async () => {
     yAxis: [
       {
         type: 'value',
-        name: '温度/风速',
+        name: '温度(℃)',
+        position: 'left',
+        offset: 0,
         nameTextStyle: { color: '#a9bed4' },
         axisLabel: { color: '#a9bed4' },
         splitLine: { lineStyle: { color: 'rgba(120,150,180,0.18)' } },
       },
       {
         type: 'value',
-        name: '湿度/降水',
+        name: '风速(m/s)',
+        position: 'left',
+        offset: 44,
+        nameTextStyle: { color: '#a9bed4' },
+        axisLabel: { color: '#a9bed4' },
+        splitLine: { show: false },
+      },
+      {
+        type: 'value',
+        name: '湿度(%)',
+        position: 'right',
+        offset: 0,
+        nameTextStyle: { color: '#a9bed4' },
+        axisLabel: { color: '#a9bed4' },
+        splitLine: { show: false },
+      },
+      {
+        type: 'value',
+        name: '降水(mm)',
+        position: 'right',
+        offset: 44,
         nameTextStyle: { color: '#a9bed4' },
         axisLabel: { color: '#a9bed4' },
         splitLine: { show: false },
@@ -9100,7 +9126,7 @@ const renderWeatherChart = async () => {
     ],
     series: [
       {
-        name: '温度(°C)',
+        name: '温度(℃)',
         type: 'line',
         smooth: true,
         symbolSize: 4,
@@ -9112,7 +9138,7 @@ const renderWeatherChart = async () => {
         type: 'line',
         smooth: true,
         symbolSize: 4,
-        yAxisIndex: 1,
+        yAxisIndex: 2,
         data: rows.map(r => num(r.humidity_pct)),
         itemStyle: { color: '#4fc3f7' },
       },
@@ -9121,6 +9147,7 @@ const renderWeatherChart = async () => {
         type: 'line',
         smooth: true,
         symbolSize: 4,
+        yAxisIndex: 1,
         data: rows.map(r => num(r.wind_speed_ms)),
         itemStyle: { color: '#a29bfe' },
       },
@@ -9129,7 +9156,7 @@ const renderWeatherChart = async () => {
         type: 'line',
         smooth: true,
         symbolSize: 4,
-        yAxisIndex: 1,
+        yAxisIndex: 3,
         data: rows.map(r => num(r.precipitation_mm)),
         itemStyle: { color: '#5ee7a0' },
         areaStyle: { opacity: 0.08 },
@@ -9200,6 +9227,18 @@ const initRightClickHandler = () => {
   }, Cesium.ScreenSpaceEventType.RIGHT_CLICK)
 }
 
+const formatMonitorAxisTime = value => {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value ?? '')
+  return date.toLocaleTimeString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+}
+
 // 更新 showPopup 函数
 // 修改 showPopupWithDetection，直接操作 popup 元素
 const showPopupWithDetection = async (
@@ -9243,7 +9282,7 @@ const showPopupWithDetection = async (
   }
 
   // 提取数据（假设字段为 channel_one_lp_x 等，如原有代码）
-  const times = records.map(r => new Date(r.timestamp).toLocaleTimeString())
+  const times = records.map(r => formatMonitorAxisTime(r.timestamp))
   const LpX = records.map(r => r.channel_one_lp_x || 0)
   const LpY = records.map(r => r.channel_one_lp_y || 0)
   const LpZ = records.map(r => r.channel_one_lp_z || 0)
@@ -9262,8 +9301,23 @@ const showPopupWithDetection = async (
       right: 10,
       selected: { LpX: true, LpY: false, LpZ: false },
     },
-    xAxis: { type: 'category', data: times, axisLabel: { show: false } },
-    yAxis: { type: 'value', min: min - padding, max: max + padding },
+    xAxis: {
+      type: 'category',
+      data: times,
+      name: '时间',
+      nameTextStyle: { color: '#a9bed4' },
+      axisLabel: { show: true, color: '#a9bed4', hideOverlap: true },
+      axisLine: { lineStyle: { color: '#3c4f66' } },
+    },
+    yAxis: {
+      type: 'value',
+      name: '幅值',
+      nameTextStyle: { color: '#a9bed4' },
+      axisLabel: { color: '#a9bed4' },
+      min: min - padding,
+      max: max + padding,
+      splitLine: { lineStyle: { color: 'rgba(120,150,180,0.18)' } },
+    },
     grid: { left: 60, right: 30, top: 60, bottom: 30, containLabel: true },
     dataZoom: [
       {
@@ -9298,15 +9352,28 @@ const showWaveform = (records, resultArray) => {
   if (!chartDom) return
 
   const myChart = echarts.init(chartDom)
-  const times = records.map(r => new Date(r.timestamp).toLocaleTimeString())
+  const times = records.map(r => formatMonitorAxisTime(r.timestamp))
   const zData = records.map(r => r.channel_one_lp_z || 0) // 假设 Z 轴用于检测
   const markers = resultArray.map((val, idx) => (val === 1 ? zData[idx] : null))
 
   const option = {
     title: { text: '地震动波形与泥石流检测' },
     tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: times },
-    yAxis: { type: 'value' },
+    xAxis: {
+      type: 'category',
+      data: times,
+      name: '时间',
+      nameTextStyle: { color: '#a9bed4' },
+      axisLabel: { color: '#a9bed4', hideOverlap: true },
+      axisLine: { lineStyle: { color: '#3c4f66' } },
+    },
+    yAxis: {
+      type: 'value',
+      name: '幅值',
+      nameTextStyle: { color: '#a9bed4' },
+      axisLabel: { color: '#a9bed4' },
+      splitLine: { lineStyle: { color: 'rgba(120,150,180,0.18)' } },
+    },
     series: [
       { name: 'Z 轴', type: 'line', data: zData },
       {
@@ -9456,9 +9523,17 @@ const renderDzdWaveChart = wave => {
         type: 'category',
         data: x,
         name: '时间(s)',
-        axisLabel: { show: false },
+        nameTextStyle: { color: '#9fc6e6' },
+        axisLabel: { show: true, color: '#9fc6e6', hideOverlap: true },
+        axisLine: { lineStyle: { color: 'rgba(56,225,255,.45)' } },
       },
-      yAxis: { type: 'value', name: '电压(mV)' },
+      yAxis: {
+        type: 'value',
+        name: '电压(mV)',
+        nameTextStyle: { color: '#9fc6e6' },
+        axisLabel: { color: '#9fc6e6' },
+        splitLine: { lineStyle: { color: 'rgba(120,180,230,.15)' } },
+      },
       dataZoom: [
         { type: 'slider', start: 0, end: 100 },
         { type: 'inside' },
@@ -9763,7 +9838,7 @@ const showPopup = async entity => {
     }
 
     // ✅ 提取各通道数据
-    const times = records.map(r => new Date(r.timestamp).toLocaleTimeString())
+    const times = records.map(r => formatMonitorAxisTime(r.timestamp))
     const LpX = records.map(r => r.channel_one_lp_x)
     const LpY = records.map(r => r.channel_one_lp_y)
     const LpZ = records.map(r => r.channel_one_lp_z)
@@ -9794,12 +9869,19 @@ const showPopup = async entity => {
       xAxis: {
         type: 'category',
         data: times,
-        axisLabel: { show: false },
+        name: '时间',
+        nameTextStyle: { color: '#a9bed4' },
+        axisLabel: { show: true, color: '#a9bed4', hideOverlap: true },
+        axisLine: { lineStyle: { color: '#3c4f66' } },
       },
       yAxis: {
         type: 'value',
+        name: '幅值',
+        nameTextStyle: { color: '#a9bed4' },
+        axisLabel: { color: '#a9bed4' },
         min: min - padding,
         max: max + padding,
+        splitLine: { lineStyle: { color: 'rgba(120,150,180,0.18)' } },
       },
       grid: {
         left: 60,

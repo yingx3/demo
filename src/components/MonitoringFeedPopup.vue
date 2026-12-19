@@ -689,17 +689,47 @@ const formatProbability = value => {
   return Number.isFinite(num) ? `${(num * 100).toFixed(2)}%` : '--'
 }
 
-const formatChartTime = value => {
-  if (!value) return ''
+const toChartTimestamp = value => {
+  if (value === null || value === undefined || value === '') return null
+  const timestamp = new Date(value).getTime()
+  return Number.isFinite(timestamp) ? timestamp : null
+}
+
+const formatChartTime = (value, spanMs = 0) => {
+  if (value === null || value === undefined || value === '') return ''
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleTimeString('zh-CN', {
+  const options = spanMs >= 20 * 60 * 60 * 1000
+    ? { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }
+    : spanMs >= 10 * 60 * 1000
+      ? { hour: '2-digit', minute: '2-digit' }
+      : { hour: '2-digit', minute: '2-digit', second: '2-digit' }
+  return date.toLocaleString('zh-CN', {
     timeZone: 'Asia/Shanghai',
     hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
+    ...options,
   })
+}
+
+const getChartTimeSpan = (items, getter) => {
+  const values = (Array.isArray(items) ? items : [])
+    .map(item => toChartTimestamp(getter(item)))
+    .filter(value => Number.isFinite(value))
+  if (values.length < 2) return 0
+  return Math.max(...values) - Math.min(...values)
+}
+
+const buildChartTimeSeries = (items, getTime, getValue) => {
+  const result = []
+  for (const item of Array.isArray(items) ? items : []) {
+    const time = toChartTimestamp(getTime(item))
+    const rawValue = getValue(item)
+    const value = rawValue === null || rawValue === undefined || rawValue === ''
+      ? NaN
+      : Number(rawValue)
+    if (Number.isFinite(time) && Number.isFinite(value)) result.push([time, value])
+  }
+  return result
 }
 
 const weatherMetaLine = computed(() => {
@@ -904,31 +934,36 @@ const renderWeatherChart = () => {
     weatherChart = disposeChart(weatherChart)
     weatherChart = echarts.init(el)
   }
+  const timeSpanMs = getChartTimeSpan(history, item => item.time)
   weatherChart.setOption(
     {
       backgroundColor: 'transparent',
       animation: false,
       tooltip: { trigger: 'axis' },
       legend: { top: 4, textStyle: chartTextStyle },
-      grid: { left: 56, right: 62, top: 42, bottom: 34 },
+      grid: { left: 58, right: 72, top: 46, bottom: 34 },
       xAxis: {
-        type: 'category',
-        boundaryGap: false,
-        data: history.map(item => formatChartTime(item.time)),
-        axisLabel: { color: '#9fc7ea' },
+        type: 'time',
+        name: '时间',
+        nameTextStyle: chartTextStyle,
+        axisLabel: {
+          color: '#9fc7ea',
+          hideOverlap: true,
+          formatter: value => formatChartTime(value, timeSpanMs),
+        },
         axisLine: chartAxisLine,
       },
       yAxis: [
         {
           type: 'value',
-          name: '℃',
+          name: '温度(℃)',
           nameTextStyle: chartTextStyle,
           axisLabel: { color: '#9fc7ea' },
           splitLine: chartSplitLine,
         },
         {
           type: 'value',
-          name: '%',
+          name: '相对湿度(%)',
           nameTextStyle: chartTextStyle,
           axisLabel: { color: '#9fc7ea' },
           splitLine: { show: false },
@@ -940,7 +975,7 @@ const renderWeatherChart = () => {
           type: 'line',
           smooth: true,
           showSymbol: false,
-          data: history.map(item => item.temperature_c),
+          data: buildChartTimeSeries(history, item => item.time, item => item.temperature_c),
           lineStyle: { width: 2, color: '#ffb703' },
           itemStyle: { color: '#ffb703' },
         },
@@ -950,7 +985,7 @@ const renderWeatherChart = () => {
           yAxisIndex: 1,
           smooth: true,
           showSymbol: false,
-          data: history.map(item => item.humidity_pct),
+          data: buildChartTimeSeries(history, item => item.time, item => item.humidity_pct),
           lineStyle: { width: 2, color: '#38e1ff' },
           itemStyle: { color: '#38e1ff' },
         },
@@ -986,7 +1021,7 @@ const renderSeismicChart = () => {
         data: x,
         name: '时间(s)',
         nameTextStyle: chartTextStyle,
-        axisLabel: { color: '#9fc7ea', show: false },
+        axisLabel: { color: '#9fc7ea', show: true, hideOverlap: true },
         axisLine: chartAxisLine,
       },
       yAxis: {
@@ -1025,23 +1060,28 @@ const renderGnssChart = () => {
     gnssChart = disposeChart(gnssChart)
     gnssChart = echarts.init(el)
   }
+  const timeSpanMs = getChartTimeSpan(history, item => item.timestamp_utc)
   gnssChart.setOption(
     {
       backgroundColor: 'transparent',
       animation: false,
       tooltip: { trigger: 'axis' },
       legend: { top: 4, textStyle: chartTextStyle },
-      grid: { left: 58, right: 24, top: 42, bottom: 34 },
+      grid: { left: 58, right: 24, top: 46, bottom: 34 },
       xAxis: {
-        type: 'category',
-        boundaryGap: false,
-        data: history.map(item => formatChartTime(item.timestamp_utc)),
-        axisLabel: { color: '#9fc7ea' },
+        type: 'time',
+        name: '时间',
+        nameTextStyle: chartTextStyle,
+        axisLabel: {
+          color: '#9fc7ea',
+          hideOverlap: true,
+          formatter: value => formatChartTime(value, timeSpanMs),
+        },
         axisLine: chartAxisLine,
       },
       yAxis: {
         type: 'value',
-        name: 'mm',
+        name: '位移(mm)',
         nameTextStyle: chartTextStyle,
         axisLabel: { color: '#9fc7ea' },
         splitLine: chartSplitLine,
@@ -1052,7 +1092,7 @@ const renderGnssChart = () => {
           type: 'line',
           smooth: true,
           showSymbol: false,
-          data: history.map(item => item.de_mm),
+          data: buildChartTimeSeries(history, item => item.timestamp_utc, item => item.de_mm),
           lineStyle: { width: 2, color: '#38e1ff' },
           itemStyle: { color: '#38e1ff' },
         },
@@ -1061,7 +1101,7 @@ const renderGnssChart = () => {
           type: 'line',
           smooth: true,
           showSymbol: false,
-          data: history.map(item => item.dn_mm),
+          data: buildChartTimeSeries(history, item => item.timestamp_utc, item => item.dn_mm),
           lineStyle: { width: 2, color: '#ffb703' },
           itemStyle: { color: '#ffb703' },
         },
@@ -1070,7 +1110,7 @@ const renderGnssChart = () => {
           type: 'line',
           smooth: true,
           showSymbol: false,
-          data: history.map(item => item.du_mm),
+          data: buildChartTimeSeries(history, item => item.timestamp_utc, item => item.du_mm),
           lineStyle: { width: 2, color: '#7dff9b' },
           itemStyle: { color: '#7dff9b' },
         },
@@ -1358,31 +1398,36 @@ const renderWeatherHistoryChart = () => {
     weatherHistoryChart = disposeChart(weatherHistoryChart)
     weatherHistoryChart = echarts.init(el)
   }
+  const timeSpanMs = getChartTimeSpan(rows, item => item.time)
   weatherHistoryChart.setOption(
     {
       backgroundColor: 'transparent',
       animation: false,
       tooltip: { trigger: 'axis' },
       legend: { top: 4, textStyle: chartTextStyle },
-      grid: { left: 56, right: 62, top: 42, bottom: 34 },
+      grid: { left: 58, right: 72, top: 46, bottom: 34 },
       xAxis: {
-        type: 'category',
-        boundaryGap: false,
-        data: rows.map(item => formatChartTime(item.time)),
-        axisLabel: { color: '#9fc7ea' },
+        type: 'time',
+        name: '时间',
+        nameTextStyle: chartTextStyle,
+        axisLabel: {
+          color: '#9fc7ea',
+          hideOverlap: true,
+          formatter: value => formatChartTime(value, timeSpanMs),
+        },
         axisLine: chartAxisLine,
       },
       yAxis: [
         {
           type: 'value',
-          name: '℃',
+          name: '温度(℃)',
           nameTextStyle: chartTextStyle,
           axisLabel: { color: '#9fc7ea' },
           splitLine: chartSplitLine,
         },
         {
           type: 'value',
-          name: '%',
+          name: '相对湿度(%)',
           nameTextStyle: chartTextStyle,
           axisLabel: { color: '#9fc7ea' },
           splitLine: { show: false },
@@ -1394,7 +1439,7 @@ const renderWeatherHistoryChart = () => {
           type: 'line',
           smooth: true,
           showSymbol: false,
-          data: rows.map(item => item.temperature_c),
+          data: buildChartTimeSeries(rows, item => item.time, item => item.temperature_c),
           lineStyle: { width: 2, color: '#ffb703' },
           itemStyle: { color: '#ffb703' },
         },
@@ -1404,7 +1449,7 @@ const renderWeatherHistoryChart = () => {
           yAxisIndex: 1,
           smooth: true,
           showSymbol: false,
-          data: rows.map(item => item.humidity_pct),
+          data: buildChartTimeSeries(rows, item => item.time, item => item.humidity_pct),
           lineStyle: { width: 2, color: '#38e1ff' },
           itemStyle: { color: '#38e1ff' },
         },
@@ -1509,23 +1554,28 @@ const renderGnssHistoryChart = () => {
     gnssHistoryChart = disposeChart(gnssHistoryChart)
     gnssHistoryChart = echarts.init(el)
   }
+  const timeSpanMs = getChartTimeSpan(rows, item => item.time)
   gnssHistoryChart.setOption(
     {
       backgroundColor: 'transparent',
       animation: false,
       tooltip: { trigger: 'axis' },
       legend: { top: 4, textStyle: chartTextStyle },
-      grid: { left: 58, right: 24, top: 42, bottom: 34 },
+      grid: { left: 58, right: 24, top: 46, bottom: 34 },
       xAxis: {
-        type: 'category',
-        boundaryGap: false,
-        data: rows.map(item => formatChartTime(item.time)),
-        axisLabel: { color: '#9fc7ea' },
+        type: 'time',
+        name: '时间',
+        nameTextStyle: chartTextStyle,
+        axisLabel: {
+          color: '#9fc7ea',
+          hideOverlap: true,
+          formatter: value => formatChartTime(value, timeSpanMs),
+        },
         axisLine: chartAxisLine,
       },
       yAxis: {
         type: 'value',
-        name: 'mm',
+        name: '位移(mm)',
         nameTextStyle: chartTextStyle,
         axisLabel: { color: '#9fc7ea' },
         splitLine: chartSplitLine,
@@ -1536,7 +1586,7 @@ const renderGnssHistoryChart = () => {
           type: 'line',
           smooth: true,
           showSymbol: false,
-          data: rows.map(item => item.de_mm),
+          data: buildChartTimeSeries(rows, item => item.time, item => item.de_mm),
           lineStyle: { width: 2, color: '#38e1ff' },
           itemStyle: { color: '#38e1ff' },
         },
@@ -1545,7 +1595,7 @@ const renderGnssHistoryChart = () => {
           type: 'line',
           smooth: true,
           showSymbol: false,
-          data: rows.map(item => item.dn_mm),
+          data: buildChartTimeSeries(rows, item => item.time, item => item.dn_mm),
           lineStyle: { width: 2, color: '#ffb703' },
           itemStyle: { color: '#ffb703' },
         },
@@ -1554,7 +1604,7 @@ const renderGnssHistoryChart = () => {
           type: 'line',
           smooth: true,
           showSymbol: false,
-          data: rows.map(item => item.du_mm),
+          data: buildChartTimeSeries(rows, item => item.time, item => item.du_mm),
           lineStyle: { width: 2, color: '#7dff9b' },
           itemStyle: { color: '#7dff9b' },
         },
