@@ -1848,13 +1848,19 @@
         <div class="box p_bottom box-used">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="openMonitoringDeviceList('gnss')">
-            <span>冰岩崩坡体位移监测预警</span>
+            <span>位移监测预警</span>
           </el-button>
         </div>
         <div class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="openMonitoringDeviceList('seismic')">
-            <span>冰川泥石流监测预警</span>
+            <span>地震动监测预警</span>
+          </el-button>
+        </div>
+        <div class="box box-used p_bottom">
+          <img src="../assets/img/云反射率.png" alt="" />
+          <el-button :plain="true" @click="openMonitoringDeviceList('weather')">
+            <span>气象监测</span>
           </el-button>
         </div>
         <MonitoringDeviceListDialog
@@ -4123,11 +4129,13 @@ let $emit = defineEmits([
 
 const monitoringDeviceListVisible = ref(false)
 const monitoringDeviceListKind = ref('gnss')
-const monitoringDeviceListTitle = computed(() =>
-  monitoringDeviceListKind.value === 'seismic' ? '冰川泥石流监测预警' : '冰岩崩坡体位移监测预警',
-)
+const monitoringDeviceListTitle = computed(() => {
+  if (monitoringDeviceListKind.value === 'seismic') return '地震动监测预警'
+  if (monitoringDeviceListKind.value === 'weather') return '气象监测'
+  return '位移监测预警'
+})
 const openMonitoringDeviceList = kind => {
-  monitoringDeviceListKind.value = kind === 'seismic' ? 'seismic' : 'gnss'
+  monitoringDeviceListKind.value = ['seismic', 'weather'].includes(kind) ? kind : 'gnss'
   monitoringDeviceListVisible.value = true
 }
 const handleMonitoringDeviceSelect = payload => {

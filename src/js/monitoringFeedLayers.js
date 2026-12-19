@@ -408,6 +408,14 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
       return dataSourceEntities(FEED_SOURCE_NAMES.seismic)
         .some(entity => String(entity.feedSeismicDeviceId) === target)
     }
+    if (kind === 'weather') {
+      const existing = dataSourceEntities(FEED_SOURCE_NAMES.weather)
+        .find(entity => String(entity.feedWeatherStationId) === target)
+      if (existing) return flyToEntity(existing, 12000)
+      await addWeatherLayer()
+      return dataSourceEntities(FEED_SOURCE_NAMES.weather)
+        .some(entity => String(entity.feedWeatherStationId) === target)
+    }
     return false
   }
 

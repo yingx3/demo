@@ -11,7 +11,7 @@
     @update:model-value="handleVisibleChange"
   >
     <div class="mdl-toolbar">
-      <span>{{ kind === 'gnss' ? 'GNSS 位移监测站列表' : '地震动监测设备列表' }}</span>
+      <span>{{ deviceListHeading }}</span>
       <el-button size="small" :loading="loading" @click="loadDevices">刷新</el-button>
     </div>
     <el-alert
@@ -31,7 +31,7 @@
       class="mdl-table"
       @row-click="selectDevice"
     >
-      <el-table-column prop="id" :label="kind === 'gnss' ? '站号' : '设备编号'" width="135" />
+      <el-table-column prop="id" :label="deviceIdColumnLabel" width="135" />
       <el-table-column prop="name" label="设备名称" min-width="170" />
       <el-table-column label="经度" width="118">
         <template #default="{ row }">{{ formatCoordinate(row.longitude) }}</template>
@@ -50,10 +50,11 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   fetchMonitoringGnss,
   fetchMonitoringSeismic,
+  fetchMonitoringWeather,
 } from '../services/monitoringFeedService.js'
 
 const props = defineProps({
@@ -75,12 +76,21 @@ const SEISMIC_DEVICE_LABELS = {
   '5200376': '色东普376站',
 }
 
+const deviceListHeading = computed(() => {
+  if (props.kind === 'seismic') return '地震动监测设备列表'
+  if (props.kind === 'weather') return '气象监测设备列表'
+  return 'GNSS 位移监测站列表'
+})
+const deviceIdColumnLabel = computed(() => (props.kind === 'seismic' ? '设备编号' : '站号'))
+
 const formatCoordinate = value => {
+  if (value === null || value === undefined || value === '') return '--'
   const number = Number(value)
   return Number.isFinite(number) ? number.toFixed(6) : '--'
 }
 
 const formatHeight = value => {
+  if (value === null || value === undefined || value === '') return '--'
   const number = Number(value)
   return Number.isFinite(number) ? number.toFixed(1) : '--'
 }
@@ -100,6 +110,33 @@ const loadGnss = async () => {
       height: meta?.height ?? latest[id]?.height,
     }))
     .sort((a, b) => String(a.id).localeCompare(String(b.id), 'zh-CN', { numeric: true }))
+}
+
+const loadWeather = async () => {
+  const data = await fetchMonitoringWeather()
+  if (!data?.ok) throw new Error(data?.error || '气象数据不可用')
+  const station = data.station || {}
+  const latest = data.latest || {}
+  const realtime = data.realtime || {}
+  const id = String(
+    station.ID || station.deviceName || latest.deviceName || realtime.station_id || 'CHGS01',
+  ).trim()
+  if (!id) return []
+  const longitude = station.LON ?? latest.longitude ?? realtime.longitude
+  const latitude = station.LAT ?? latest.latitude ?? realtime.latitude
+  if (longitude === null || longitude === undefined || latitude === null || latitude === undefined) {
+    return []
+  }
+  const lonNumber = Number(longitude)
+  const latNumber = Number(latitude)
+  if (!Number.isFinite(lonNumber) || !Number.isFinite(latNumber)) return []
+  return [{
+    id,
+    name: station.NAME || station.deviceName || latest.deviceName || id,
+    longitude: lonNumber,
+    latitude: latNumber,
+    height: station.height ?? latest.height ?? null,
+  }]
 }
 
 const loadSeismic = async () => {
@@ -136,7 +173,11 @@ const loadDevices = async () => {
   loading.value = true
   error.value = ''
   try {
-    const result = props.kind === 'seismic' ? await loadSeismic() : await loadGnss()
+    const result = props.kind === 'seismic'
+      ? await loadSeismic()
+      : props.kind === 'weather'
+        ? await loadWeather()
+        : await loadGnss()
     if (token !== requestId) return
     rows.value = result
   } catch (err) {
@@ -155,7 +196,8 @@ const handleVisibleChange = visible => {
 
 const selectDevice = row => {
   if (!row?.id) return
-  emit('select', { kind: props.kind === 'seismic' ? 'seismic' : 'gnss', id: String(row.id) })
+  const kind = ['gnss', 'seismic', 'weather'].includes(props.kind) ? props.kind : 'gnss'
+  emit('select', { kind, id: String(row.id) })
   emit('update:modelValue', false)
 }
 

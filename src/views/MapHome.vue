@@ -981,7 +981,7 @@ const monitoringFeedLayerManager = createMonitoringFeedLayerManager({
 })
 
 const handleMonitoringDeviceSelect = async payload => {
-  const kind = payload?.kind === 'seismic' ? 'seismic' : 'gnss'
+  const kind = ['gnss', 'seismic', 'weather'].includes(payload?.kind) ? payload.kind : 'gnss'
   const id = String(payload?.id || '').trim()
   if (!id) return
   const focused = await monitoringFeedLayerManager.focusDevice(kind, id)
@@ -989,7 +989,8 @@ const handleMonitoringDeviceSelect = async payload => {
   const popup = monitoringFeedPopupRef.value
   if (!popup) return
   if (kind === 'gnss') await popup.openGnss({ stationId: id })
-  else await popup.openSeismic({ deviceId: id })
+  else if (kind === 'seismic') await popup.openSeismic({ deviceId: id })
+  else await popup.openWeather({ stationId: id })
 }
 onBeforeUnmount(() => {
   monitoringFeedLayerManager.cleanup()
