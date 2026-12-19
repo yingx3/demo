@@ -346,6 +346,46 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
     return setGnssStations(null)
   }
 
+  const dataSourceEntities = name => {
+    const v = getViewer()
+    const sources = v?.dataSources?._dataSources || []
+    return sources.find(source => source?.name === name)?.entities?.values || []
+  }
+
+  const flyToEntity = (entity, height = 12000) => {
+    if (!entity) return false
+    const position = entity.position?.getValue?.(Cesium.JulianDate.now())
+    if (!position) return false
+    const carto = Cesium.Cartographic.fromCartesian(position)
+    if (!carto) return false
+    flyToPoint(Cesium.Math.toDegrees(carto.longitude), Cesium.Math.toDegrees(carto.latitude), height)
+    return true
+  }
+
+  const focusDevice = async (kind, id) => {
+    const target = String(id || '').trim()
+    if (!target) return false
+    if (kind === 'gnss') {
+      const existing = dataSourceEntities(FEED_SOURCE_NAMES.gnss)
+        .find(entity => String(entity.feedGnssStationId) === target)
+      if (existing) return flyToEntity(existing, 12000)
+      lastGnssStationKey = null
+      await setGnssStations([target])
+      return dataSourceEntities(FEED_SOURCE_NAMES.gnss)
+        .some(entity => String(entity.feedGnssStationId) === target)
+    }
+    if (kind === 'seismic') {
+      const existing = dataSourceEntities(FEED_SOURCE_NAMES.seismic)
+        .find(entity => String(entity.feedSeismicDeviceId) === target)
+      if (existing) return flyToEntity(existing, 12000)
+      lastSeismicDeviceKey = null
+      await setSeismicDevices([target])
+      return dataSourceEntities(FEED_SOURCE_NAMES.seismic)
+        .some(entity => String(entity.feedSeismicDeviceId) === target)
+    }
+    return false
+  }
+
   const removeAll = () => {
     removeWeatherLayer()
     removeSeismicLayer()
@@ -363,6 +403,7 @@ export function createMonitoringFeedLayerManager({ Cesium, viewer, onOpen }) {
     setSeismicDevices,
     addGnssLayer,
     setGnssStations,
+    focusDevice,
     removeWeatherLayer,
     removeSeismicLayer,
     removeGnssLayer,

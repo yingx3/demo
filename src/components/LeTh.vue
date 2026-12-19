@@ -1785,12 +1785,30 @@
         <img id="bar" src="../assets/img/left_line.png" alt="" />
         <div class="box p_bottom box-used">
           <img src="../assets/img/云反射率.png" alt="" />
+          <el-button :plain="true" @click="openMonitoringDeviceList('gnss')">
+            <span>冰岩崩坡体位移监测预警</span>
+          </el-button>
+        </div>
+        <div class="box box-used p_bottom">
+          <img src="../assets/img/云反射率.png" alt="" />
+          <el-button :plain="true" @click="openMonitoringDeviceList('seismic')">
+            <span>冰川泥石流监测预警</span>
+          </el-button>
+        </div>
+        <MonitoringDeviceListDialog
+          v-model="monitoringDeviceListVisible"
+          :kind="monitoringDeviceListKind"
+          :title="monitoringDeviceListTitle"
+          @select="handleMonitoringDeviceSelect"
+        />
+        <div v-if="false" class="box p_bottom box-used">
+          <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialog_inverseV = true">
-            <span>冰岩崩坡体位移监测预警</span></el-button
+            <span>冰岩崩坡体位移监测预警11</span></el-button
           >
           <el-dialog
             v-model="dialog_inverseV"
-            title="冰岩崩坡体位移监测预警"
+            title="冰岩崩坡体位移监测预警11"
             width="500"
             :close-on-click-modal="false"
             class="dialog_inverseV"
@@ -1799,7 +1817,7 @@
             <template #header>
               <div class="model-dialog-header inverse-header">
                 <div class="model-dialog-heading">
-                  <span class="model-dialog-title">冰岩崩坡体位移监测预警</span>
+                  <span class="model-dialog-title">冰岩崩坡体位移监测预警11</span>
                   <span class="model-dialog-subtitle">位移监测参数配置</span>
                 </div>
                 <div class="help-anchor">
@@ -1821,7 +1839,7 @@
                   >
                   <template #title>
                     <div class="model-help-head">
-                      <span class="model-help-title">冰岩崩坡体位移监测预警</span>
+                      <span class="model-help-title">冰岩崩坡体位移监测预警11</span>
                       <span class="model-help-subtitle">参数说明</span>
                     </div>
                   </template>
@@ -1922,14 +1940,14 @@
             </div>
           </el-dialog>
         </div>
-        <div class="box box-used p_bottom">
+        <div v-if="false" class="box box-used p_bottom">
           <img src="../assets/img/云反射率.png" alt="" />
           <el-button :plain="true" @click="dialogVisibleSeismic = true">
-            <span>冰川泥石流监测预警模型</span>
+            <span>冰川泥石流监测预警模型11</span>
           </el-button>
           <el-dialog
             v-model="dialogVisibleSeismic"
-            title="冰川泥石流监测预警模型"
+            title="冰川泥石流监测预警模型11"
             :close-on-click-modal="false"
             class="dialog_seismic"
             @open="resetSeismicInputs"
@@ -1937,7 +1955,7 @@
             <template #header>
               <div class="model-dialog-header seismic-header">
                 <div class="model-dialog-heading">
-                  <span class="model-dialog-title">冰川泥石流监测预警模型</span>
+                  <span class="model-dialog-title">冰川泥石流监测预警模型11</span>
                   <span class="model-dialog-subtitle">监测预警参数配置</span>
                 </div>
                 <div class="help-anchor">
@@ -1959,7 +1977,7 @@
                   >
                   <template #title>
                     <div class="model-help-head">
-                      <span class="model-help-title">冰川泥石流监测预警模型</span>
+                      <span class="model-help-title">冰川泥石流监测预警模型11</span>
                       <span class="model-help-subtitle">参数说明</span>
                     </div>
                   </template>
@@ -2911,6 +2929,7 @@ import { reactive } from 'vue'
 import axios from 'axios'
 import modelService from '../services/modelService'
 import IceRockRiskChainDialog from './IceRockRiskChainDialog.vue'
+import MonitoringDeviceListDialog from './MonitoringDeviceListDialog.vue'
 import {
   AVAINIT_MODE_LABELS,
   buildAvainitChainProParams,
@@ -4037,7 +4056,22 @@ let $emit = defineEmits([
   'dataLayerToggle',
   'dangerLevelFileChange',
   'dangerLevelRefresh',
+  'monitoringDeviceSelect',
 ])
+
+const monitoringDeviceListVisible = ref(false)
+const monitoringDeviceListKind = ref('gnss')
+const monitoringDeviceListTitle = computed(() =>
+  monitoringDeviceListKind.value === 'seismic' ? '冰川泥石流监测预警' : '冰岩崩坡体位移监测预警',
+)
+const openMonitoringDeviceList = kind => {
+  monitoringDeviceListKind.value = kind === 'seismic' ? 'seismic' : 'gnss'
+  monitoringDeviceListVisible.value = true
+}
+const handleMonitoringDeviceSelect = payload => {
+  $emit('monitoringDeviceSelect', payload)
+}
+
 // ===== 模型集里的静态数据卡片（与资源目录同源）=====
 // 每个卡片对应资源目录里的一组叶子节点，勾选即调用资源目录同一条加载管线
 const dataLayerGroups = {

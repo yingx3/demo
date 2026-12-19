@@ -55,6 +55,7 @@
       @dataLayerToggle="toggleDataLayer"
       @dangerLevelFileChange="changeDangerLevelFile"
       @dangerLevelRefresh="loadDangerLevelFiles"
+      @monitoringDeviceSelect="handleMonitoringDeviceSelect"
       :data-layer-checked="dataLayerIds"
       :danger-level-files="dangerLevelFiles"
       :danger-level-selected="selectedDangerLevelFile"
@@ -641,7 +642,7 @@
       <button
         :class="{ active: iceRockRiskDisplayMode === 'stage1' }"
         @click="setIceRockRiskDisplayMode('stage1')"
-      >1 易发</button>
+      >1 崩滑</button>
       <button
         :class="{ active: iceRockRiskDisplayMode === 'stage2' }"
         @click="setIceRockRiskDisplayMode('stage2')"
@@ -649,11 +650,11 @@
       <button
         :class="{ active: iceRockRiskDisplayMode === 'stage3' }"
         @click="setIceRockRiskDisplayMode('stage3')"
-      >3 汇水校核</button>
+      >3 堵江</button>
     </div>
-    <div class="risk-result-layer-hint">
+    <!-- <div class="risk-result-layer-hint">
       {{ iceRockRiskDisplayMode === 'stage1' ? '斜坡单元崩滑易发底图' : iceRockRiskDisplayMode === 'stage2' ? '101 个冰岩崩风险区 · 按滑坡易发等级分色' : '20 处风险点 · 按堵江试算结论分色' }}
-    </div>
+    </div> -->
   </div>
   <!-- 地形因子图层图例（随图层勾选自动显示） -->
   <div class="map-legend" v-if="legendLayers.length">
@@ -978,6 +979,18 @@ const monitoringFeedLayerManager = createMonitoringFeedLayerManager({
     else if (kind === 'gnss') await popup.openGnss(payload)
   },
 })
+
+const handleMonitoringDeviceSelect = async payload => {
+  const kind = payload?.kind === 'seismic' ? 'seismic' : 'gnss'
+  const id = String(payload?.id || '').trim()
+  if (!id) return
+  const focused = await monitoringFeedLayerManager.focusDevice(kind, id)
+  if (!focused) return
+  const popup = monitoringFeedPopupRef.value
+  if (!popup) return
+  if (kind === 'gnss') await popup.openGnss({ stationId: id })
+  else await popup.openSeismic({ deviceId: id })
+}
 onBeforeUnmount(() => {
   monitoringFeedLayerManager.cleanup()
   monitoringFeedPopupRef.value?.closeAll?.()
