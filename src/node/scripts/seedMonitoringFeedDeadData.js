@@ -864,7 +864,42 @@ async function resolveGnssTemplate(client, stationId) {
   }
 }
 
-function gnssRow(stationId, timestampMs, x, y, z, device, template, origin) {
+function buildGnssWeakPulseEvents(stationId, startMs, endMs) {
+  const rand = mulberry32(hashSeed(`${stationId}:gnss:weak-pulses:v1`))
+  const events = []
+  let cursor = startMs + Math.round((4 + rand() * 4) * 60 * 60 * 1000)
+  const randomSign = () => (rand() < 0.5 ? -1 : 1)
+  while (cursor < endMs - 20 * 60 * 1000) {
+    const durationMs = Math.round((30 + rand() * 45) * 60 * 1000)
+    events.push({
+      startMs: cursor,
+      endMs: cursor + durationMs,
+      de_mm: round((0.12 + rand() * 0.18) * randomSign(), 2),
+      dn_mm: round((0.12 + rand() * 0.18) * randomSign(), 2),
+      du_mm: round((0.18 + rand() * 0.27) * randomSign(), 2),
+      horizontal_displacement_mm: round((0.10 + rand() * 0.16) * randomSign(), 2),
+    })
+    cursor += durationMs + Math.round((10 + rand() * 10) * 60 * 60 * 1000)
+  }
+  return events
+}
+
+function gnssWeakPulseAt(events, timestampMs) {
+  const pulse = { de_mm: 0, dn_mm: 0, du_mm: 0, horizontal_displacement_mm: 0 }
+  for (const event of events) {
+    if (timestampMs < event.startMs || timestampMs > event.endMs) continue
+    const phase = (timestampMs - event.startMs) / Math.max(1, event.endMs - event.startMs)
+    const shape = Math.sin(Math.PI * phase)
+    pulse.de_mm += event.de_mm * shape
+    pulse.dn_mm += event.dn_mm * shape
+    pulse.du_mm += event.du_mm * shape
+    pulse.horizontal_displacement_mm += event.horizontal_displacement_mm * shape
+  }
+  return pulse
+}
+
+function gnssRow(stationId, timestampMs, x, y, z, device, template, origin, pulseEvents = []) {
+  const pulse = gnssWeakPulseAt(pulseEvents, timestampMs)
   return {
     station_id: stationId,
     record_time: new Date(timestampMs),
@@ -874,10 +909,10 @@ function gnssRow(stationId, timestampMs, x, y, z, device, template, origin) {
     latitude: device.latitude,
     longitude: device.longitude,
     height_m: device.height_m,
-    de_mm: template.de_mm,
-    dn_mm: template.dn_mm,
-    du_mm: template.du_mm,
-    horizontal_displacement_mm: template.horizontal_displacement_mm,
+    de_mm: round(template.de_mm + pulse.de_mm, 2),
+    dn_mm: round(template.dn_mm + pulse.dn_mm, 2),
+    du_mm: round(template.du_mm + pulse.du_mm, 2),
+    horizontal_displacement_mm: round(template.horizontal_displacement_mm + pulse.horizontal_displacement_mm, 2),
     q: template.q,
     q_label: template.q_label,
     ns: template.ns,
@@ -942,6 +977,7 @@ async function seedGnssStation(client, stationId) {
   let batch = []
   let prev = null
   let firstMs = null
+  let pulseEvents = []
   let actualCount = 0
   let generatedCount = 0
 
@@ -971,7 +1007,10 @@ async function seedGnssStation(client, stationId) {
       throw new Error(`${GNSS_FILES[stationId]} 第 ${index + 1} 行 ECEF 坐标无效`)
     }
     const timestampMs = time.getTime()
-    if (firstMs === null) firstMs = timestampMs
+    if (firstMs === null) {
+      firstMs = timestampMs
+      pulseEvents = buildGnssWeakPulseEvents(stationId, firstMs, firstMs + HISTORY_MS)
+    }
     if (prev && timestampMs < prev.ms) {
       throw new Error(`${GNSS_FILES[stationId]} 时间不是递增顺序（第 ${index + 1} 行）`)
     }
@@ -980,13 +1019,13 @@ async function seedGnssStation(client, stationId) {
     if (prev) {
       for (let gapMs = prev.ms + GNSS_STEP_MS; gapMs < timestampMs; gapMs += GNSS_STEP_MS) {
         const coords = interpolateGnssCoordinate(prev, { ms: timestampMs, x, y, z }, gapMs, seed)
-        batch.push(gnssRow(stationId, gapMs, coords.x, coords.y, coords.z, device, template, 'generated'))
+        batch.push(gnssRow(stationId, gapMs, coords.x, coords.y, coords.z, device, template, 'generated', pulseEvents))
         generatedCount += 1
         if (batch.length >= 1000) await flush()
       }
     }
 
-    batch.push(gnssRow(stationId, timestampMs, x, y, z, device, template, 'copied'))
+    batch.push(gnssRow(stationId, timestampMs, x, y, z, device, template, 'copied', pulseEvents))
     actualCount += 1
     if (batch.length >= 1000) await flush()
     prev = { ms: timestampMs, x, y, z }
@@ -996,7 +1035,7 @@ async function seedGnssStation(client, stationId) {
   const windowEndMs = Math.max(firstMs + HISTORY_MS - GNSS_STEP_MS, prev.ms)
   for (let gapMs = prev.ms + GNSS_STEP_MS; gapMs <= windowEndMs; gapMs += GNSS_STEP_MS) {
     const coords = tailGnssCoordinate(prev, gapMs, seed)
-    batch.push(gnssRow(stationId, gapMs, coords.x, coords.y, coords.z, device, template, 'generated'))
+    batch.push(gnssRow(stationId, gapMs, coords.x, coords.y, coords.z, device, template, 'generated', pulseEvents))
     generatedCount += 1
     if (batch.length >= 1000) await flush()
   }
