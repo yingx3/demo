@@ -317,6 +317,7 @@ const treeData = ref([
       {
         id: 77,
         name: '人口风险评估',//pop_risk
+        hidden: true,
       },
       {
         id: 78,
