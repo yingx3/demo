@@ -222,14 +222,6 @@
                 <div class="mf-chart-title">深度学习识别（Transformer1D）</div>
                 <div class="mf-predict-hint">使用 {{ seismicDeviceName }} 最新完整 Z 通道波形，建议 30000 点</div>
               </div>
-              <el-button
-                type="primary"
-                size="small"
-                :loading="seismicPredictLoading"
-                @click="predictSeismic"
-              >
-                开始识别
-              </el-button>
             </div>
             <el-alert
               v-if="seismicPredictError"
@@ -238,6 +230,9 @@
               :closable="false"
               show-icon
             />
+            <div v-else-if="seismicPredictLoading" class="mf-predict-empty">
+              正在自动调用 Transformer1D 进行识别...
+            </div>
             <div v-else-if="seismicPredictResult" class="mf-predict-result">
               <div
                 class="mf-result-badge"
@@ -257,7 +252,7 @@
               </div>
             </div>
             <div v-else class="mf-predict-empty">
-              点击“开始识别”，对 Z 通道波形进行泥石流风险识别
+              正在等待最新 Z 通道波形并自动识别...
             </div>
           </div>
         </template>
@@ -306,54 +301,17 @@
             show-icon
           />
           <template v-else>
-            <div class="mf-chart-title">历史波形文件</div>
-            <div class="mf-table-wrap">
-              <el-table
-                :data="seismicHistoryRows"
-                size="small"
-                max-height="200"
-                stripe
-                empty-text="暂无历史波形文件"
-                @row-click="selectSeismicHistoryWave"
-              >
-                <el-table-column prop="direction" label="方向" width="60" />
-                <el-table-column prop="file_name" label="波形文件" min-width="205" />
-                <el-table-column label="开始时间" min-width="145">
-                  <template #default="{ row }">{{ formatCstTime(row.start_time) }}</template>
-                </el-table-column>
-                <el-table-column prop="point_count" label="点数" width="78" />
-                <el-table-column label="最小/最大(mV)" width="125">
-                  <template #default="{ row }">
-                    {{ formatNum(row.min_mv, 3) }} / {{ formatNum(row.max_mv, 3) }}
-                  </template>
-                </el-table-column>
-              </el-table>
+            <div class="mf-chart-title">
+              历史波形（{{ seismicHistoryRange === '7d' ? '近7天' : '近24小时' }}，抽稀）
             </div>
-            <div class="mf-pager">
-              <el-button
-                size="small"
-                :disabled="seismicHistoryOffset <= 0 || seismicHistoryLoading"
-                @click="prevSeismicHistoryPage"
-              >
-                上一页
-              </el-button>
-              <span>第 {{ seismicHistoryPage }} / {{ seismicHistoryPageCount }} 页（共 {{ seismicHistoryTotal }} 条）</span>
-              <el-button
-                size="small"
-                :disabled="seismicHistoryOffset + seismicHistoryLimit >= seismicHistoryTotal || seismicHistoryLoading"
-                @click="nextSeismicHistoryPage"
-              >
-                下一页
-              </el-button>
-            </div>
-            <div class="mf-chart-title">选中波形回看</div>
             <div class="mf-wave-meta">
-              <span v-if="seismicHistorySelected">
-                文件：{{ seismicHistorySelected.file_name }}（{{ seismicHistorySelected.direction }}）
+              <span v-if="seismicHistoryOverview">
+                文件 {{ seismicHistoryOverview.fileCount }} 个，原始约 {{ seismicHistoryOverview.totalPoints }} 点，展示 {{ seismicHistoryOverview.points }} 点
               </span>
-              <span v-else>点击上方列表中的波形文件查看</span>
-              <span v-if="seismicHistoryWaveLoading">正在加载波形...</span>
-              <span v-if="seismicHistoryWaveError" class="mf-inline-error">{{ seismicHistoryWaveError }}</span>
+              <span v-if="seismicHistoryOverview?.series?.length">
+                方向： {{ seismicHistoryOverview.series.map(item => item.direction).join(' / ') }}
+              </span>
+              <span v-if="!seismicHistoryOverview?.points">暂无历史波形数据</span>
             </div>
             <div ref="seismicHistoryChartRef" class="mf-chart mf-chart-tall"></div>
             <div class="mf-predict-panel">
@@ -592,7 +550,7 @@ import {
   fetchMonitoringGnss,
   fetchMonitoringGnssHistory,
   fetchMonitoringSeismic,
-  fetchMonitoringSeismicHistoryWave,
+  fetchMonitoringSeismicHistoryOverview,
   fetchMonitoringSeismicTelemetryHistory,
   fetchMonitoringSeismicWave,
   fetchMonitoringSeismicWaveformHistory,
@@ -638,16 +596,10 @@ const seismicPredictResult = ref(null)
 const seismicMode = ref('live')
 const seismicHistoryLoading = ref(false)
 const seismicHistoryError = ref('')
-const seismicHistoryRows = ref([])
-const seismicHistoryTotal = ref(0)
-const seismicHistoryOffset = ref(0)
-const seismicHistoryLimit = 20
 const seismicHistoryDirection = ref('')
 const seismicHistoryRange = ref('24h')
 const seismicHistorySelected = ref(null)
-const seismicHistoryWave = ref(null)
-const seismicHistoryWaveLoading = ref(false)
-const seismicHistoryWaveError = ref('')
+const seismicHistoryOverview = ref(null)
 const seismicHistoryChartRef = ref(null)
 const seismicTelemetryHistory = ref([])
 const seismicHistoryPredictLoading = ref(false)
@@ -680,8 +632,8 @@ let predictRequestId = 0
 let gnssRequestId = 0
 let weatherHistoryRequestId = 0
 let seismicHistoryRequestId = 0
-let seismicHistoryWaveRequestId = 0
 let seismicHistoryPredictRequestId = 0
+let autoSeismicPredictKey = ''
 let gnssHistoryRequestId = 0
 
 const formatNum = (value, digits = 2, unit = '') => {
@@ -1168,6 +1120,9 @@ const loadSeismicWave = async channel => {
     seismicWave.value = data
     await nextTick()
     renderSeismicChart()
+    if (channel === 'Z' && seismicMode.value === 'live') {
+      setTimeout(() => { void maybeAutoPredictSeismic() }, 0)
+    }
   } catch (error) {
     if (token === waveRequestId) seismicWaveError.value = `读取波形失败：${error?.message || error}`
   }
@@ -1184,19 +1139,16 @@ const openSeismic = async payload => {
   seismicMode.value = 'live'
   seismicActiveDeviceId.value = requestedDeviceId
   seismicHistoryRequestId += 1
-  seismicHistoryWaveRequestId += 1
   seismicHistoryPredictRequestId += 1
   seismicHistoryLoading.value = false
   seismicHistoryError.value = ''
-  seismicHistoryRows.value = []
-  seismicHistoryTotal.value = 0
-  seismicHistoryOffset.value = 0
+  seismicHistoryOverview.value = null
   seismicHistorySelected.value = null
-  seismicHistoryWave.value = null
-  seismicHistoryWaveError.value = ''
+  seismicTelemetryHistory.value = []
   seismicHistoryPredictLoading.value = false
   seismicHistoryPredictError.value = ''
   seismicHistoryPredictResult.value = null
+  autoSeismicPredictKey = ''
   seismicLoading.value = true
   seismicError.value = ''
   seismicData.value = null
@@ -1265,6 +1217,17 @@ const predictSeismic = async () => {
   } finally {
     if (token === predictRequestId) seismicPredictLoading.value = false
   }
+}
+
+const maybeAutoPredictSeismic = async () => {
+  if (!seismicVisible.value || seismicMode.value !== 'live' || !seismicData.value) return
+  const file = getSeismicFile('Z')
+  if (!file) return
+  const record = getSeismicFileRecord('Z')
+  const key = `${seismicDeviceId.value}|${file}|${record?.id || ''}`
+  if (key === autoSeismicPredictKey) return
+  autoSeismicPredictKey = key
+  await predictSeismic()
 }
 
 const switchGnssStation = async sid => {
@@ -1407,8 +1370,8 @@ const renderWeatherHistoryChart = () => {
 
 const renderSeismicHistoryChart = () => {
   const el = seismicHistoryChartRef.value
-  const wave = seismicHistoryWave.value
-  if (!el || !wave || !Array.isArray(wave.time) || !wave.time.length) {
+  const seriesList = seismicHistoryOverview.value?.series || []
+  if (!el || !seriesList.length) {
     seismicHistoryChart?.clear?.()
     return
   }
@@ -1416,23 +1379,62 @@ const renderSeismicHistoryChart = () => {
     seismicHistoryChart = disposeChart(seismicHistoryChart)
     seismicHistoryChart = echarts.init(el)
   }
-  const start = Number(wave.startTime) || 0
-  const x = wave.time.map(t => ((Number(t) - start) / 1000).toFixed(2))
-  const direction = seismicHistorySelected.value?.direction || seismicHistoryWave.value?.direction || 'Z'
-  const color = { Z: '#38e1ff', X: '#ffb703', Y: '#7dff9b' }[direction] || '#38e1ff'
+  const colors = { Z: '#38e1ff', X: '#ffb703', Y: '#7dff9b' }
+  const series = seriesList
+    .map(item => {
+      const direction = String(item.direction || 'Z').toUpperCase()
+      const color = colors[direction] || '#38e1ff'
+      const data = []
+      const length = Math.min(item.time?.length || 0, item.value?.length || 0)
+      for (let index = 0; index < length; index += 1) {
+        const time = Number(item.time[index])
+        const value = Number(item.value[index])
+        if (Number.isFinite(time) && Number.isFinite(value)) data.push([time, value])
+      }
+      return {
+        name: `${direction} 通道`,
+        type: 'line',
+        showSymbol: false,
+        sampling: 'lttb',
+        data,
+        lineStyle: { width: 1.2, color },
+        itemStyle: { color },
+      }
+    })
+    .filter(item => item.data.length)
+  if (!series.length) {
+    seismicHistoryChart?.clear?.()
+    return
+  }
   seismicHistoryChart.setOption(
     {
       backgroundColor: 'transparent',
       animation: false,
       tooltip: { trigger: 'axis' },
-      grid: { left: 58, right: 24, top: 30, bottom: 48 },
+      legend: { top: 4, textStyle: chartTextStyle, show: series.length > 1 },
+      grid: { left: 58, right: 24, top: 38, bottom: 62 },
       xAxis: {
-        type: 'category',
-        data: x,
-        name: '时间(s)',
+        type: 'time',
+        name: '时间',
         nameTextStyle: chartTextStyle,
-        axisLabel: { color: '#9fc7ea', show: false },
+        axisLabel: {
+          color: '#9fc7ea',
+          hideOverlap: true,
+          formatter: value => {
+            const date = new Date(Number(value))
+            if (Number.isNaN(date.getTime())) return ''
+            return date.toLocaleString('zh-CN', {
+              timeZone: 'Asia/Shanghai',
+              month: '2-digit',
+              day: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            })
+          },
+        },
         axisLine: chartAxisLine,
+        splitLine: { show: false },
       },
       yAxis: {
         type: 'value',
@@ -1442,17 +1444,7 @@ const renderSeismicHistoryChart = () => {
         splitLine: chartSplitLine,
       },
       dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 10 }],
-      series: [
-        {
-          name: `${direction} 通道`,
-          type: 'line',
-          showSymbol: false,
-          sampling: 'lttb',
-          data: wave.value,
-          lineStyle: { width: 1.2, color },
-          itemStyle: { color },
-        },
-      ],
+      series,
     },
     true,
   )
@@ -1624,13 +1616,6 @@ const switchGnssMode = async mode => {
   }
 }
 
-const seismicHistoryPage = computed(
-  () => Math.floor(seismicHistoryOffset.value / seismicHistoryLimit) + 1,
-)
-const seismicHistoryPageCount = computed(() =>
-  Math.max(1, Math.ceil(seismicHistoryTotal.value / seismicHistoryLimit)),
-)
-
 const loadSeismicHistory = async () => {
   const token = ++seismicHistoryRequestId
   seismicHistoryLoading.value = true
@@ -1639,34 +1624,63 @@ const loadSeismicHistory = async () => {
     const { from, to } = rangeWindow(seismicHistoryRange.value)
     const deviceId = String(seismicDeviceId.value || 5200369)
     const telemetryInterval = seismicHistoryRange.value === '7d' ? '1h' : '5m'
-    const [listData, telemetryData] = await Promise.all([
-      fetchMonitoringSeismicWaveformHistory({
+    const requestedDirection = String(seismicHistoryDirection.value || '').toUpperCase()
+    const directions = ['Z', 'X', 'Y'].includes(requestedDirection)
+      ? [requestedDirection]
+      : ['Z', 'X', 'Y']
+    const [overviewResults, telemetryData, latestZData] = await Promise.all([
+      Promise.all(directions.map(direction => fetchMonitoringSeismicHistoryOverview({
         deviceId,
-        direction: seismicHistoryDirection.value,
+        direction,
         from,
         to,
-        limit: seismicHistoryLimit,
-        offset: seismicHistoryOffset.value,
-      }),
+        points: 3500,
+      }))),
       fetchMonitoringSeismicTelemetryHistory({
         deviceId,
         from,
         to,
         interval: telemetryInterval,
       }).catch(() => ({ ok: false, rows: [] })),
+      fetchMonitoringSeismicWaveformHistory({
+        deviceId,
+        direction: 'Z',
+        from,
+        to,
+        limit: 1,
+        offset: 0,
+      }).catch(() => ({ ok: false, rows: [] })),
     ])
     if (token !== seismicHistoryRequestId) return
-    if (!listData?.ok) throw new Error(listData?.error || '历史波形列表不可用')
-    seismicHistoryRows.value = Array.isArray(listData.rows) ? listData.rows : []
-    seismicHistoryTotal.value = Number(listData.total) || 0
+    if (!overviewResults.some(item => item?.ok)) {
+      throw new Error(overviewResults.find(item => item?.error)?.error || '历史波形数据不可用')
+    }
+    const series = overviewResults
+      .map((data, index) => {
+        if (!data?.ok || !Array.isArray(data.time) || !Array.isArray(data.value)) return null
+        return {
+          direction: String(data.direction || directions[index] || 'Z').toUpperCase(),
+          time: data.time,
+          value: data.value,
+          fileCount: Number(data.fileCount) || 0,
+          totalPoints: Number(data.totalPoints) || 0,
+          points: Number(data.points) || data.time.length,
+        }
+      })
+      .filter(item => item && item.time.length && item.value.length)
+    seismicHistoryOverview.value = {
+      series,
+      fileCount: series.reduce((sum, item) => sum + item.fileCount, 0),
+      totalPoints: series.reduce((sum, item) => sum + item.totalPoints, 0),
+      points: series.reduce((sum, item) => sum + item.points, 0),
+    }
     seismicTelemetryHistory.value =
       telemetryData?.ok && Array.isArray(telemetryData.rows) ? telemetryData.rows : []
-    seismicHistorySelected.value = null
-    seismicHistoryWave.value = null
-    seismicHistoryWaveError.value = ''
+    // 历史识别区域保持原样；剔除文件列表后，后台自动绑定当前范围内最新的 Z 通道文件。
+    seismicHistorySelected.value =
+      latestZData?.ok && Array.isArray(latestZData.rows) ? latestZData.rows[0] || null : null
     seismicHistoryPredictError.value = ''
     seismicHistoryPredictResult.value = null
-    seismicHistoryChart?.clear?.()
   } catch (error) {
     if (token === seismicHistoryRequestId) {
       seismicHistoryError.value = `读取地震动历史数据失败：${error?.response?.data?.error || error?.message || error}`
@@ -1683,56 +1697,13 @@ const loadSeismicHistory = async () => {
 const setSeismicHistoryRange = range => {
   if (seismicHistoryRange.value === range) return
   seismicHistoryRange.value = range
-  seismicHistoryOffset.value = 0
   loadSeismicHistory()
 }
 
 const setSeismicHistoryDirection = direction => {
   if (seismicHistoryDirection.value === direction) return
   seismicHistoryDirection.value = direction
-  seismicHistoryOffset.value = 0
   loadSeismicHistory()
-}
-
-const prevSeismicHistoryPage = () => {
-  if (seismicHistoryOffset.value <= 0) return
-  seismicHistoryOffset.value = Math.max(0, seismicHistoryOffset.value - seismicHistoryLimit)
-  loadSeismicHistory()
-}
-
-const nextSeismicHistoryPage = () => {
-  if (seismicHistoryOffset.value + seismicHistoryLimit >= seismicHistoryTotal.value) return
-  seismicHistoryOffset.value += seismicHistoryLimit
-  loadSeismicHistory()
-}
-
-const selectSeismicHistoryWave = async row => {
-  if (!row?.id) return
-  seismicHistorySelected.value = row
-  seismicHistoryWave.value = null
-  seismicHistoryWaveError.value = ''
-  seismicHistoryPredictError.value = ''
-  seismicHistoryPredictResult.value = null
-  seismicHistoryWaveLoading.value = true
-  const token = ++seismicHistoryWaveRequestId
-  try {
-    const data = await fetchMonitoringSeismicHistoryWave({
-      fileId: row.id,
-      max: 4000,
-      deviceId: String(seismicDeviceId.value || 5200369),
-    })
-    if (token !== seismicHistoryWaveRequestId) return
-    if (!data?.ok) throw new Error(data?.error || '历史波形读取失败')
-    seismicHistoryWave.value = data
-    await nextTick()
-    renderSeismicHistoryChart()
-  } catch (error) {
-    if (token === seismicHistoryWaveRequestId) {
-      seismicHistoryWaveError.value = `读取历史波形失败：${error?.response?.data?.error || error?.message || error}`
-    }
-  } finally {
-    if (token === seismicHistoryWaveRequestId) seismicHistoryWaveLoading.value = false
-  }
 }
 
 const predictSeismicHistory = async () => {
@@ -1770,6 +1741,7 @@ const switchSeismicMode = async mode => {
   } else {
     await nextTick()
     setTimeout(renderSeismicChart, 50)
+    setTimeout(() => { void maybeAutoPredictSeismic() }, 0)
   }
 }
 
@@ -1783,15 +1755,14 @@ const closeWeather = () => {
 const closeSeismic = () => {
   predictRequestId += 1
   seismicHistoryRequestId += 1
-  seismicHistoryWaveRequestId += 1
   seismicHistoryPredictRequestId += 1
   seismicPredictLoading.value = false
   seismicHistoryLoading.value = false
-  seismicHistoryWaveLoading.value = false
   seismicHistoryPredictLoading.value = false
   seismicMode.value = 'live'
   seismicActiveDeviceId.value = ''
   seismicVisible.value = false
+  autoSeismicPredictKey = ''
   disposeSeismicCharts()
 }
 

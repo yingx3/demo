@@ -52,6 +52,11 @@ export async function fetchMonitoringSeismicHistoryWave(params) {
   return data
 }
 
+export async function fetchMonitoringSeismicHistoryOverview(params) {
+  const { data } = await axios.get(`${BASE}/history/seismic/overview`, { params })
+  return data
+}
+
 export async function fetchMonitoringGnssHistory(params) {
   const { data } = await axios.get(`${BASE}/history/gnss`, { params })
   return data

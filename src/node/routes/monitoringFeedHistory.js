@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { pool } from '../db.js'
+import { lttbDecimate } from '../utils/seismicWaveform.js'
 
 const router = express.Router()
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -55,9 +56,8 @@ function decimate(points, maxPoints) {
   return out
 }
 
-function parseWaveCsv(filePath, maxPoints) {
-  const text = fs.readFileSync(filePath, 'utf8')
-  const lines = text.split(/\r?\n/).filter(line => line.trim() !== '')
+function parseWaveText(text, maxPoints, sampler = decimate) {
+  const lines = String(text || '').split(/\r?\n/).filter(line => line.trim() !== '')
   if (!lines.length) return { header: [], direction: null, points: [], totalPoints: 0 }
   const header = lines.shift().split(',').map(item => item.trim())
   const timeIndex = header.findIndex(item => /timestamp/i.test(item))
@@ -81,7 +81,7 @@ function parseWaveCsv(filePath, maxPoints) {
     }
     points.push({ t: timestamp, v: voltage })
   })
-  const sampled = decimate(points, maxPoints)
+  const sampled = sampler(points, maxPoints)
   return {
     header,
     direction,
@@ -89,6 +89,219 @@ function parseWaveCsv(filePath, maxPoints) {
     points: sampled,
     startTime: points.length ? points[0].t : null,
     endTime: points.length ? points[points.length - 1].t : null,
+  }
+}
+
+function parseWaveCsv(filePath, maxPoints, sampler = decimate) {
+  return parseWaveText(fs.readFileSync(filePath, 'utf8'), maxPoints, sampler)
+}
+
+const WAVE_PROFILE_POINTS = 128
+const waveProfileMemory = new Map()
+const waveProfileInFlight = new Map()
+
+const getWaveProfileCacheDir = () =>
+  path.join(getFeedDir(), 'seismic', 'overview_cache')
+
+const getWaveProfileCachePath = fileName =>
+  path.join(getWaveProfileCacheDir(), `${fileName}.json`)
+
+function normalizeWavePoints(points) {
+  return (Array.isArray(points) ? points : [])
+    .map(point => {
+      if (Array.isArray(point)) return [Number(point[0]), Number(point[1])]
+      return [Number(point?.t ?? point?.time), Number(point?.v ?? point?.value)]
+    })
+    .filter(point => Number.isFinite(point[0]) && Number.isFinite(point[1]))
+}
+
+async function mapWithConcurrency(items, limit, worker) {
+  const list = Array.isArray(items) ? items : []
+  const results = new Array(list.length)
+  let cursor = 0
+  const runners = Array.from(
+    { length: Math.max(1, Math.min(Number(limit) || 1, list.length || 1)) },
+    async () => {
+      while (true) {
+        const index = cursor
+        cursor += 1
+        if (index >= list.length) return
+        results[index] = await worker(list[index], index)
+      }
+    },
+  )
+  await Promise.all(runners)
+  return results
+}
+
+async function loadWaveProfile(fileName) {
+  const safeName = path.basename(String(fileName || ''))
+  if (!safeName || safeName !== String(fileName || '') || !WAVE_FILE_PATTERN.test(safeName)) {
+    throw new Error(`波形文件名不合法: ${fileName}`)
+  }
+  const fullPath = path.join(getFeedDir(), 'seismic', 'dzd', safeName)
+  const stat = await fs.promises.stat(fullPath)
+  const mtimeMs = Math.round(stat.mtimeMs)
+  const cachedMemory = waveProfileMemory.get(safeName)
+  if (cachedMemory && cachedMemory.mtimeMs === mtimeMs && cachedMemory.size === stat.size) {
+    return cachedMemory.profile
+  }
+  const running = waveProfileInFlight.get(safeName)
+  if (running) return running
+
+  const job = (async () => {
+    const cachePath = getWaveProfileCachePath(safeName)
+    try {
+      const cached = JSON.parse(await fs.promises.readFile(cachePath, 'utf8'))
+      if (
+        cached &&
+        Math.round(Number(cached.mtimeMs)) === mtimeMs &&
+        Number(cached.size) === stat.size &&
+        Array.isArray(cached.points)
+      ) {
+        waveProfileMemory.set(safeName, { mtimeMs, size: stat.size, profile: cached })
+        return cached
+      }
+    } catch (error) {}
+
+    const text = await fs.promises.readFile(fullPath, 'utf8')
+    const parsed = parseWaveText(text, WAVE_PROFILE_POINTS, lttbDecimate)
+    const profile = {
+      file: safeName,
+      mtimeMs,
+      size: stat.size,
+      startTime: parsed.startTime,
+      endTime: parsed.endTime,
+      sampleRate: 250,
+      totalPoints: parsed.totalPoints,
+      points: normalizeWavePoints(parsed.points),
+    }
+    try {
+      await fs.promises.mkdir(getWaveProfileCacheDir(), { recursive: true })
+      await fs.promises.writeFile(cachePath, JSON.stringify(profile))
+    } catch (error) {
+      console.warn('[monitoring-feed] 写入地震波形缓存失败:', error.message || error)
+    }
+    waveProfileMemory.set(safeName, { mtimeMs, size: stat.size, profile })
+    return profile
+  })()
+
+  waveProfileInFlight.set(safeName, job)
+  try {
+    return await job
+  } finally {
+    waveProfileInFlight.delete(safeName)
+  }
+}
+
+function mergeWaveProfiles(profiles, maxPoints) {
+  const merged = []
+  for (const profile of profiles) {
+    if (!profile || !Array.isArray(profile.points)) continue
+    for (const point of profile.points) {
+      if (Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1])) {
+        merged.push(point)
+      }
+    }
+  }
+  if (merged.length <= 1) return merged
+  let ordered = true
+  for (let i = 1; i < merged.length; i += 1) {
+    if (merged[i][0] < merged[i - 1][0]) {
+      ordered = false
+      break
+    }
+  }
+  if (!ordered) merged.sort((a, b) => a[0] - b[0])
+  return lttbDecimate(merged, maxPoints)
+}
+
+function buildSyntheticWaveProfile(row) {
+  const values = Array.isArray(row?.waveform_mv)
+    ? row.waveform_mv
+    : (typeof row?.waveform_mv === 'string'
+      ? (() => { try { return JSON.parse(row.waveform_mv) } catch (error) { return [] } })()
+      : [])
+  if (!Array.isArray(values) || !values.length) return null
+  const sampleRate = Number(row.sample_rate_hz) || 250
+  const startMs = new Date(row.start_time).getTime()
+  if (!Number.isFinite(startMs)) return null
+  const raw = []
+  for (let index = 0; index < values.length; index += 1) {
+    const voltage = Number(values[index])
+    if (!Number.isFinite(voltage)) continue
+    raw.push([startMs + Math.round((index * 1000) / sampleRate), voltage])
+  }
+  if (!raw.length) return null
+  const points = lttbDecimate(raw, WAVE_PROFILE_POINTS)
+  return {
+    file: row.file_name || String(row.id || ''),
+    startTime: raw[0][0],
+    endTime: raw[raw.length - 1][0],
+    sampleRate,
+    totalPoints: raw.length,
+    points,
+  }
+}
+
+async function buildSeismicOverview(deviceId, direction, from, to, maxPoints) {
+  const syntheticTable = syntheticSeismicTable(deviceId)
+  let loaded = []
+  if (syntheticTable) {
+    const result = await pool.query(
+      `SELECT id, file_name, direction, start_time, end_time, sample_rate_hz,
+              point_count, waveform_mv
+       FROM ${syntheticTable}
+       WHERE device_id = $1 AND record_type = 'waveform' AND direction = $2
+         AND start_time >= $3 AND start_time <= $4
+       ORDER BY start_time ASC`,
+      [deviceId, direction, from, to],
+    )
+    loaded = (await mapWithConcurrency(result.rows, 4, async row => {
+      const profile = buildSyntheticWaveProfile(row)
+      if (!profile || !profile.points.length) return null
+      return {
+        profile,
+        pointCount: Number(row.point_count) || profile.totalPoints,
+      }
+    })).filter(Boolean)
+  } else {
+    const result = await pool.query(
+      `SELECT id, file_name, start_time, end_time, sample_rate_hz, point_count
+       FROM monitoring_feed_seismic_waveforms
+       WHERE device_id = $1 AND direction = $2
+         AND start_time >= $3 AND start_time <= $4
+       ORDER BY start_time ASC`,
+      [deviceId, direction, from, to],
+    )
+    loaded = (await mapWithConcurrency(result.rows, 6, async row => {
+      try {
+        const profile = await loadWaveProfile(row.file_name)
+        if (!profile || !profile.points.length) return null
+        return {
+          profile,
+          pointCount: Number(row.point_count) || profile.totalPoints,
+        }
+      } catch (error) {
+        console.warn('[monitoring-feed] 跳过不可用地震波形文件:', row.file_name, error.message || error)
+        return null
+      }
+    })).filter(Boolean)
+  }
+
+  const finalPoints = mergeWaveProfiles(loaded.map(item => item.profile), maxPoints)
+  const totalPoints = loaded.reduce((sum, item) => sum + (Number(item.pointCount) || 0), 0)
+  const values = finalPoints.map(point => point[1])
+  return {
+    fileCount: loaded.length,
+    totalPoints,
+    points: finalPoints.length,
+    startTime: finalPoints.length ? finalPoints[0][0] : null,
+    endTime: finalPoints.length ? finalPoints[finalPoints.length - 1][0] : null,
+    minVoltage: values.length ? Math.min(...values) : null,
+    maxVoltage: values.length ? Math.max(...values) : null,
+    time: finalPoints.map(point => point[0]),
+    value: values,
   }
 }
 
@@ -216,6 +429,33 @@ router.get('/monitoring-feed/history/seismic/waveforms', async (req, res) => {
     })
   } catch (error) {
     console.error('[monitoring-feed] history/seismic/waveforms 失败:', error)
+    res.status(500).json({ ok: false, error: error.message })
+  }
+})
+
+router.get('/monitoring-feed/history/seismic/overview', async (req, res) => {
+  try {
+    const deviceId = String(req.query.deviceId || '5200369').trim()
+    const direction = String(req.query.direction || 'Z').trim().toUpperCase()
+    if (!['X', 'Y', 'Z'].includes(direction)) {
+      return res.status(400).json({ ok: false, error: 'direction 参数必须为 X、Y 或 Z' })
+    }
+    const { from, to } = parseRange(req, 24 * 7)
+    const points = Math.max(
+      500,
+      Math.min(Number(req.query.points || req.query.max) || 3500, 6000),
+    )
+    const overview = await buildSeismicOverview(deviceId, direction, from, to, points)
+    res.json({
+      ok: true,
+      deviceId,
+      direction,
+      from: from.toISOString(),
+      to: to.toISOString(),
+      ...overview,
+    })
+  } catch (error) {
+    console.error('[monitoring-feed] history/seismic/overview 失败:', error)
     res.status(500).json({ ok: false, error: error.message })
   }
 })
