@@ -316,6 +316,7 @@ const treeData = ref([
       {
         id: 78,
         name: '危险性评估',
+        hidden: true,
         children: [
           {
             id: 781,

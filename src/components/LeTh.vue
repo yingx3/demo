@@ -1719,8 +1719,8 @@
             <template #reference>
               <el-button :plain="true"
                 ><span>危险性评估结果</span>
-                <span v-if="dataLayerCount([721, 722, 723, 781, 782])" class="data-layer-count"
-                  >{{ dataLayerCount([721, 722, 723, 781, 782]) }}/5</span
+                <span v-if="dataLayerCount([721, 722, 723])" class="data-layer-count"
+                  >{{ dataLayerCount([721, 722, 723]) }}/3</span
                 ></el-button
               >
             </template>
@@ -1728,8 +1728,8 @@
               <div class="data-layer-panel-head">
                 <span>危险性评估结果</span>
                 <span class="data-layer-panel-actions">
-                  <a href="#" @click.prevent="selectAllDataLayers([721, 722, 723, 781, 782], true)">全选</a>
-                  <a href="#" @click.prevent="selectAllDataLayers([721, 722, 723, 781, 782], false)">清空</a>
+                  <a href="#" @click.prevent="selectAllDataLayers([721, 722, 723], true)">全选</a>
+                  <a href="#" @click.prevent="selectAllDataLayers([721, 722, 723], false)">清空</a>
                 </span>
               </div>
               <p class="data-layer-panel-hint">
@@ -4090,8 +4090,6 @@ const dataLayerGroups = {
     { id: 721, label: '滑坡危险性' },
     { id: 722, label: '泥石流危险性' },
     { id: 723, label: '山洪危险性' },
-    { id: 781, label: '区域危险性评估' },
-    { id: 782, label: '点危险性评估' },
   ],
   risk: [
     { id: 751, label: '高等级道路' },
