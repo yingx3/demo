@@ -19,7 +19,8 @@ const ZHLXT_PUBLISHED_LAYERS = [
   'motuo_traffic', 'NSL_Danger', 'NSL_pop_Vulnerability', 'pop_LinZhi',
   'pop_risk', 'relief_njbwf', 'road_risk', 'roadrisk_h', 'roadrisk_m',
   'roadrisk_s', 'select_nodujiang', 'SH_Danger', 'SH_pop_Vulnerability',
-  'slope_njbwf', 'ygBuildings',
+  'slope_njbwf', 'ygBuildings', 'linzhi_population_risk_result',
+  'linzhi_hazard_assessment_result',
 ]
 
 test('ZHLXT 全部已发布 WMS 图层都有中文名和图例定义', () => {
@@ -49,6 +50,7 @@ test('建筑和道路风险字段提供中文解释', () => {
   assert.equal(getGeoserverWmsFieldLabels('road_risk').risk, '风险等级')
   assert.equal(getGeoserverWmsFieldLabels('bridge_d').name, '桥梁名称')
   assert.equal(getGeoserverWmsFieldLabels('BCNSL_results').prob_xgb, 'XGBoost 预测概率')
+  assert.equal(getGeoserverWmsFieldLabels('linzhi_hazard_assessment_result').dzz, '危险性指数')
 })
 
 test('仅识别平台 ZHLXT / ZHLXT_RISK 图层，不误查其他工作区', () => {

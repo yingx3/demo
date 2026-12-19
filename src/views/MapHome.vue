@@ -1064,7 +1064,7 @@ const pname = ref([])
 const DATA_LAYER_IDS = [
   611, 612, 613, 621, 622, 623, 732,
   721, 722, 723, 781, 782,
-  741, 742, 743, 744, 745, 751, 752, 753, 754, 761, 762, 763, 77,
+  741, 742, 743, 744, 745, 751, 752, 753, 754, 761, 762, 763, 77, 771, 783,
   ...RISK_SOURCE_LAYER_IDS,
 ]
 // 父节点 -> 子节点：取消父节点勾选时一并卸载
@@ -1613,6 +1613,12 @@ const checkedLayers = (ps, node) => {
     case 782:
       removeLayer_yigong_hazard()
       break
+    case 771:
+      removeLayer_linzhi_population_risk_result()
+      break
+    case 783:
+      removeLayer_linzhi_hazard_assessment_result()
+      break
       default:
         break
     }
@@ -1928,6 +1934,12 @@ const checkedLayers = (ps, node) => {
           break
         case 782:
           addLayer_yigong_hazard()
+          break
+        case 771:
+          addLayer_linzhi_population_risk_result()
+          break
+        case 783:
+          addLayer_linzhi_hazard_assessment_result()
           break
       }
     })
@@ -6533,6 +6545,9 @@ const linzi_hazard = 'linzi_hazard'     // 781 区域危险性评估（栅格）
 // [修正] 工作区未发布 yigong_hazard（易贡点危险性），暂用区域危险性评估图层顶替；
 // 后续在 GeoServer 发布易贡点危险性图层后，把这里改回 'yigong_hazard' 即可
 const yigong_hazard = 'linzi_hazard'     // 782 点危险性评估（栅格）
+// 本底数据解析新增结果
+const linzhi_population_risk_result = 'linzhi_population_risk_result' // 771 人口风险评估结果（栅格）
+const linzhi_hazard_assessment_result = 'linzhi_hazard_assessment_result' // 783 危险性评估结果（矢量）
 const HISTORY_SIM_WMS_LAYER = 'BCNSL_results' // 历史数据模拟
 // GeoServer 图层加载时默认保持当前用户视角；改为 true 可恢复自动定位。
 const AUTO_FOCUS_GEOSERVER_LAYERS = false
@@ -7652,6 +7667,8 @@ const WMS_LAYER_LABELS = {
   pop_risk: '人口风险评估',
   linzi_hazard: '区域危险性评估',
   yigong_hazard: '点危险性评估',
+  linzhi_population_risk_result: '人口风险评估结果',
+  linzhi_hazard_assessment_result: '危险性评估结果',
   HP_pop_Vulnerability: '滑坡人口脆弱性',
   NSL_pop_Vulnerability: '泥石流人口脆弱性',
   SH_pop_Vulnerability: '山洪人口脆弱性',
@@ -8848,6 +8865,54 @@ const removeLayer_yigong_hazard = () => {
   const layers = viewer.value.scene.imageryLayers
   for (let i = layers.length - 1; i >= 0; i--) { if (layers.get(i).yigong_hazardTag) { layers.remove(layers.get(i)); break } }
   ElMessage.success('点危险性评估已移除')
+}
+
+// ========== 本底数据解析：人口风险评估结果 ==========
+const addLayer_linzhi_population_risk_result = () => {
+  try {
+    const provider = createWmsProvider(linzhi_population_risk_result, false)
+    const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
+    addedLayer.linzhi_population_risk_resultTag = true
+    focusGeoServerWmsLayerIfEnabled(linzhi_population_risk_result, 3000, 1.5)
+    ElMessage.success('人口风险评估结果加载完成')
+  } catch (error) {
+    console.error('人口风险评估结果失败:', error)
+    ElMessage.error(`人口风险评估结果失败: ${error.message || error}`)
+  }
+}
+const removeLayer_linzhi_population_risk_result = () => {
+  const layers = viewer.value.scene.imageryLayers
+  for (let i = layers.length - 1; i >= 0; i--) {
+    if (layers.get(i).linzhi_population_risk_resultTag) {
+      layers.remove(layers.get(i))
+      break
+    }
+  }
+  ElMessage.success('人口风险评估结果已移除')
+}
+
+// ========== 本底数据解析：危险性评估结果 ==========
+const addLayer_linzhi_hazard_assessment_result = () => {
+  try {
+    const provider = createWmsProvider(linzhi_hazard_assessment_result, false)
+    const addedLayer = viewer.value.scene.imageryLayers.addImageryProvider(provider)
+    addedLayer.linzhi_hazard_assessment_resultTag = true
+    focusGeoServerWmsLayerIfEnabled(linzhi_hazard_assessment_result, 3000, 1.5)
+    ElMessage.success('危险性评估结果加载完成')
+  } catch (error) {
+    console.error('危险性评估结果失败:', error)
+    ElMessage.error(`危险性评估结果失败: ${error.message || error}`)
+  }
+}
+const removeLayer_linzhi_hazard_assessment_result = () => {
+  const layers = viewer.value.scene.imageryLayers
+  for (let i = layers.length - 1; i >= 0; i--) {
+    if (layers.get(i).linzhi_hazard_assessment_resultTag) {
+      layers.remove(layers.get(i))
+      break
+    }
+  }
+  ElMessage.success('危险性评估结果已移除')
 }
 
 //加载气象站（仅林芝市）

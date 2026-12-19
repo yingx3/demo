@@ -1778,6 +1778,68 @@
             </div>
           </el-popover>
         </div>
+        <!-- 静态数据卡片：人口风险评估结果 -->
+        <div class="box box-used p_bottom">
+          <img src="../assets/img/云反射率.png" alt="" />
+          <el-popover width="290" trigger="click" placement="right-start" popper-class="data-layer-popover">
+            <template #reference>
+              <el-button :plain="true"
+                ><span>人口风险评估结果</span>
+                <span v-if="dataLayerCount(populationRiskResultLayerIds)" class="data-layer-count"
+                  >{{ dataLayerCount(populationRiskResultLayerIds) }}/1</span
+                ></el-button
+              >
+            </template>
+            <div class="data-layer-panel">
+              <div class="data-layer-panel-head">
+                <span>人口风险评估结果</span>
+                <span class="data-layer-panel-actions">
+                  <a href="#" @click.prevent="selectAllDataLayers(populationRiskResultLayerIds, true)">全选</a>
+                  <a href="#" @click.prevent="selectAllDataLayers(populationRiskResultLayerIds, false)">清空</a>
+                </span>
+              </div>
+              <p class="data-layer-panel-hint">勾选即在地图上加载，取消勾选即移除</p>
+              <el-checkbox
+                v-for="item in dataLayerGroups.populationRiskResult"
+                :key="item.id"
+                :model-value="isDataLayerChecked(item.id)"
+                @change="v => toggleDataLayerItem(item.id, v)"
+                >{{ item.label }}</el-checkbox
+              >
+            </div>
+          </el-popover>
+        </div>
+        <!-- 静态数据卡片：危险性评估结果 -->
+        <div class="box box-used p_bottom">
+          <img src="../assets/img/云反射率.png" alt="" />
+          <el-popover width="290" trigger="click" placement="right-start" popper-class="data-layer-popover">
+            <template #reference>
+              <el-button :plain="true"
+                ><span>危险性评估结果</span>
+                <span v-if="dataLayerCount(hazardAssessmentResultLayerIds)" class="data-layer-count"
+                  >{{ dataLayerCount(hazardAssessmentResultLayerIds) }}/1</span
+                ></el-button
+              >
+            </template>
+            <div class="data-layer-panel">
+              <div class="data-layer-panel-head">
+                <span>危险性评估结果</span>
+                <span class="data-layer-panel-actions">
+                  <a href="#" @click.prevent="selectAllDataLayers(hazardAssessmentResultLayerIds, true)">全选</a>
+                  <a href="#" @click.prevent="selectAllDataLayers(hazardAssessmentResultLayerIds, false)">清空</a>
+                </span>
+              </div>
+              <p class="data-layer-panel-hint">勾选即在地图上加载，取消勾选即移除</p>
+              <el-checkbox
+                v-for="item in dataLayerGroups.hazardAssessmentResult"
+                :key="item.id"
+                :model-value="isDataLayerChecked(item.id)"
+                @change="v => toggleDataLayerItem(item.id, v)"
+                >{{ item.label }}</el-checkbox
+              >
+            </div>
+          </el-popover>
+        </div>
       </div>
       <!-- 监测预警模块 -->
       <div class="theme">
@@ -4098,9 +4160,13 @@ const dataLayerGroups = {
     { id: 754, label: '总体道路' },
     { id: 77, label: '人口风险评估' },
   ],
+  populationRiskResult: [{ id: 771, label: '林芝人口风险评估' }],
+  hazardAssessmentResult: [{ id: 783, label: '危险性评估' }],
 }
 const vulnerabilityLayerIds = dataLayerGroups.vulnerability.map(item => item.id)
 const riskLayerIds = dataLayerGroups.risk.map(item => item.id)
+const populationRiskResultLayerIds = dataLayerGroups.populationRiskResult.map(item => item.id)
+const hazardAssessmentResultLayerIds = dataLayerGroups.hazardAssessmentResult.map(item => item.id)
 const isDataLayerChecked = id => (props.dataLayerChecked || []).includes(id)
 const dataLayerCount = ids => (ids || []).filter(id => isDataLayerChecked(id)).length
 const toggleDataLayerItem = (id, checked) => $emit('dataLayerToggle', { id, checked })

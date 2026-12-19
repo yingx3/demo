@@ -73,6 +73,8 @@ export const GEOSERVER_WMS_LABELS = {
   pop_risk: '人口风险评估',
   linzi_hazard: '区域危险性评估',
   yigong_hazard: '点危险性评估',
+  linzhi_population_risk_result: '人口风险评估结果',
+  linzhi_hazard_assessment_result: '危险性评估结果',
   HP_Danger: '滑坡危险性',
   NSL_Danger: '泥石流危险性',
   SH_Danger: '山洪危险性',
@@ -161,6 +163,9 @@ export const GEOSERVER_WMS_FIELD_LABELS = {
   bridge_d: bridgeFields,
   bridge_s: bridgeFields,
   bridge: bridgeFields,
+  linzhi_hazard_assessment_result: {
+    dzz: '危险性指数',
+  },
   BCNSL_results: {
     Id: '要素编号',
     Aspect: '坡向',
@@ -273,6 +278,20 @@ export const GEOSERVER_WMS_LEGENDS = {
     { label: '中（0.42–0.70）', color: '#eea200', shape: 'polygon' },
     { label: '较高（0.70–0.86）', color: '#f08200', shape: 'polygon' },
     { label: '高（>0.86）', color: '#f34a00', shape: 'polygon' },
+  ]),
+  linzhi_population_risk_result: itemLegend('人口风险评估结果', [
+    { label: '低风险（0–0.001）', color: '#eee400', shape: 'polygon' },
+    { label: '中低风险（0.001–1）', color: '#f3c700', shape: 'polygon' },
+    { label: '中风险（1–5）', color: '#eea200', shape: 'polygon' },
+    { label: '中高风险（5–10）', color: '#f08200', shape: 'polygon' },
+    { label: '高风险（>10）', color: '#f34a00', shape: 'polygon' },
+  ]),
+  linzhi_hazard_assessment_result: itemLegend('危险性评估结果', [
+    { label: '低危险性（0–0.2）', color: '#eee400', shape: 'polygon' },
+    { label: '中低危险性（0.2–0.45）', color: '#f3c700', shape: 'polygon' },
+    { label: '中危险性（0.45–0.55）', color: '#eea200', shape: 'polygon' },
+    { label: '中高危险性（0.55–0.8）', color: '#f08200', shape: 'polygon' },
+    { label: '高危险性（0.8–1）', color: '#f34a00', shape: 'polygon' },
   ]),
   select_nodujiang: itemLegend('历史未堵江点', [
     { label: '历史未堵江点', color: '#ff0000', shape: 'point' },
