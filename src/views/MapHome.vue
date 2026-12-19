@@ -637,7 +637,6 @@
     :class="{ 'with-glacier-switch': riskResultStage1Available && riskResultStage2Loaded }"
     v-if="iceRockRiskResultAvailable"
   >
-    <div class="risk-result-layer-title">冰岩崩—滑坡结果</div>
     <div class="risk-result-layer-actions ice-rock-stage-actions">
       <button
         :class="{ active: iceRockRiskDisplayMode === 'stage1' }"
@@ -646,7 +645,7 @@
       <button
         :class="{ active: iceRockRiskDisplayMode === 'stage2' }"
         @click="setIceRockRiskDisplayMode('stage2')"
-      >2 流速</button>
+      >2 冰岩崩</button>
       <button
         :class="{ active: iceRockRiskDisplayMode === 'stage3' }"
         @click="setIceRockRiskDisplayMode('stage3')"
@@ -2302,7 +2301,7 @@ const iceRockLegendForMode = (mode, stats = iceRockRiskStats.value) => {
     const counts = stats?.zoneSusceptibilityCounts || {}
     return {
       id: ICE_ROCK_RISK_LEGEND_ID,
-      title: '冰岩崩风险区滑坡易发等级',
+      title: '冰岩崩易发等级',
       items: [
         { label: `低易发 (${counts[1] ?? 0})`, color: ICE_ROCK_SUSC_COLORS[1], shape: 'polygon' },
         { label: `中易发 (${counts[2] ?? 0})`, color: ICE_ROCK_SUSC_COLORS[2], shape: 'polygon' },
