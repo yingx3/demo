@@ -76,6 +76,10 @@ const SEISMIC_DEVICE_LABELS = {
   '5200376': '色东普376站',
 }
 
+const WEATHER_DEVICE_LABELS = {
+  CHGS01: '易贡气象站S01',
+}
+
 const deviceListHeading = computed(() => {
   if (props.kind === 'seismic') return '地震动监测设备列表'
   if (props.kind === 'weather') return '气象监测设备列表'
@@ -132,7 +136,7 @@ const loadWeather = async () => {
   if (!Number.isFinite(lonNumber) || !Number.isFinite(latNumber)) return []
   return [{
     id,
-    name: station.NAME || station.deviceName || latest.deviceName || id,
+    name: WEATHER_DEVICE_LABELS[id] || station.NAME || station.deviceName || latest.deviceName || id,
     longitude: lonNumber,
     latitude: latNumber,
     height: station.height ?? latest.height ?? null,
