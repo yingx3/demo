@@ -3756,12 +3756,14 @@ const loadAlphaHistory = async item => {
     $emit('kuijueLayers', {
       label: detail.name || item.name || '堵江溃决灾害链模型',
       result,
+      historyPlayback: true,
     })
     return
   }
   $emit('alphaLayers', {
     label: '冰川泥石流灾害链全过程模拟',
     result,
+    historyPlayback: true,
   })
 }
 const sdpLoading = ref(false)
@@ -5959,15 +5961,17 @@ const loadRegulationHistory = async item => {
       $emit('kuijueLayers', {
         label: detail.name || item.name || '堵江溃决灾害链模型',
         result,
+        historyPlayback: true,
       })
     } else {
       $emit('alphaLayers', {
         label: '冰川泥石流沿程调控技术',
         result,
+        historyPlayback: true,
       })
     }
   } else {
-    $emit('proLayers', { result })
+    $emit('proLayers', { result, historyPlayback: true })
   }
   ElMessage({
     message: '已加载 ' + (detail.createdAtText || item.createdAtText || detail.jobId) + ' 的模拟结果',
@@ -6681,7 +6685,7 @@ const loadProHistory = async item => {
   if (!detail) return
   proHistoryVisible.value = false
   dialog_avainit.value = false
-  $emit('proLayers', { result: { status: 'ok', ...(detail.result || {}) } })
+  $emit('proLayers', { result: { status: 'ok', ...(detail.result || {}) }, historyPlayback: true })
   ElMessage({
     message: '已加载 ' + (detail.createdAtText || item.createdAtText || detail.jobId) + ' 的模拟结果',
     type: 'success',

@@ -4738,14 +4738,17 @@ const betaLayers = async (payload, label = '冰川泥石流动力学模型', opt
 
 }
 // 冰川泥石流动力学模型 复用 beta 的 ASC 贴地逐帧渲染链路
-const alphaLayers = payload =>
-  betaLayers(payload, payload?.label || '冰川泥石流动力学模型', {
+const alphaLayers = payload => {
+  if (payload?.historyPlayback) clearManualTerrainOverlaysForHistory()
+  return betaLayers(payload, payload?.label || '冰川泥石流动力学模型', {
     use3D: payload?.use3D !== false,
     volumeMode: payload?.volumeMode,
     opacity: payload?.opacity,
   })
+}
 // 冰岩崩动力学模型（python_port）复用 beta 的 ASC 帧渲染链路
 const proLayers = payload => {
+  if (payload?.historyPlayback) clearManualTerrainOverlaysForHistory()
   if (payload?.result?.status === 'ok') settleAvainitRegionForFrames()
   return betaLayers(payload, '冰岩崩动力学模型', {
     use3D: payload?.use3D !== false,
@@ -4753,15 +4756,18 @@ const proLayers = payload => {
     opacity: payload?.opacity,
   })
 }
-const kuijueLayers = payload => betaLayers(payload, payload?.label || '堵江溃决灾害链模型', {
-  use3D: payload?.use3D !== false,
-  volumeMode: payload?.volumeMode,
-  opacity: payload?.opacity,
-  verticalExaggeration: payload?.verticalExaggeration ?? 1.0,
-  minWetCells: payload?.minWetCells ?? 4,
-  paletteProvider: frameTime =>
-    kuijuePaletteForScenario(payload?.result?.meta?.scenarioId, frameTime),
-})
+const kuijueLayers = payload => {
+  if (payload?.historyPlayback) clearManualTerrainOverlaysForHistory()
+  return betaLayers(payload, payload?.label || '堵江溃决灾害链模型', {
+    use3D: payload?.use3D !== false,
+    volumeMode: payload?.volumeMode,
+    opacity: payload?.opacity,
+    verticalExaggeration: payload?.verticalExaggeration ?? 1.0,
+    minWetCells: payload?.minWetCells ?? 4,
+    paletteProvider: frameTime =>
+      kuijuePaletteForScenario(payload?.result?.meta?.scenarioId, frameTime),
+  })
+}
 
 // ===== 断链 / 沿程调控：地图手绘封闭范围 =====
 // LeTh 面板点「在地图上绘制」后进入绘制模式：左键逐点、右键结束、Esc 取消；
@@ -4967,6 +4973,14 @@ const clearTerrainDraw = () => {
   destroyTerrainDrawHandler()
   terrainDrawLonLat = []
   removeTerrainDrawEntities()
+}
+
+// 仅在实际加载历史回放前移除当前手绘叠加层，正常模拟流程不调用。
+const clearManualTerrainOverlaysForHistory = () => {
+  clearTerrainDraw()
+  clearTerrainFeatureFootprints()
+  clearAvainitRegionEntities({ resetAnimatedKey: true })
+  terrainDrawPurpose = 'terrain'
 }
 
 const renderTerrainDraw = () => {
