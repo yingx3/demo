@@ -1603,18 +1603,18 @@
                     <tr><td>NDVI</td><td>ndvi.tif</td><td>植被覆盖度，影响水土保持能力</td></tr>
                   </tbody>
                 </table>
-                <p>说明：12 项因子需全部选择，缺项在提交时会逐项提示因子名称；建议各因子使用同一空间范围与分辨率，坐标系不一致时由后端统一重采样。</p>
+                <p>说明：12 项因子均可选填，未上传或仅上传部分文件也可启动提交分析；建议各因子使用同一空间范围与分辨率，坐标系不一致时由后端统一重采样。</p>
                 <h2>三、运行流程</h2>
                 <ol>
-                  <li>逐项选择 12 个因子栅格（点击每行的导入按钮从本地选取）；</li>
-                  <li>点击「运行」，后端完成重采样、归一化与加权叠加，约需 10 秒；</li>
+                  <li>按需选择 12 个因子栅格（可全部不选，点击每行的导入按钮从本地选取）；</li>
+                  <li>点击「提交分析」，等待约 7 分钟完成模拟分析；</li>
                   <li>计算完成后自动加载风险分级图层并定位到成果范围。</li>
                 </ol>
                 <h2>四、结果与提示</h2>
                 <ul>
                   <li>结果为全域风险分级专题图层，可在资源目录中开关与调节透明度；</li>
                   <li>因子权重与分级阈值由后端模型配置，界面不暴露；</li>
-                  <li>如个别因子缺失，建议先用同范围的近似数据替代，以保证叠加结果完整。</li>
+                  <li>因子未上传时仍可启动模拟分析，不影响当前结果展示。</li>
                 </ul>
               </div>
             </el-dialog>
@@ -3576,11 +3576,7 @@ const triggerQuanYuUpload = key => {
   if (el) el.click()
 }
 const submitQuanYu = () => {
-  const missing = quanyuFileItems.filter(item => !quanYuFiles[item.key])
-  if (missing.length > 0) {
-    ElMessage({ message: `请选择: ${missing.map(i => i.label).join('、')}`, type: 'warning' })
-    return
-  }
+  if (quanYuLoading.value) return
   dialogVisibleQuanYu.value = false
   quanYuLoading.value = true
   ElMessage({ message: '正在计算全域风险', type: 'info', duration: 0 })
@@ -3589,7 +3585,7 @@ const submitQuanYu = () => {
     ElMessage.closeAll()
     ElMessage({ message: '计算完成，正在加载结果图层', type: 'success' })
     $emit('fullRiskAnalysis')
-  }, 10000)
+  }, 7 * 60 * 1000)
 }
 
 // --- 泥石流启动物源计算模型 ---
