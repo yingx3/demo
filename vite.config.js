@@ -31,6 +31,7 @@ export default defineConfig({
     },
   },
   server: {
+    host: '0.0.0.0',
     proxy: {
       '/api': {
         target: 'http://13dc9cd5.r27.cpolar.top', //需代理的后端接口848c446.r9.cpolar.cn
@@ -43,20 +44,20 @@ export default defineConfig({
       '/native': {
         // target: 'http://3a5b822.r40.cpolar.top', //需代理的后端接口848c446.r9.cpolar.cn
         // target: 'http://192.168.110.11:8080', //需代理的后端接口
-        target: 'http://localhost:8080',
+        target: 'http://127.0.0.1:8080',
         secure: false, //开启代理：在本地会创建一个虚拟服务端，然后发送请求的数据，并同时接收请求
         changeOrigin: true,
         rewrite: path => path.replace(/^\/native/, ''),
       },
       '/testapi': {
-        target: 'http://localhost:8088', //需代理的后端接口\
+        target: 'http://127.0.0.1:8088', //需代理的后端接口\
         // target: 'http://42f9ead9.r40.cpolar.top', //需代理的后端接口
         secure: false, //开启代理：在本地会创建一个虚拟服务端，然后发送请求的数据，并同时接收请求
         changeOrigin: true,
         rewrite: path => path.replace(/^\/testapi/, ''),
       },
       '/ng': {
-        target: 'http://localhost:8086', //需代理的后端接口
+        target: 'http://127.0.0.1:8086', //需代理的后端接口
         // target: 'http://10fceffa.r40.cpolar.top', //需代理的后端接口
 
         secure: false, //开启代理：在本地会创建一个虚拟服务端，然后发送请求的数据，并同时接收请求
@@ -74,12 +75,12 @@ export default defineConfig({
       //   },
       // },
       '/risk_source': {
-        target: 'http://localhost:8086',
+        target: 'http://127.0.0.1:8086',
         secure: false,
         changeOrigin: true,
       },
       '/geoserver': {
-        target: 'http://localhost:8090', // GeoServer 服务
+        target: 'http://127.0.0.1:8090', // GeoServer 服务
         secure: false,
         changeOrigin: true,
         // 不 rewrite，保留 /geoserver 前缀以匹配 GeoServer 路由
@@ -93,12 +94,12 @@ export default defineConfig({
       // 地震动设备数据（迁移自 E:\Project_GS\解析\api.js，现由 src/node 服务提供）
       // 注意：保留 /device 前缀不 rewrite，直接对应 node 服务上的 /device/*
       '/device': {
-        target: 'http://localhost:3000',
+        target: 'http://127.0.0.1:3000',
         secure: false,
         changeOrigin: true,
       },
       '/node': {
-        target: 'http://localhost:3000', //需代理的后端接口
+        target: 'http://127.0.0.1:3000', //需代理的后端接口
         secure: false, //开启代理：在本地会创建一个虚拟服务端，然后发送请求的数据，并同时接收请求
         changeOrigin: true,
         rewrite: path => path.replace(/^\/node/, ''),
